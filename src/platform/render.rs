@@ -124,6 +124,21 @@ pub fn encode_bmp24(width: usize, height: usize, pixels: &[u8]) -> Vec<u8> {
 
 // ---------------------------------------------------------------------------- render ---
 
+/// DPI of the primary screen, for when the per-window query is not available.
+pub fn screen_dpi() -> u32 {
+    // SAFETY: a null window gives the screen DC, released right after.
+    unsafe {
+        let dc = user32::GetDC(null_mut());
+        let dpi = gdi::GetDeviceCaps(dc, gdi::LOGPIXELSX);
+        user32::ReleaseDC(null_mut(), dc);
+        if dpi > 0 {
+            dpi as u32
+        } else {
+            user32::USER_DEFAULT_SCREEN_DPI
+        }
+    }
+}
+
 /// The cursor as it should be drawn this frame (absent when hidden or in the off blink phase).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorView {

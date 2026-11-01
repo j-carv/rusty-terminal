@@ -8,6 +8,8 @@
 #[cfg(windows)]
 use rterm::core::config::Config;
 #[cfg(windows)]
+use rterm::platform::screenshot;
+#[cfg(windows)]
 use rterm::platform::session::Session;
 #[cfg(windows)]
 use rterm::platform::window::{self, Options};
@@ -103,9 +105,13 @@ fn main() {
         }
         Mode::Window => run_window(&config, cmd, None),
         Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms)),
-        Mode::Screenshot(_) => {
+        Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
-            eprintln!("rterm: --screenshot not yet implemented");
+            let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
+            if let Err(e) = screenshot::run(&config, &cmd, &path, timeout) {
+                eprintln!("rterm: screenshot failed: {e}");
+                std::process::exit(1);
+            }
         }
     }
 }

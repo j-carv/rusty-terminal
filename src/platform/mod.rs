@@ -3,5 +3,6 @@
 pub mod clipboard;
 pub mod pty;
 pub mod render;
+pub mod screenshot;
 pub mod session;
 pub mod window;

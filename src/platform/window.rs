@@ -25,9 +25,8 @@
 
 use crate::core::config::Config;
 use crate::core::input::{self, InputModes, Key, Mods};
-use crate::platform::render::{CursorView, Renderer, Surface};
+use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
-use crate::sys::gdi32;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
@@ -651,23 +650,8 @@ fn create_window(class_name: &[u16]) -> io::Result<Hwnd> {
     Ok(hwnd)
 }
 
-/// DPI of the primary screen, for when the per-window query is not available.
-fn screen_dpi() -> u32 {
-    // SAFETY: a null window gives the screen DC, released right after.
-    unsafe {
-        let dc = u32api::GetDC(null_mut());
-        let dpi = gdi32::GetDeviceCaps(dc, gdi32::LOGPIXELSX);
-        u32api::ReleaseDC(null_mut(), dc);
-        if dpi > 0 {
-            dpi as u32
-        } else {
-            u32api::USER_DEFAULT_SCREEN_DPI
-        }
-    }
-}
-
 /// DECSCUSR sequence that applies the configured default cursor style.
-fn default_cursor_sequence(config: &Config) -> String {
+pub(crate) fn default_cursor_sequence(config: &Config) -> String {
     use crate::core::config::CursorStyle;
     let base = match config.cursor.style {
         CursorStyle::Block => 1,
