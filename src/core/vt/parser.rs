@@ -107,6 +107,14 @@ impl Params {
 pub trait Perform {
     /// A printable character (already UTF-8 decoded).
     fn print(&mut self, c: char);
+    /// A run of printable ASCII bytes (0x20..=0x7E), equivalent to calling `print` for each
+    /// one. The parser uses it in the ground state so a receiver can handle the whole run
+    /// at once.
+    fn print_ascii(&mut self, run: &[u8]) {
+        for &b in run {
+            self.print(b as char);
+        }
+    }
     /// A C0 control (or a decoded C1 control is routed through `esc_dispatch`).
     fn execute(&mut self, byte: u8);
     /// A complete CSI sequence. A private marker (`<=>?`) is the first intermediate.
@@ -163,6 +171,14 @@ pub struct Parser {
     upper: u8,
 }
 
+/// Length of the leading run of printable ASCII (0x20..=0x7E).
+fn ascii_run_len(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .position(|&b| !(0x20..=0x7E).contains(&b))
+        .unwrap_or(bytes.len())
+}
+
 impl Default for Parser {
     fn default() -> Self {
         Self::new()
@@ -195,8 +211,18 @@ impl Parser {
 
     /// Feeds bytes; actions go to `p`. State persists across calls.
     pub fn advance<P: Perform>(&mut self, bytes: &[u8], p: &mut P) {
-        for &b in bytes {
-            self.byte(b, p);
+        let mut i = 0;
+        while i < bytes.len() {
+            if self.state == State::Ground && self.needed == 0 {
+                let run = ascii_run_len(&bytes[i..]);
+                if run > 0 {
+                    p.print_ascii(&bytes[i..i + run]);
+                    i += run;
+                    continue;
+                }
+            }
+            self.byte(bytes[i], p);
+            i += 1;
         }
     }
 

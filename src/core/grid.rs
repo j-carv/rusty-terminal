@@ -1152,6 +1152,53 @@ impl Grid {
         }
     }
 
+    /// Prints a run of printable ASCII, with the same result as `put_char` for each byte
+    /// but writing whole stretches of a row at once.
+    pub(crate) fn put_ascii(&mut self, run: &[u8]) {
+        let slow = self.modes.insert || self.charsets[self.gl] == Charset::Graphics;
+        let mut run = run;
+        // A character after a ZWJ joins the previous cluster; only the first byte can.
+        if slow || self.joins_previous() {
+            let Some((&first, rest)) = run.split_first() else {
+                return;
+            };
+            self.put_char(first as char);
+            if slow {
+                rest.iter().for_each(|&b| self.put_char(b as char));
+                return;
+            }
+            run = rest;
+        }
+        while !run.is_empty() {
+            if self.cur.pending_wrap {
+                if self.modes.autowrap {
+                    self.wrap();
+                }
+                self.cur.pending_wrap = false;
+            }
+            let (row, col, style, cols) = (self.cur.row, self.cur.col, self.pen_id, self.cols);
+            let n = run.len().min(cols - col);
+            let cells = &mut self.screen_mut()[row].cells;
+            clear_fragment(cells, col);
+            clear_fragment(cells, col + n - 1);
+            for (cell, &b) in cells[col..col + n].iter_mut().zip(run) {
+                *cell = Cell {
+                    ch: u32::from(b),
+                    style,
+                };
+            }
+            self.mark_dirty(row);
+            self.last_char = Some(run[n - 1] as char);
+            if col + n >= cols {
+                self.cur.col = cols - 1;
+                self.cur.pending_wrap = self.modes.autowrap;
+            } else {
+                self.cur.col = col + n;
+            }
+            run = &run[n..];
+        }
+    }
+
     // ----- resize and reset -----
 
     /// Changes the size. When the width changes the main screen and the scrollback are

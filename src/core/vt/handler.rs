@@ -21,6 +21,11 @@ impl Perform for Grid {
         self.put_char(c);
     }
 
+    fn print_ascii(&mut self, run: &[u8]) {
+        self.maybe_collect_garbage();
+        self.put_ascii(run);
+    }
+
     fn execute(&mut self, byte: u8) {
         match byte {
             0x07 => self.bell_count = self.bell_count.wrapping_add(1),
