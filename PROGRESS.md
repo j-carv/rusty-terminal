@@ -44,3 +44,11 @@ junto com o terminal; nenhum handle vazado.
 
 - Falha do `verify` por regressão de RAM > 10% em relação ao `BENCHMARKS.md` (PLAN.md, Testes): não implementado no M0 para não prender o baseline; fazer no M11 junto do passe de performance.
 - Os `.ps1` nunca foram executados (sem pwsh aqui): validar na primeira oportunidade em Windows.
+
+## Núcleo antecipado (layout/config)
+
+Núcleo puro de M7/M8/M9, feito fora da ordem do PLAN (sem Win32, sem `unsafe`). Ainda não está ligado à janela.
+
+- `src/core/layout.rs`: `Tabs` (nova aba, fechar, mover, selecionar, próxima/anterior, renomear), árvore de splits (`Node`, `Dir`, `Direction`) e `PaneId` opaco. Operações: dividir o foco, fechar painel (o irmão assume o lugar; o último painel fecha a aba), foco por direção e por ponto, redimensionar pelo teclado (ajusta o split ancestral mais próximo que tem a borda), divisórias (`divider_at`/`drag_divider`), `layout`/`dividers` em inteiros. Mínimo de painel via `Geometry::min_pane`. `Dir::Vertical` é divisória vertical (lado a lado) e `Dir::Horizontal` é horizontal (empilhado).
+- `src/core/config.rs`: parser `chave = valor` com seções (`parse`, `parse_report`, `reload`), valores tipados com erro por linha, temas (`[themes.<nome>]` sobre o tema embutido `campbell`), atalhos (`KeyChord`, `KeyName`, `Action`) e `none` para desligar um atalho padrão. Erro rejeita o arquivo inteiro e `reload` mantém a configuração anterior. Chave ou seção desconhecida só gera aviso.
+- `config.example.ini` na raiz documenta todas as chaves com os valores padrão. Um teste garante que ele equivale a `Config::default()`.
