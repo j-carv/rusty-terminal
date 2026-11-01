@@ -40,22 +40,22 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
 | M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
-| M4 teclado completo | em andamento: M4.1 commitado na `agent` (Key::KpBegin, texto associado kitty, ações de rolagem no config); resto do trabalho interrompido salvo na branch `wip/m4-keyboard` (NÃO verificado) |
+| M4 teclado completo | em andamento: itens 1, 2, 3, 5 e 6 concluídos (sessão 2); faltam 4 (pilha kitty), 7 (ponta a ponta) e 8 (fechamento) |
 | Núcleo: seleção + reflow (parte pura do M5) | interrompido; salvo na branch `wip/selection-reflow` (NÃO verificado) |
 | M5, M7–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
-Sessão 2 (2026-11-01) retomou o trabalho. Base verificada: `scripts/verify.sh` verde em da42170.
-Dois subagentes Sonnet `high` rodando em paralelo, cada um num worktree (commits locais, sem push; o orquestrador faz merge e push):
-- **M4 teclado (itens 2, 3, 5 e 6 do PROGRESS)**: parte de `wip/m4-keyboard` (squash), termina `platform/keyboard.rs`,
-  bindings, ligação no `window.rs` (atalhos, rolagem da viewport, voltar ao fim ao digitar), IME (imm32 dinâmico),
-  latência (`RTERM_LATENCY_LOG=1`) e ponteiro escondido ao digitar. Gate com `CHECK_DISPLAY=101`.
-- **Núcleo seleção + reflow**: parte de `wip/selection-reflow` (cherry-pick), revisa goldens, property test de reflow,
-  mede o custo do reflow com 10k/100k linhas de scrollback, API de seleção pronta para o M5. Gate com `CHECK_DISPLAY=102`.
-Se a sessão cair: as branches `wip/*` continuam no GitHub; os worktrees locais se perdem com o container.
-Próximo depois desses dois: M4.4 (pilha kitty no VT), M4.7 (keyecho + prints), M4.8 (fechamento), depois M5 na janela.
+Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração: M4 itens 2, 3, 5 e 6 (teclado na janela,
+atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`, ponteiro some ao digitar).
+Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **Núcleo seleção + reflow** (Sonnet `high`): parte de `wip/selection-reflow`, revisa goldens, property test de reflow,
+  mede o custo do reflow com 10k/100k linhas, API de seleção pronta para o M5. Gate com `CHECK_DISPLAY=102`.
+- **M4.7 ponta a ponta** (Sonnet `high`): `scripts/demo/keyecho.rs` + injetor de teclas, checagem automática dos bytes,
+  prints `m4-keyecho.png`/`m4-cmd-history.png`. Gate com `CHECK_DISPLAY=104`.
+Se a sessão cair: a `wip/selection-reflow` continua no GitHub; os worktrees locais se perdem com o container.
+Depois desses: M4.4 (pilha kitty no VT, mexe em `core/vt` e `grid`), M4.8 (fechamento do M4), M5 na janela.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
 
 ## Decisões do orquestrador
