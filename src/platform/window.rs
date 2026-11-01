@@ -9,6 +9,25 @@
 //! child, marks the cursor rows dirty and invalidates the dirty rows; the rows are redrawn
 //! into the back buffer in `WM_PAINT`, which then blits only the invalid region.
 //!
+//! # Keyboard
+//!
+//! Key messages are decided in the message loop, *before* `TranslateMessage`
+//! ([`route_key`], using the pure rules of `keyboard.rs`). A key that is special, bound to an
+//! action or an Alt chord is consumed there: its bytes go straight to the PTY and no `WM_CHAR`
+//! ever exists for it. A text key is translated and its `WM_CHAR` is the only thing sent, so
+//! dead keys, AltGr and Caps Lock behave as the layout says and nothing is sent twice.
+//! `Alt+F4`, `Alt+Space` and the IME keys are translated and dispatched for the system.
+//! Typing scrolls the view back to the live screen and hides the mouse pointer until it moves
+//! (`WM_SETCURSOR` keeps it hidden over the client area). IME text comes from
+//! `WM_IME_COMPOSITION` only (see `ime.rs`).
+//!
+//! # Latency
+//!
+//! Keys are written to the PTY from the message loop as soon as they are decided, and program
+//! output is painted by a synchronous `UpdateWindow` right after it is fed (`WM_PAINT` has
+//! low priority and would starve under a steady flow). With `RTERM_LATENCY_LOG=1` the time
+//! from `WM_KEYDOWN` to the end of the blit that shows its echo is logged (`latency.rs`).
+//!
 //! # Timers
 //!
 //! Nothing polls. A timer exists only (a) while the window has focus and the cursor is
@@ -23,12 +42,17 @@
 //! made only after the borrow is released, via [`Outcome`]; a message that arrives while the
 //! state is borrowed goes to `DefWindowProcW`.
 
-use crate::core::config::Config;
-use crate::core::input::{self, InputModes, Key, Mods};
+use crate::core::config::{Action, Config};
+use crate::core::grid::Grid;
+use crate::core::input::{self, InputModes};
+use crate::platform::ime::{self, Ime};
+use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
+use crate::platform::keylayout::{current_mods, SystemLayout};
+use crate::platform::latency::{self, Latency};
 use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::sys::kernel32;
-use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Rect, Wparam};
+use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
 use std::cell::RefCell;
 use std::io::{self, Write};
@@ -45,6 +69,8 @@ const WM_MEASURE: u32 = u32api::WM_APP + 2;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 const BLINK_MS: u32 = 530;
+/// Font size change of the zoom actions, in points.
+const FONT_STEP_PT: f32 = 1.0;
 /// Longest a synchronized-output frame may hold painting back.
 const SYNC_TIMEOUT_MS: u32 = 150;
 /// Bytes fed to the terminal per `WM_PTY` before painting and yielding to other messages.
@@ -72,6 +98,8 @@ struct Outcome {
     close: bool,
     /// Move/size the window to this rectangle (`WM_DPICHANGED`).
     reposition: Option<Rect>,
+    /// With `result: None`: the `lparam` to give `DefWindowProcW` instead of the original.
+    forward_lparam: Option<Lparam>,
 }
 
 impl Outcome {
@@ -83,8 +111,17 @@ impl Outcome {
     }
 }
 
+/// What the message loop does with a key message.
+enum KeyRoute {
+    /// Handled (bytes sent, action run or dropped): neither translated nor dispatched.
+    Consumed(Outcome),
+    /// Translate and dispatch: text keys, and the keys that belong to the system.
+    Translate,
+}
+
 struct State {
     hwnd: Hwnd,
+    config: Config,
     session: Session,
     renderer: Renderer,
     wake: Arc<AtomicBool>,
@@ -99,8 +136,19 @@ struct State {
     drawn_cursor: Option<CursorView>,
     /// The cell metrics changed (DPI): the next `WM_SIZE` must redraw everything.
     relayout: bool,
-    /// First half of a UTF-16 surrogate pair received in `WM_CHAR`.
-    high_surrogate: Option<u16>,
+    /// Joins the two `WM_CHAR` messages of a surrogate pair.
+    chars: Utf16Assembler,
+    /// The last text key was an Alt-context one (AltGr): its `WM_SYSCHAR` is text, not a
+    /// system command such as the `Alt+Space` window menu.
+    sys_char_is_text: bool,
+    ime: Ime,
+    /// `RTERM_LATENCY_LOG=1`: the key-to-pixel measurement.
+    latency: Option<Latency>,
+    /// The pointer is hidden because the user typed; where it was (screen coordinates), so a
+    /// real movement can be told from the spurious `WM_MOUSEMOVE` the system sends.
+    pointer_hidden_at: Option<Point>,
+    /// The standard arrow, shown again when the pointer comes back.
+    arrow: u32api::Hcursor,
 }
 
 thread_local! {
@@ -125,44 +173,6 @@ fn kill_timer(hwnd: Hwnd, id: usize) {
     unsafe { u32api::KillTimer(hwnd, id) };
 }
 
-// ---------------------------------------------------------------------- key input ---
-
-/// Virtual-key code of a non-text key to its terminal key.
-fn map_vk(vk: u32) -> Option<Key> {
-    Some(match vk {
-        u32api::VK_BACK => Key::Backspace,
-        u32api::VK_TAB => Key::Tab,
-        u32api::VK_RETURN => Key::Enter,
-        u32api::VK_ESCAPE => Key::Escape,
-        u32api::VK_PRIOR => Key::PageUp,
-        u32api::VK_NEXT => Key::PageDown,
-        u32api::VK_END => Key::End,
-        u32api::VK_HOME => Key::Home,
-        u32api::VK_LEFT => Key::Left,
-        u32api::VK_UP => Key::Up,
-        u32api::VK_RIGHT => Key::Right,
-        u32api::VK_DOWN => Key::Down,
-        u32api::VK_INSERT => Key::Insert,
-        u32api::VK_DELETE => Key::Delete,
-        0x70..=0x7B => Key::F((vk - 0x6F) as u8),
-        _ => return None,
-    })
-}
-
-fn current_mods() -> Mods {
-    let down = |vk: i32| {
-        // SAFETY: GetKeyState has no preconditions.
-        let state = unsafe { u32api::GetKeyState(vk) };
-        state < 0
-    };
-    Mods {
-        shift: down(u32api::VK_SHIFT),
-        ctrl: down(u32api::VK_CONTROL),
-        alt: down(u32api::VK_MENU),
-        meta: false,
-    }
-}
-
 // --------------------------------------------------------------------------- state ---
 
 impl State {
@@ -174,6 +184,7 @@ impl State {
             bracketed_paste: m.bracketed_paste,
             focus_events: m.focus_events,
             newline_mode: m.newline,
+            // `kitty_flags` stays 0 until the VT core tracks the keyboard-protocol stack.
             ..InputModes::default()
         }
     }
@@ -183,6 +194,16 @@ impl State {
             // A write error means the child is gone; the exit notification closes the window.
             let _ = self.session.pty.write_input(bytes);
         }
+    }
+
+    /// Sends what the user typed: the view returns to the live screen first.
+    fn send_user_input(&mut self, bytes: &[u8]) {
+        self.hide_pointer();
+        let grid = &mut self.session.term.grid;
+        if grid.display_offset() > 0 {
+            grid.scroll_to_bottom();
+        }
+        self.send(bytes);
     }
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
@@ -203,8 +224,26 @@ impl State {
             u32api::WM_TIMER => self.on_timer(wparam),
             u32api::WM_SETFOCUS => self.on_focus(true),
             u32api::WM_KILLFOCUS => self.on_focus(false),
-            u32api::WM_KEYDOWN => self.on_keydown(wparam as u32),
             u32api::WM_CHAR => self.on_char(wparam as u16),
+            // A dead key only arms the layout's composition; the composed character arrives
+            // as a `WM_CHAR`. The system versions (Alt held) are ours only after a text key.
+            u32api::WM_DEADCHAR => Outcome::handled(),
+            u32api::WM_SYSCHAR if self.sys_char_is_text => self.on_char(wparam as u16),
+            u32api::WM_SYSDEADCHAR if self.sys_char_is_text => Outcome::handled(),
+            u32api::WM_SETCURSOR => self.on_set_cursor(lparam),
+            u32api::WM_MOUSEMOVE => self.on_mouse_move(),
+            u32api::WM_IME_STARTCOMPOSITION => {
+                self.ime.start();
+                self.place_ime();
+                Outcome::default()
+            }
+            u32api::WM_IME_COMPOSITION => self.on_ime_composition(lparam),
+            u32api::WM_IME_ENDCOMPOSITION => {
+                self.ime.end();
+                Outcome::default()
+            }
+            // The result string is taken from WM_IME_COMPOSITION; see `ime.rs`.
+            u32api::WM_IME_CHAR if self.ime.reads_results() => Outcome::handled(),
             _ => Outcome::default(),
         }
     }
@@ -234,13 +273,16 @@ impl State {
                 }
             }
         }
+        if let (Some(latency), true) = (&mut self.latency, fed > 0) {
+            latency.output();
+        }
         let update = self.after_output();
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
         Outcome {
             result: Some(0),
             update,
             close: exited,
-            reposition: None,
+            ..Outcome::default()
         }
     }
 
@@ -275,6 +317,7 @@ impl State {
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();
+        self.place_ime();
         self.request_paint()
     }
 
@@ -282,7 +325,8 @@ impl State {
 
     fn cursor_view(&self) -> Option<CursorView> {
         let grid = &self.session.term.grid;
-        if !grid.modes.cursor_visible {
+        // The cursor belongs to the live screen: scrolled back, it is out of the picture.
+        if !grid.modes.cursor_visible || grid.display_offset() > 0 {
             return None;
         }
         if self.focused && grid.modes.cursor_blink && !self.blink_on {
@@ -346,6 +390,9 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        if !focused {
+            self.show_pointer();
+        }
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();
@@ -419,6 +466,13 @@ impl State {
         let hdc = unsafe { u32api::BeginPaint(self.hwnd, &mut ps) };
         self.render_dirty();
         self.renderer.blit(hdc, &ps.paint);
+        if let Some(micros) = self
+            .latency
+            .as_mut()
+            .and_then(|l| l.painted(latency::now()))
+        {
+            eprintln!("{}", latency::line(micros));
+        }
         // SAFETY: matches the BeginPaint above.
         unsafe { u32api::EndPaint(self.hwnd, &ps) };
     }
@@ -479,37 +533,186 @@ impl State {
         }
     }
 
-    // ----- keyboard (minimal; the full mapping is M4) -----
+    // ----- keyboard -----
 
-    fn on_keydown(&mut self, vk: u32) -> Outcome {
-        let Some(key) = map_vk(vk) else {
-            return Outcome::default();
+    /// Decides a key message before it is translated; see the module docs.
+    fn route_key(&mut self, msg: &u32api::Msg) -> KeyRoute {
+        let ev = KeyEvent {
+            vk: msg.wparam as u32,
+            flags: KeyFlags::from_lparam(msg.lparam),
+            sys: matches!(msg.message, u32api::WM_SYSKEYDOWN | u32api::WM_SYSKEYUP),
+            mods: current_mods(),
         };
-        let mut bytes = Vec::new();
-        input::encode_key(key, current_mods(), &self.input_modes(), &mut bytes);
-        self.send(&bytes);
-        self.typed()
+        self.sys_char_is_text = false;
+        if let (Some(latency), false) = (&mut self.latency, ev.flags.released) {
+            latency.key(latency::now());
+        }
+        let modes = self.input_modes();
+        let layout = SystemLayout;
+        let mut result = keyboard::process_key(&ev, &modes, &self.config, &layout);
+        if let KeyResult::Action(action) = result {
+            match self.run_action(action) {
+                Some(outcome) => return KeyRoute::Consumed(outcome),
+                // Not available here: the key is the program's, as if it had no binding.
+                None => result = keyboard::decide(&ev, &modes, &layout),
+            }
+        }
+        match result {
+            KeyResult::Default => KeyRoute::Translate,
+            KeyResult::Text => {
+                self.sys_char_is_text = ev.sys;
+                KeyRoute::Translate
+            }
+            KeyResult::Send(bytes) => {
+                self.send_user_input(&bytes);
+                KeyRoute::Consumed(self.typed())
+            }
+            KeyResult::Ignore | KeyResult::Action(_) => KeyRoute::Consumed(Outcome::handled()),
+        }
     }
 
-    fn on_char(&mut self, unit: u16) -> Outcome {
-        // Enter, Tab, Backspace and Escape are sent from WM_KEYDOWN.
-        if matches!(unit, 0x08 | 0x09 | 0x0D | 0x1B) {
+    /// Runs a key binding. `None` when this window does not implement it (yet) or it does
+    /// not apply (a scroll key on the alternate screen, where the program owns the keys).
+    fn run_action(&mut self, action: Action) -> Option<Outcome> {
+        let pt = self.renderer.font_size();
+        match action {
+            Action::FontIncrease => Some(self.set_font_size(pt + FONT_STEP_PT)),
+            Action::FontDecrease => Some(self.set_font_size(pt - FONT_STEP_PT)),
+            Action::FontReset => Some(self.set_font_size(self.config.font.size)),
+            Action::ScrollPageUp | Action::ScrollPageDown => {
+                let page = self.session.term.grid.rows().saturating_sub(1).max(1) as isize;
+                let up = action == Action::ScrollPageUp;
+                self.scroll_view(|grid| grid.scroll_display(if up { page } else { -page }))
+            }
+            Action::ScrollToTop => self.scroll_view(|grid| grid.set_display_offset(usize::MAX)),
+            Action::ScrollToBottom => self.scroll_view(|grid| grid.scroll_to_bottom()),
+            _ => {
+                if cfg!(debug_assertions) {
+                    eprintln!("rterm: action {action:?} is not implemented yet");
+                }
+                None
+            }
+        }
+    }
+
+    fn scroll_view(&mut self, scroll: impl FnOnce(&mut Grid)) -> Option<Outcome> {
+        let grid = &mut self.session.term.grid;
+        if grid.is_alt_screen() {
+            return None;
+        }
+        scroll(grid);
+        Some(Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        })
+    }
+
+    /// New font size: the window keeps its pixel size, the grid (and the child) get the
+    /// number of rows and columns that fit.
+    fn set_font_size(&mut self, pt: f32) -> Outcome {
+        if !self.renderer.set_font_size(pt) {
             return Outcome::handled();
         }
-        let ch = match (self.high_surrogate.take(), unit) {
-            (Some(high), 0xDC00..=0xDFFF) => {
-                char::decode_utf16([high, unit]).next().and_then(|r| r.ok())
-            }
-            (_, 0xD800..=0xDBFF) => {
-                self.high_surrogate = Some(unit);
-                return Outcome::handled();
-            }
-            _ => char::from_u32(unit as u32),
-        };
-        if let Some(ch) = ch {
-            let mut buf = [0u8; 4];
-            self.send(ch.encode_utf8(&mut buf).as_bytes());
+        self.relayout = true;
+        let (width, height) = self.renderer.surface_size();
+        self.on_size(width, height);
+        Outcome {
+            update: true,
+            ..Outcome::handled()
         }
+    }
+
+    // ----- mouse pointer -----
+
+    /// Hides the pointer (until it moves) while the user types.
+    fn hide_pointer(&mut self) {
+        if self.pointer_hidden_at.is_some() {
+            return;
+        }
+        let mut at = Point::default();
+        // SAFETY: `at` is a live POINT.
+        if unsafe { u32api::GetCursorPos(&mut at) } == 0 {
+            return;
+        }
+        self.pointer_hidden_at = Some(at);
+        // SAFETY: a null cursor hides the pointer; WM_SETCURSOR keeps it hidden.
+        unsafe { u32api::SetCursor(null_mut()) };
+    }
+
+    fn show_pointer(&mut self) {
+        if self.pointer_hidden_at.take().is_some() {
+            // SAFETY: `arrow` is the shared system arrow cursor (never destroyed).
+            unsafe { u32api::SetCursor(self.arrow) };
+        }
+    }
+
+    /// `WM_SETCURSOR`: over the client area a hidden pointer stays hidden.
+    fn on_set_cursor(&mut self, lparam: Lparam) -> Outcome {
+        let hit_test = lparam & 0xFFFF;
+        if self.pointer_hidden_at.is_none() || hit_test != u32api::HTCLIENT {
+            return Outcome::default();
+        }
+        // SAFETY: a null cursor hides the pointer.
+        unsafe { u32api::SetCursor(null_mut()) };
+        Outcome {
+            result: Some(1),
+            ..Outcome::default()
+        }
+    }
+
+    /// `WM_MOUSEMOVE`: a real movement brings the pointer back. The system also sends this
+    /// message when the window under a still pointer changes, so the position is compared.
+    fn on_mouse_move(&mut self) -> Outcome {
+        if let Some(hidden_at) = self.pointer_hidden_at {
+            let mut now = Point::default();
+            // SAFETY: `now` is a live POINT.
+            let moved = unsafe { u32api::GetCursorPos(&mut now) } != 0 && now != hidden_at;
+            if moved {
+                self.show_pointer();
+            }
+        }
+        Outcome::default()
+    }
+
+    /// `WM_IME_COMPOSITION`: sends the finished text and lets the system keep drawing the text
+    /// being composed (with the result removed from the message, so it is not typed twice).
+    fn on_ime_composition(&mut self, lparam: Lparam) -> Outcome {
+        if !self.ime.reads_results() {
+            return Outcome::default();
+        }
+        let forward_lparam = Some(ime::without_result(lparam));
+        let mut outcome = match self.ime.result_text(self.hwnd, lparam) {
+            Some(text) => {
+                self.send_user_input(text.as_bytes());
+                self.typed()
+            }
+            None => Outcome::default(),
+        };
+        outcome.result = None;
+        outcome.forward_lparam = forward_lparam;
+        outcome
+    }
+
+    /// Anchors the IME windows at the cursor cell while a composition is open.
+    fn place_ime(&self) {
+        if !self.ime.is_composing() {
+            return;
+        }
+        let grid = &self.session.term.grid;
+        let row = grid.cursor_view_row().unwrap_or(0);
+        let (x, y) = self.renderer.origin(row, grid.cursor().col);
+        let (_, cell_h) = self.renderer.cell_size();
+        self.ime.place(self.hwnd, Point { x, y }, cell_h);
+    }
+
+    /// A text character (`WM_CHAR`); a surrogate pair arrives as two messages.
+    fn on_char(&mut self, unit: u16) -> Outcome {
+        let mut text = String::new();
+        self.chars.push(unit, &mut text);
+        if text.is_empty() {
+            return Outcome::handled();
+        }
+        self.send_user_input(text.as_bytes());
         self.typed()
     }
 
@@ -575,7 +778,19 @@ unsafe extern "system" fn wnd_proc(
         // SAFETY: forwarding the unmodified arguments of this window procedure.
         return unsafe { u32api::DefWindowProcW(hwnd, msg, wparam, lparam) };
     };
-    // The borrow is released: these calls may re-enter the window procedure.
+    run_deferred(hwnd, &outcome);
+    match outcome.result {
+        Some(r) => r,
+        // SAFETY: forwarding the unmodified arguments of this window procedure.
+        None => unsafe {
+            u32api::DefWindowProcW(hwnd, msg, wparam, outcome.forward_lparam.unwrap_or(lparam))
+        },
+    }
+}
+
+/// The calls an [`Outcome`] asks for. The state borrow is released by now, so they may
+/// re-enter the window procedure.
+fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     if let Some(r) = outcome.reposition {
         // SAFETY: valid window handle; synchronous WM_SIZE/WM_MOVE follow.
         unsafe {
@@ -598,21 +813,21 @@ unsafe extern "system" fn wnd_proc(
         // SAFETY: valid window handle.
         unsafe { u32api::DestroyWindow(hwnd) };
     }
-    match outcome.result {
-        Some(r) => r,
-        // SAFETY: forwarding the unmodified arguments of this window procedure.
-        None => unsafe { u32api::DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }
 }
 
 // ------------------------------------------------------------------------ start-up ---
+
+/// The standard arrow cursor (a shared resource: it is never destroyed).
+fn load_arrow() -> u32api::Hcursor {
+    // SAFETY: IDC_ARROW is a predefined cursor resource id.
+    unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) }
+}
 
 fn register_class() -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
-    // SAFETY: IDC_ARROW is a predefined cursor resource id.
-    let cursor = unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) };
+    let cursor = load_arrow();
     let class = u32api::WndClassExW {
         size: size_of::<u32api::WndClassExW>() as u32,
         style: 0,
@@ -740,6 +955,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     }
     let mut state = State {
         hwnd,
+        config: config.clone(),
         session,
         renderer,
         wake,
@@ -750,7 +966,12 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         force_paint: false,
         drawn_cursor: None,
         relayout: false,
-        high_surrogate: None,
+        chars: Utf16Assembler::default(),
+        sys_char_is_text: false,
+        ime: Ime::load(),
+        latency: Latency::from_env(),
+        pointer_hidden_at: None,
+        arrow: load_arrow(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
@@ -770,6 +991,26 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     Ok(())
 }
 
+fn is_key_message(message: u32) -> bool {
+    matches!(
+        message,
+        u32api::WM_KEYDOWN | u32api::WM_KEYUP | u32api::WM_SYSKEYDOWN | u32api::WM_SYSKEYUP
+    )
+}
+
+/// Decides a key message for our window (see the module docs). Anything else, or a message
+/// that arrives while the state is borrowed, is translated and dispatched as usual.
+fn route_key(msg: &u32api::Msg) -> KeyRoute {
+    let route = STATE.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut guard) => guard
+            .as_mut()
+            .filter(|state| state.hwnd == msg.hwnd)
+            .map(|state| state.route_key(msg)),
+        Err(_) => None,
+    });
+    route.unwrap_or(KeyRoute::Translate)
+}
+
 fn message_loop() {
     // SAFETY: all-zero is a valid MSG (null handle, zero integers).
     let mut msg: u32api::Msg = unsafe { std::mem::zeroed() };
@@ -779,6 +1020,12 @@ fn message_loop() {
         let r = unsafe { u32api::GetMessageW(&mut msg, null_mut(), 0, 0) };
         if r <= 0 {
             break;
+        }
+        if is_key_message(msg.message) {
+            if let KeyRoute::Consumed(outcome) = route_key(&msg) {
+                run_deferred(msg.hwnd, &outcome);
+                continue;
+            }
         }
         // SAFETY: `msg` was filled in by GetMessageW.
         unsafe {
@@ -791,15 +1038,6 @@ fn message_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn vk_mapping() {
-        assert_eq!(map_vk(u32api::VK_RETURN), Some(Key::Enter));
-        assert_eq!(map_vk(u32api::VK_LEFT), Some(Key::Left));
-        assert_eq!(map_vk(0x70), Some(Key::F(1)));
-        assert_eq!(map_vk(0x7B), Some(Key::F(12)));
-        assert_eq!(map_vk(b'A' as u32), None);
-    }
 
     #[test]
     fn cursor_sequences_follow_config() {

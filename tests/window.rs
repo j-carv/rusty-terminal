@@ -8,7 +8,11 @@
 
 use rterm::sys::{to_wide, user32};
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+/// The tests find "the" window by class name, so they must not run at the same time.
+static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const EXE: &str = env!("CARGO_BIN_EXE_rterm");
 
@@ -21,6 +25,9 @@ fn find_window() -> Option<user32::Hwnd> {
 
 #[test]
 fn no_timer_runs_while_unfocused_and_idle() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
         eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
         return;
@@ -61,4 +68,130 @@ fn no_timer_runs_while_unfocused_and_idle() {
         ["rterm: SetTimer id=1 ms=530", "rterm: KillTimer id=1"],
         "stderr: {stderr}"
     );
+}
+
+/// `lParam` of a key message: repeat count 1 and the scancode (the router does not use it for
+/// these keys).
+fn key_lparam(scancode: u32, released: bool) -> isize {
+    let mut bits = 1 | scancode << 16;
+    if released {
+        bits |= 3 << 30;
+    }
+    bits as i32 as isize
+}
+
+#[test]
+fn keys_posted_to_the_window_are_handled_without_trouble() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .args(["--measure-ram", "2500", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    let post = |msg: u32, wparam: usize, lparam: isize| {
+        // SAFETY: valid window handle; posting plain messages.
+        unsafe { user32::PostMessageW(hwnd, msg, wparam, lparam) };
+    };
+    // Letters (translated into WM_CHAR), special keys, a lone Alt, a dead-key style release and
+    // characters posted directly (a surrogate pair split in two messages) and IME messages.
+    for (vk, scan) in [
+        (0x41, 0x1E),
+        (0x74, 0x3F),
+        (0x25, 0x4B),
+        (0x08, 0x0E),
+        (0x0D, 0x1C),
+    ] {
+        post(user32::WM_KEYDOWN, vk, key_lparam(scan, false));
+        post(user32::WM_KEYUP, vk, key_lparam(scan, true));
+    }
+    post(user32::WM_SYSKEYDOWN, 0x12, key_lparam(0x38, false));
+    post(user32::WM_SYSKEYUP, 0x12, key_lparam(0x38, true));
+    for unit in [0x00E9, 0xD83D, 0xDE00, 0x0D] {
+        post(user32::WM_CHAR, unit, key_lparam(0, false));
+    }
+    // An IME session without a real IME: no input context, so nothing to read, and the
+    // messages must still go through the window procedure quietly.
+    post(user32::WM_IME_STARTCOMPOSITION, 0, 0);
+    post(user32::WM_IME_COMPOSITION, 0x3042, 0x0008);
+    post(user32::WM_IME_COMPOSITION, 0x3042, 0x0800);
+    post(user32::WM_IME_CHAR, 0x3042, 1);
+    post(user32::WM_IME_ENDCOMPOSITION, 0, 0);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("working_set_kb="), "stdout: {stdout:?}");
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // The log is opt-in.
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("latency"), "stderr: {stderr}");
+}
+
+#[test]
+fn latency_log_reports_the_echo_of_a_key_when_asked() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // `>CON` makes the child write to its console even under Wine (see BLOCKED.md); ping prints
+    // a line a second, which is the "next PTY output" after the key.
+    let child = Command::new(EXE)
+        .env("RTERM_LATENCY_LOG", "1")
+        .args([
+            "--measure-ram",
+            "4000",
+            "--cmd",
+            "cmd.exe /c ping.exe -n 8 127.0.0.1 >CON",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    // SAFETY: valid window handle; posting plain messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, 0x41, key_lparam(0x1E, false));
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, 0x41, key_lparam(0x1E, true));
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let micros: Vec<u64> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("rterm: latency key-to-pixel "))
+        .filter_map(|l| l.strip_suffix(" us")?.parse().ok())
+        .collect();
+    assert_eq!(
+        micros.len(),
+        1,
+        "one key, one measurement; stderr: {stderr}"
+    );
+    // From the key to the next output (about a second away) and its paint.
+    assert!(micros[0] < 3_000_000, "implausible latency: {micros:?}");
 }

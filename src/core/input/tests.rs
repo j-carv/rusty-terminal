@@ -319,6 +319,7 @@ fn exhaustive_keypad() {
         (Key::KpSubtract, '-', 'm'),
         (Key::KpAdd, '+', 'k'),
         (Key::KpEqual, '=', 'X'),
+        (Key::KpSeparator, ',', 'l'),
     ];
     for &(key, ch, fin) in kp {
         for bits in 0..16u8 {
@@ -869,5 +870,35 @@ fn keypad_begin_follows_the_cursor_keys() {
     assert_eq!(
         enc_ev(Key::KpBegin, Mods::NONE, KeyEventKind::Release, &kitty(3)),
         b"\x1b[1;1:3E"
+    );
+}
+
+#[test]
+fn kitty_release_without_the_event_types_flag_sends_nothing() {
+    // Only flag 2 makes releases reportable; without it a release must not look like a
+    // second press (it used to re-send the legacy sequence of arrows, F-keys and the like).
+    let keys = [
+        Key::Up,
+        Key::F(5),
+        Key::Delete,
+        Key::Char('a'),
+        Key::Enter,
+        Key::Escape,
+        Key::Kp1,
+        Key::KpBegin,
+    ];
+    for flags in [1u8, 4, 8, 16, 1 | 8 | 16] {
+        for key in keys {
+            for bits in 0..16u8 {
+                let m = Mods::from_bits(bits);
+                let got = enc_ev(key, m, KeyEventKind::Release, &kitty(flags));
+                assert!(got.is_empty(), "flags={flags} {key:?} {m:?}: {got:?}");
+            }
+        }
+    }
+    // A repeat is a press.
+    assert_eq!(
+        enc_ev(Key::Up, Mods::NONE, KeyEventKind::Repeat, &kitty(1)),
+        b"\x1b[A"
     );
 }

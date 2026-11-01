@@ -40,8 +40,8 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("ctrl+0", "font_reset"),
     ("shift+pageup", "scroll_page_up"),
     ("shift+pagedown", "scroll_page_down"),
-    ("shift+home", "scroll_to_top"),
-    ("shift+end", "scroll_to_bottom"),
+    ("ctrl+shift+home", "scroll_to_top"),
+    ("ctrl+shift+end", "scroll_to_bottom"),
 ];
 
 /// Campbell palette (the classic console default), colours 0 to 15.
@@ -1191,11 +1191,11 @@ program = "pwsh.exe"
             Some(Action::ScrollPageDown)
         );
         assert_eq!(
-            cfg.action_for(&chord("shift+home")),
+            cfg.action_for(&chord("ctrl+shift+home")),
             Some(Action::ScrollToTop)
         );
         assert_eq!(
-            cfg.action_for(&chord("shift+end")),
+            cfg.action_for(&chord("ctrl+shift+end")),
             Some(Action::ScrollToBottom)
         );
         assert_eq!(cfg.action_for(&chord("ctrl+x")), None);

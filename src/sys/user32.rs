@@ -26,9 +26,22 @@ pub const WM_KILLFOCUS: u32 = 0x0008;
 pub const WM_PAINT: u32 = 0x000F;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_KEYUP: u32 = 0x0101;
 pub const WM_CHAR: u32 = 0x0102;
+pub const WM_DEADCHAR: u32 = 0x0103;
 pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const WM_SYSKEYUP: u32 = 0x0105;
+pub const WM_SYSCHAR: u32 = 0x0106;
+pub const WM_SYSDEADCHAR: u32 = 0x0107;
+pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
+pub const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
+pub const WM_IME_COMPOSITION: u32 = 0x010F;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_IME_CHAR: u32 = 0x0286;
+/// `WM_SETCURSOR` hit-test code for the client area.
+pub const HTCLIENT: isize = 1;
 pub const WM_TIMER: u32 = 0x0113;
 pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
@@ -48,25 +61,6 @@ pub const GWLP_USERDATA: i32 = -21;
 pub const SWP_NOMOVE: u32 = 0x0002;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
-
-// ----- virtual keys -----
-pub const VK_BACK: u32 = 0x08;
-pub const VK_TAB: u32 = 0x09;
-pub const VK_RETURN: u32 = 0x0D;
-pub const VK_ESCAPE: u32 = 0x1B;
-pub const VK_PRIOR: u32 = 0x21;
-pub const VK_NEXT: u32 = 0x22;
-pub const VK_END: u32 = 0x23;
-pub const VK_HOME: u32 = 0x24;
-pub const VK_LEFT: u32 = 0x25;
-pub const VK_UP: u32 = 0x26;
-pub const VK_RIGHT: u32 = 0x27;
-pub const VK_DOWN: u32 = 0x28;
-pub const VK_INSERT: u32 = 0x2D;
-pub const VK_DELETE: u32 = 0x2E;
-pub const VK_SHIFT: i32 = 0x10;
-pub const VK_CONTROL: i32 = 0x11;
-pub const VK_MENU: i32 = 0x12;
 
 /// `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` (`(HANDLE)-4`).
 pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
@@ -186,6 +180,19 @@ extern "system" {
     pub fn GetDC(hwnd: Hwnd) -> Hdc;
     pub fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;
     pub fn GetKeyState(vk: i32) -> i16;
+    pub fn GetKeyboardState(state: *mut u8) -> Bool;
+    pub fn GetKeyboardLayout(thread: u32) -> *mut c_void;
+    pub fn ToUnicodeEx(
+        vk: u32,
+        scancode: u32,
+        key_state: *const u8,
+        buf: *mut u16,
+        buf_len: i32,
+        flags: u32,
+        layout: *mut c_void,
+    ) -> i32;
+    pub fn SetCursor(cursor: Hcursor) -> Hcursor;
+    pub fn GetCursorPos(point: *mut Point) -> Bool;
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
 }
