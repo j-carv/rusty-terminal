@@ -144,6 +144,10 @@ struct State {
     ime: Ime,
     /// `RTERM_LATENCY_LOG=1`: the key-to-pixel measurement.
     latency: Option<Latency>,
+    /// `RTERM_INPUT_LOG=1`: every user input write to the PTY is logged (hex) to stderr, so
+    /// tests can check the exact bytes without depending on what the console host does with
+    /// them (`scripts/demo/keyecho.sh`).
+    input_log: bool,
     /// The pointer is hidden because the user typed; where it was (screen coordinates), so a
     /// real movement can be told from the spurious `WM_MOUSEMOVE` the system sends.
     pointer_hidden_at: Option<Point>,
@@ -202,6 +206,10 @@ impl State {
         let grid = &mut self.session.term.grid;
         if grid.display_offset() > 0 {
             grid.scroll_to_bottom();
+        }
+        if self.input_log {
+            let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
+            eprintln!("rterm: input {}", hex.join(" "));
         }
         self.send(bytes);
     }
@@ -970,6 +978,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         sys_char_is_text: false,
         ime: Ime::load(),
         latency: Latency::from_env(),
+        input_log: std::env::var_os("RTERM_INPUT_LOG").is_some_and(|v| v == "1"),
         pointer_hidden_at: None,
         arrow: load_arrow(),
     };

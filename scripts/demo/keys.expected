@@ -1,0 +1,109 @@
+a	61	vk=41 ch=61 ctl=00
+shift-a	41	vk=10 ch=00 ctl=10 ; vk=41 ch=41 ctl=10
+digit-1	31	vk=31 ch=31 ctl=00
+space	20	vk=20 ch=20 ctl=00
+two-letters	68 69	vk=48 ch=68 ctl=00 ; vk=49 ch=69 ctl=00
+e-acute	C3 A9	vk=45 ch=E9 ctl=00
+c-cedilla-tilde	C3 A7 C3 A3	vk=43 ch=E7 ctl=00 ; vk=41 ch=E3 ctl=00
+enter	0D	vk=0D ch=0D ctl=00
+backspace	7F	vk=08 ch=08 ctl=00
+tab	09	vk=09 ch=09 ctl=00
+shift-tab	1B 5B 5A	vk=10 ch=00 ctl=10 ; vk=09 ch=09 ctl=10
+escape	1B	vk=1B ch=00 ctl=00
+up	1B 5B 41	vk=26 ch=00 ctl=00
+down	1B 5B 42	vk=28 ch=00 ctl=00
+right	1B 5B 43	vk=27 ch=00 ctl=00
+left	1B 5B 44	vk=25 ch=00 ctl=00
+home	1B 5B 48	vk=24 ch=00 ctl=00
+end	1B 5B 46	vk=23 ch=00 ctl=00
+insert	1B 5B 32 7E	vk=2D ch=00 ctl=00
+delete	1B 5B 33 7E	vk=2E ch=00 ctl=00
+pageup	1B 5B 35 7E	vk=21 ch=00 ctl=00
+pagedown	1B 5B 36 7E	vk=22 ch=00 ctl=00
+f1	1B 4F 50	vk=70 ch=00 ctl=00
+f2	1B 4F 51	vk=71 ch=00 ctl=00
+f3	1B 4F 52	vk=72 ch=00 ctl=00
+f4	1B 4F 53	vk=73 ch=00 ctl=00
+f5	1B 5B 31 35 7E	vk=74 ch=00 ctl=00
+f6	1B 5B 31 37 7E	vk=75 ch=00 ctl=00
+f7	1B 5B 31 38 7E	vk=76 ch=00 ctl=00
+f8	1B 5B 31 39 7E	vk=77 ch=00 ctl=00
+f9	1B 5B 32 30 7E	vk=78 ch=00 ctl=00
+f10	1B 5B 32 31 7E	vk=79 ch=00 ctl=00
+f11	1B 5B 32 33 7E	vk=7A ch=00 ctl=00
+f12	1B 5B 32 34 7E	vk=7B ch=00 ctl=00
+shift-f1	1B 5B 31 3B 32 50	vk=10 ch=00 ctl=10 ; vk=70 ch=00 ctl=10
+ctrl-f5	1B 5B 31 35 3B 35 7E	vk=11 ch=00 ctl=08 ; vk=74 ch=00 ctl=08
+alt-f3	1B 5B 31 3B 33 52	vk=12 ch=00 ctl=02 ; vk=72 ch=00 ctl=02
+ctrl-a	01	vk=11 ch=00 ctl=08 ; vk=41 ch=01 ctl=08
+ctrl-z	1A	vk=11 ch=00 ctl=08 ; vk=5A ch=1A ctl=08
+ctrl-space	00	vk=11 ch=00 ctl=08 ; vk=40 ch=00 ctl=08
+ctrl-lbracket	1B	vk=1B ch=00 ctl=00
+ctrl-shift-a	01	vk=11 ch=00 ctl=08 ; vk=41 ch=01 ctl=08
+ctrl-enter	0D	vk=0D ch=0D ctl=00
+ctrl-bs	08	vk=11 ch=00 ctl=08 ; vk=48 ch=08 ctl=08
+ctrl-tab	09	vk=09 ch=09 ctl=00
+ctrl-minus		
+ctrl-shift-minus		
+ctrl-2	00	vk=11 ch=00 ctl=08 ; vk=40 ch=00 ctl=08
+ctrl-shift-2	00	vk=11 ch=00 ctl=08 ; vk=40 ch=00 ctl=08
+ctrl-8	7F	vk=08 ch=08 ctl=00
+ctrl-1	31	vk=31 ch=31 ctl=00
+ctrl-comma	2C	vk=BC ch=2C ctl=00
+ctrl-shift-tab	1B 5B 5A	vk=10 ch=00 ctl=10 ; vk=09 ch=09 ctl=10
+shift-enter	0D	vk=0D ch=0D ctl=00
+shift-bs	7F	vk=08 ch=08 ctl=00
+shift-space	20	vk=20 ch=20 ctl=00
+shift-left	1B 5B 31 3B 32 44	vk=10 ch=00 ctl=10 ; vk=25 ch=00 ctl=10
+ctrl-insert	1B 5B 32 3B 35 7E	vk=11 ch=00 ctl=08 ; vk=2D ch=00 ctl=08
+alt-a	1B 61	vk=12 ch=00 ctl=02 ; vk=41 ch=61 ctl=02
+alt-shift-a	1B 41	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=41 ch=41 ctl=12
+alt-1	1B 31	vk=12 ch=00 ctl=02 ; vk=31 ch=31 ctl=02
+alt-enter	1B 0D	vk=12 ch=00 ctl=02 ; vk=0D ch=0D ctl=02
+alt-bs	1B 7F	vk=12 ch=00 ctl=02 ; vk=00 ch=7F ctl=02
+alt-esc	1B 1B	vk=12 ch=00 ctl=02 ; vk=1B ch=1B ctl=02
+alt-alone		
+ctrl-alt-a	1B 01	vk=12 ch=00 ctl=02 ; vk=11 ch=00 ctl=0A ; vk=41 ch=01 ctl=0A
+ctrl-up	1B 5B 31 3B 35 41	vk=11 ch=00 ctl=08 ; vk=26 ch=00 ctl=08
+ctrl-left	1B 5B 31 3B 35 44	vk=11 ch=00 ctl=08 ; vk=25 ch=00 ctl=08
+ctrl-right	1B 5B 31 3B 35 43	vk=11 ch=00 ctl=08 ; vk=27 ch=00 ctl=08
+shift-up	1B 5B 31 3B 32 41	vk=10 ch=00 ctl=10 ; vk=26 ch=00 ctl=10
+alt-up	1B 5B 31 3B 33 41	vk=12 ch=00 ctl=02 ; vk=26 ch=00 ctl=02
+ctrl-shift-right	1B 5B 31 3B 36 43	vk=10 ch=00 ctl=10 ; vk=11 ch=00 ctl=18 ; vk=27 ch=00 ctl=18
+ctrl-alt-down	1B 5B 31 3B 37 42	vk=12 ch=00 ctl=02 ; vk=11 ch=00 ctl=0A ; vk=28 ch=00 ctl=0A
+shift-home	1B 5B 31 3B 32 48	vk=10 ch=00 ctl=10 ; vk=24 ch=00 ctl=10
+ctrl-home	1B 5B 31 3B 35 48	vk=11 ch=00 ctl=08 ; vk=24 ch=00 ctl=08
+ctrl-end	1B 5B 31 3B 35 46	vk=11 ch=00 ctl=08 ; vk=23 ch=00 ctl=08
+ctrl-delete	1B 5B 33 3B 35 7E	vk=11 ch=00 ctl=08 ; vk=2E ch=00 ctl=08
+alt-pageup	1B 5B 35 3B 33 7E	vk=12 ch=00 ctl=02 ; vk=21 ch=00 ctl=02
+numlock-on		
+kp0	30	vk=30 ch=30 ctl=00
+kp5	35	vk=35 ch=35 ctl=00
+kp9	39	vk=39 ch=39 ctl=00
+kp-add	2B	vk=10 ch=00 ctl=10 ; vk=BB ch=2B ctl=10
+kp-sub	2D	vk=BD ch=2D ctl=00
+kp-mul	2A	vk=10 ch=00 ctl=10 ; vk=38 ch=2A ctl=10
+kp-div	2F	vk=BF ch=2F ctl=00
+kp-dec	2E	vk=BE ch=2E ctl=00
+kp-enter	0D	vk=0D ch=0D ctl=00
+numlock-off		
+decckm-on	1C	vk=00 ch=1C ctl=00
+up-app	1B 4F 41	vk=26 ch=00 ctl=00
+down-app	1B 4F 42	vk=28 ch=00 ctl=00
+right-app	1B 4F 43	vk=27 ch=00 ctl=00
+left-app	1B 4F 44	vk=25 ch=00 ctl=00
+home-app	1B 4F 48	vk=24 ch=00 ctl=00
+end-app	1B 4F 46	vk=23 ch=00 ctl=00
+ctrl-up-app	1B 5B 31 3B 35 41	vk=11 ch=00 ctl=08 ; vk=26 ch=00 ctl=08
+f1-app	1B 4F 50	vk=70 ch=00 ctl=00
+decckm-off	1C	vk=00 ch=1C ctl=00
+up-normal-again	1B 5B 41	vk=26 ch=00 ctl=00
+keypad-on	1E	vk=00 ch=1E ctl=00
+kp0-app	1B 4F 70	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=4F ch=4F ctl=12 ; vk=50 ch=70 ctl=00
+kp5-app	1B 4F 75	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=4F ch=4F ctl=12 ; vk=55 ch=75 ctl=00
+kp-add-app	1B 4F 6B	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=4F ch=4F ctl=12 ; vk=4B ch=6B ctl=00
+kp-enter-app	1B 4F 4D	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=4F ch=4F ctl=12 ; vk=10 ch=00 ctl=10 ; vk=4D ch=4D ctl=10
+kp-dec-app	1B 4F 6E	vk=10 ch=00 ctl=10 ; vk=12 ch=00 ctl=12 ; vk=4F ch=4F ctl=12 ; vk=4E ch=6E ctl=00
+keypad-off	1E	vk=00 ch=1E ctl=00
+kp0-normal-again		
+ctrl-c	03	TIMEOUT 

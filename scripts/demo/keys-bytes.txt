@@ -1,0 +1,28 @@
+# Cases for the raw VT input run (ENABLE_VIRTUAL_TERMINAL_INPUT, ReadFile bytes): see keyecho.rs.
+# Under Wine 9 only keys that carry a character reach ReadFile (BLOCKED.md), so this is the
+# text/control subset; the rest is covered by the record run (keys.txt).
+a | a
+shift-a | shift+a
+digit-1 | 1
+space | space
+two-letters | h i
+e-acute | text:é
+c-cedilla-tilde | text:ç text:ã
+enter | enter
+backspace | bs
+tab | tab
+escape | esc
+up | up
+f1 | f1
+ctrl-a | ctrl+a
+ctrl-z | ctrl+z
+ctrl-space | ctrl+space
+ctrl-bs | ctrl+bs
+alt-a | alt+a
+alt-1 | alt+1
+ctrl-alt-a | ctrl+alt+a
+ctrl-up | ctrl+up
+decckm-on | ctrl+bslash wait:800
+up-app | up
+decckm-off | ctrl+bslash wait:800
+up-normal-again | up

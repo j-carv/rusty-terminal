@@ -1,0 +1,16 @@
+# Keys for the m4-keyecho.png screenshot (see keyecho.sh): a short, readable sample.
+h | h
+i | i
+e-acute | text:é
+enter | enter
+up | up
+left | left
+home | home
+pageup | pgup
+f1 | f1
+f5 | f5
+ctrl-a | ctrl+a
+ctrl-up | ctrl+up
+alt-x | alt+x
+shift-tab | shift+tab
+@shot

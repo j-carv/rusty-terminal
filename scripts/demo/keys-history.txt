@@ -1,0 +1,8 @@
+# Typed into cmd.exe (free mode of keyinject): four commands, then Up three times recalls `ver`
+# from the history of the console host.
+echo-one | type:echo_one enter
+ver | type:ver enter
+echo-two | type:echo_two enter
+echo-three | type:echo_three enter
+up-up-up | up up up
+@shot
