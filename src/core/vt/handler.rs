@@ -1,1 +1,643 @@
-//! Applies parser actions to the grid (M2).
+//! Applies parser actions to the grid (xterm-compatible semantics).
+
+use crate::core::grid::{Charset, ClipboardRequest, CursorShape, Grid, MouseEncoding, MouseMode};
+use crate::core::style::{attr, Color, Style, Underline};
+use crate::core::vt::parser::{Params, Perform};
+
+const MAX_TITLE_CHARS: usize = 1024;
+const MAX_PENDING_CLIPBOARD: usize = 4;
+/// Upper bound for one REP; more would only re-scroll the same text.
+const MAX_REPEAT: usize = 65_535;
+
+const DA1_REPLY: &[u8] = b"\x1b[?62;22c";
+const DA2_REPLY: &[u8] = b"\x1b[>0;10;1c";
+const XTVERSION_REPLY: &[u8] = b"\x1bP>|rterm 0.1\x1b\\";
+
+impl Perform for Grid {
+    fn print(&mut self, c: char) {
+        self.maybe_collect_garbage();
+        self.put_char(c);
+    }
+
+    fn execute(&mut self, byte: u8) {
+        match byte {
+            0x07 => self.bell_count = self.bell_count.wrapping_add(1),
+            0x08 => self.cursor_back(1),
+            0x09 => self.tab_forward(1),
+            0x0A..=0x0C => {
+                self.index();
+                if self.modes.newline {
+                    self.carriage_return();
+                }
+            }
+            0x0D => self.carriage_return(),
+            0x0E => self.gl = 1,
+            0x0F => self.gl = 0,
+            _ => {}
+        }
+    }
+
+    fn esc_dispatch(&mut self, intermediates: &[u8], byte: u8) {
+        match (intermediates, byte) {
+            ([], b'7') => self.save_cursor(),
+            ([], b'8') => self.restore_cursor(),
+            ([], b'D') => self.index(),
+            ([], b'E') => {
+                self.carriage_return();
+                self.index();
+            }
+            ([], b'H') => self.set_tab(),
+            ([], b'M') => self.reverse_index(),
+            ([], b'c') => self.reset(),
+            ([], b'=') => self.modes.app_keypad = true,
+            ([], b'>') => self.modes.app_keypad = false,
+            ([b'#'], b'8') => self.alignment_pattern(),
+            ([b'('], c) => self.charsets[0] = charset_for(c),
+            ([b')'], c) => self.charsets[1] = charset_for(c),
+            _ => {}
+        }
+    }
+
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], action: u8) {
+        self.maybe_collect_garbage();
+        match (intermediates, action) {
+            ([], b'm') => self.sgr(params),
+            ([], b'h') => self.set_ansi_modes(params, true),
+            ([], b'l') => self.set_ansi_modes(params, false),
+            ([b'?'], b'h') => params.iter().for_each(|g| self.set_dec_mode(g[0], true)),
+            ([b'?'], b'l') => params.iter().for_each(|g| self.set_dec_mode(g[0], false)),
+            ([], _) => self.csi_plain(params, action),
+            ([b'?'], b'J') => self.erase_display(params.raw(0) as usize),
+            ([b'?'], b'K') => self.erase_line(params.raw(0) as usize),
+            ([b'?'], b'n') => self.device_status_private(params.raw(0)),
+            ([b'?', b'$'], b'p') => self.report_mode(params.raw(0), true),
+            ([b'$'], b'p') => self.report_mode(params.raw(0), false),
+            ([b'>'], b'c') => self.pending_responses.extend_from_slice(DA2_REPLY),
+            ([b'>'], b'q') => self.pending_responses.extend_from_slice(XTVERSION_REPLY),
+            ([b'!'], b'p') => self.soft_reset(),
+            ([b' '], b'q') => self.set_cursor_style(params.raw(0)),
+            _ => {}
+        }
+    }
+
+    fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
+        let Some(cmd) = params.first().and_then(|p| parse_number(p)) else {
+            return;
+        };
+        match cmd {
+            0 | 2 => self.set_title(&params[1..]),
+            8 => self.set_hyperlink(&params[1..]),
+            52 => self.request_clipboard(&params[1..]),
+            _ => {}
+        }
+    }
+}
+
+fn charset_for(final_byte: u8) -> Charset {
+    if final_byte == b'0' {
+        Charset::Graphics
+    } else {
+        Charset::Ascii
+    }
+}
+
+fn parse_number(bytes: &[u8]) -> Option<u32> {
+    std::str::from_utf8(bytes).ok()?.parse().ok()
+}
+
+fn join(parts: &[&[u8]]) -> Vec<u8> {
+    parts.join(&b';')
+}
+
+impl Grid {
+    /// CSI sequences without intermediates (except `m`, `h`, `l`, handled by the caller).
+    fn csi_plain(&mut self, p: &Params, action: u8) {
+        let n = p.arg(0, 1);
+        let (row, col) = (self.cur.row, self.cur.col);
+        match action {
+            b'A' => self.cursor_up(n),
+            b'B' | b'e' => self.cursor_down(n),
+            b'C' | b'a' => self.cursor_forward(n),
+            b'D' => self.cursor_back(n),
+            b'E' => {
+                self.cursor_down(n);
+                self.carriage_return();
+            }
+            b'F' => {
+                self.cursor_up(n);
+                self.carriage_return();
+            }
+            b'G' | b'`' => self.move_to(row, n - 1),
+            b'H' | b'f' => self.move_to_origin_relative(n - 1, p.arg(1, 1) - 1),
+            b'd' => {
+                self.move_to_origin_relative(n - 1, col);
+            }
+            b'I' => self.tab_forward(n),
+            b'Z' => self.tab_back(n),
+            b'J' => self.erase_display(p.raw(0) as usize),
+            b'K' => self.erase_line(p.raw(0) as usize),
+            b'@' => self.insert_chars(n),
+            b'P' => self.delete_chars(n),
+            b'X' => self.erase_chars(n),
+            b'L' => self.insert_lines(n),
+            b'M' => self.delete_lines(n),
+            b'S' if p.len() <= 1 => self.scroll_up(n),
+            b'T' if p.len() <= 1 => self.scroll_down(n),
+            b'b' => self.repeat_last(n),
+            b'c' if p.raw(0) == 0 => self.pending_responses.extend_from_slice(DA1_REPLY),
+            b'g' => match p.raw(0) {
+                0 => self.clear_tab(),
+                3 => self.clear_all_tabs(),
+                _ => {}
+            },
+            b'n' => self.device_status(p.raw(0)),
+            b'r' => {
+                let top = p.arg(0, 1) - 1;
+                let bottom = p.arg(1, self.rows).min(self.rows) - 1;
+                self.set_scroll_region(top, bottom);
+            }
+            b's' => self.save_cursor(),
+            b'u' => self.restore_cursor(),
+            b't' => self.window_report(p.raw(0)),
+            _ => {}
+        }
+    }
+
+    fn repeat_last(&mut self, n: usize) {
+        if let Some(c) = self.last_char {
+            for _ in 0..n.min(MAX_REPEAT) {
+                self.put_char(c);
+            }
+        }
+    }
+
+    // ----- reports -----
+
+    fn device_status(&mut self, ps: u16) {
+        match ps {
+            5 => self.pending_responses.extend_from_slice(b"\x1b[0n"),
+            6 => {
+                let (row, col) = self.report_position();
+                let reply = format!("\x1b[{row};{col}R");
+                self.pending_responses.extend_from_slice(reply.as_bytes());
+            }
+            _ => {}
+        }
+    }
+
+    fn device_status_private(&mut self, ps: u16) {
+        if ps == 6 {
+            let (row, col) = self.report_position();
+            let reply = format!("\x1b[?{row};{col};1R");
+            self.pending_responses.extend_from_slice(reply.as_bytes());
+        }
+    }
+
+    /// 1-based cursor position, relative to the scroll region under DECOM.
+    fn report_position(&self) -> (usize, usize) {
+        let base = if self.modes.origin { self.top } else { 0 };
+        (self.cur.row.saturating_sub(base) + 1, self.cur.col + 1)
+    }
+
+    fn window_report(&mut self, ps: u16) {
+        let kind = match ps {
+            18 => 8,
+            19 => 9,
+            _ => return,
+        };
+        let reply = format!("\x1b[{kind};{};{}t", self.rows, self.cols);
+        self.pending_responses.extend_from_slice(reply.as_bytes());
+    }
+
+    /// DECRQM: `CSI ? Ps $ p` (private) or `CSI Ps $ p` (ANSI).
+    fn report_mode(&mut self, mode: u16, private: bool) {
+        let state = if private {
+            self.dec_mode_state(mode)
+        } else {
+            match mode {
+                4 => 1 + u8::from(!self.modes.insert),
+                20 => 1 + u8::from(!self.modes.newline),
+                _ => 0,
+            }
+        };
+        let marker = if private { "?" } else { "" };
+        let reply = format!("\x1b[{marker}{mode};{state}$y");
+        self.pending_responses.extend_from_slice(reply.as_bytes());
+    }
+
+    // ----- modes -----
+
+    fn set_ansi_modes(&mut self, params: &Params, on: bool) {
+        for g in params.iter() {
+            match g[0] {
+                4 => self.modes.insert = on,
+                20 => self.modes.newline = on,
+                _ => {}
+            }
+        }
+    }
+
+    fn set_mouse(&mut self, mode: MouseMode, on: bool) {
+        if on {
+            self.modes.mouse = mode;
+        } else if self.modes.mouse == mode {
+            self.modes.mouse = MouseMode::Off;
+        }
+    }
+
+    fn set_mouse_encoding(&mut self, enc: MouseEncoding, on: bool) {
+        if on {
+            self.modes.mouse_encoding = enc;
+        } else if self.modes.mouse_encoding == enc {
+            self.modes.mouse_encoding = MouseEncoding::X10;
+        }
+    }
+
+    fn set_dec_mode(&mut self, mode: u16, on: bool) {
+        match mode {
+            1 => self.modes.app_cursor_keys = on,
+            5 => {
+                self.modes.reverse_video = on;
+                self.mark_all_dirty();
+            }
+            6 => {
+                self.modes.origin = on;
+                self.home();
+            }
+            7 => self.modes.autowrap = on,
+            9 => self.set_mouse(MouseMode::X10, on),
+            12 => self.modes.cursor_blink = on,
+            25 => self.modes.cursor_visible = on,
+            47 => self.switch_screen(on, false),
+            1000 => self.set_mouse(MouseMode::Normal, on),
+            1002 => self.set_mouse(MouseMode::Button, on),
+            1003 => self.set_mouse(MouseMode::Any, on),
+            1004 => self.modes.focus_events = on,
+            1005 => self.set_mouse_encoding(MouseEncoding::Utf8, on),
+            1006 => self.set_mouse_encoding(MouseEncoding::Sgr, on),
+            1007 => self.modes.alt_scroll = on,
+            1015 => self.set_mouse_encoding(MouseEncoding::Urxvt, on),
+            1047 => self.switch_screen(on, !on),
+            1048 => {
+                if on {
+                    self.save_cursor();
+                } else {
+                    self.restore_cursor();
+                }
+            }
+            1049 => {
+                if on && !self.alt_active {
+                    self.save_cursor();
+                    self.switch_screen(true, true);
+                } else if !on && self.alt_active {
+                    self.switch_screen(false, false);
+                    self.restore_cursor();
+                }
+            }
+            2004 => self.modes.bracketed_paste = on,
+            2026 => self.modes.sync_output = on,
+            _ => {}
+        }
+    }
+
+    /// DECRQM answer: 0 unknown, 1 set, 2 reset.
+    fn dec_mode_state(&self, mode: u16) -> u8 {
+        let m = &self.modes;
+        let on = match mode {
+            1 => m.app_cursor_keys,
+            5 => m.reverse_video,
+            6 => m.origin,
+            7 => m.autowrap,
+            9 => m.mouse == MouseMode::X10,
+            12 => m.cursor_blink,
+            25 => m.cursor_visible,
+            47 | 1047 | 1049 => self.alt_active,
+            1000 => m.mouse == MouseMode::Normal,
+            1002 => m.mouse == MouseMode::Button,
+            1003 => m.mouse == MouseMode::Any,
+            1004 => m.focus_events,
+            1005 => m.mouse_encoding == MouseEncoding::Utf8,
+            1006 => m.mouse_encoding == MouseEncoding::Sgr,
+            1007 => m.alt_scroll,
+            1015 => m.mouse_encoding == MouseEncoding::Urxvt,
+            2004 => m.bracketed_paste,
+            2026 => m.sync_output,
+            _ => return 0,
+        };
+        1 + u8::from(!on)
+    }
+
+    /// DECSCUSR.
+    fn set_cursor_style(&mut self, ps: u16) {
+        let (shape, blink) = match ps {
+            0 | 1 => (CursorShape::Block, true),
+            2 => (CursorShape::Block, false),
+            3 => (CursorShape::Underline, true),
+            4 => (CursorShape::Underline, false),
+            5 => (CursorShape::Bar, true),
+            6 => (CursorShape::Bar, false),
+            _ => return,
+        };
+        self.modes.cursor_shape = shape;
+        self.modes.cursor_blink = blink;
+    }
+
+    // ----- OSC -----
+
+    fn set_title(&mut self, parts: &[&[u8]]) {
+        let raw = join(parts);
+        self.title = String::from_utf8_lossy(&raw)
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_TITLE_CHARS)
+            .collect();
+        self.title_changed = true;
+    }
+
+    /// OSC 8 ; params ; URI. An empty URI ends the link.
+    fn set_hyperlink(&mut self, parts: &[&[u8]]) {
+        let uri = parts.get(1..).map(join).unwrap_or_default();
+        self.pen.link = if uri.is_empty() {
+            0
+        } else {
+            let params =
+                String::from_utf8_lossy(parts.first().copied().unwrap_or(b"")).into_owned();
+            let id = params
+                .split(':')
+                .find_map(|kv| kv.strip_prefix("id="))
+                .unwrap_or("");
+            self.intern_link(id, &String::from_utf8_lossy(&uri))
+        };
+        self.sync_pen();
+    }
+
+    /// OSC 52 ; selection ; base64-data (or `?` to read). Queued for the platform layer.
+    fn request_clipboard(&mut self, parts: &[&[u8]]) {
+        if parts.len() < 2 || self.clipboard_requests.len() >= MAX_PENDING_CLIPBOARD {
+            return;
+        }
+        self.clipboard_requests.push(ClipboardRequest {
+            selection: String::from_utf8_lossy(parts[0]).into_owned(),
+            data: String::from_utf8_lossy(&join(&parts[1..])).into_owned(),
+        });
+    }
+
+    // ----- SGR -----
+
+    fn sgr(&mut self, params: &Params) {
+        if params.is_empty() {
+            self.reset_pen();
+        }
+        let mut i = 0;
+        while i < params.len() {
+            let g = params.group(i);
+            let code = g[0];
+            i += 1;
+            match code {
+                0 => self.reset_pen(),
+                1 => self.pen.set(attr::BOLD, true),
+                2 => self.pen.set(attr::DIM, true),
+                3 => self.pen.set(attr::ITALIC, true),
+                4 => self.set_underline(g),
+                5 | 6 => self.pen.set(attr::BLINK, true),
+                7 => self.pen.set(attr::INVERSE, true),
+                8 => self.pen.set(attr::HIDDEN, true),
+                9 => self.pen.set(attr::STRIKE, true),
+                21 => self.pen.underline = Underline::Double,
+                22 => {
+                    self.pen.set(attr::BOLD, false);
+                    self.pen.set(attr::DIM, false);
+                }
+                23 => self.pen.set(attr::ITALIC, false),
+                24 => self.pen.underline = Underline::None,
+                25 => self.pen.set(attr::BLINK, false),
+                27 => self.pen.set(attr::INVERSE, false),
+                28 => self.pen.set(attr::HIDDEN, false),
+                29 => self.pen.set(attr::STRIKE, false),
+                30..=37 => self.pen.fg = Color::Indexed((code - 30) as u8),
+                38 | 48 | 58 => {
+                    let (color, used) = extended_color(params, i - 1);
+                    i += used;
+                    if let Some(c) = color {
+                        match code {
+                            38 => self.pen.fg = c,
+                            48 => self.pen.bg = c,
+                            _ => self.pen.ul_color = c,
+                        }
+                    }
+                }
+                39 => self.pen.fg = Color::Default,
+                40..=47 => self.pen.bg = Color::Indexed((code - 40) as u8),
+                49 => self.pen.bg = Color::Default,
+                53 => self.pen.set(attr::OVERLINE, true),
+                55 => self.pen.set(attr::OVERLINE, false),
+                59 => self.pen.ul_color = Color::Default,
+                90..=97 => self.pen.fg = Color::Indexed((code - 90 + 8) as u8),
+                100..=107 => self.pen.bg = Color::Indexed((code - 100 + 8) as u8),
+                _ => {}
+            }
+        }
+        self.sync_pen();
+    }
+
+    /// SGR 0 keeps the OSC 8 hyperlink: it is independent state.
+    fn reset_pen(&mut self) {
+        self.pen = Style {
+            link: self.pen.link,
+            ..Style::default()
+        };
+    }
+
+    /// SGR 4, optionally `4:n` with a style subparameter.
+    fn set_underline(&mut self, g: &[u16]) {
+        self.pen.underline = match g.get(1) {
+            None | Some(1) => Underline::Single,
+            Some(0) => Underline::None,
+            Some(2) => Underline::Double,
+            Some(3) => Underline::Curly,
+            Some(4) => Underline::Dotted,
+            Some(5) => Underline::Dashed,
+            Some(_) => self.pen.underline,
+        };
+    }
+}
+
+/// Parses the color after SGR 38 / 48 / 58 at group `idx`. Returns the color (if valid)
+/// and how many following groups were consumed (semicolon form only).
+fn extended_color(params: &Params, idx: usize) -> (Option<Color>, usize) {
+    let g = params.group(idx);
+    if g.len() > 1 {
+        // Colon form: 38:5:n, 38:2:r:g:b or 38:2:colorspace:r:g:b.
+        let color = match g[1] {
+            5 => g
+                .get(2)
+                .and_then(|&n| u8::try_from(n).ok())
+                .map(Color::Indexed),
+            2 => match g.len() {
+                5 => rgb(g[2], g[3], g[4]),
+                n if n >= 6 => rgb(g[3], g[4], g[5]),
+                _ => None,
+            },
+            _ => None,
+        };
+        return (color, 0);
+    }
+    let remaining = params.len() - idx - 1;
+    match params.raw(idx + 1) {
+        5 if remaining >= 2 => (
+            u8::try_from(params.raw(idx + 2)).ok().map(Color::Indexed),
+            2,
+        ),
+        2 if remaining >= 4 => (
+            rgb(
+                params.raw(idx + 2),
+                params.raw(idx + 3),
+                params.raw(idx + 4),
+            ),
+            4,
+        ),
+        // Truncated 5 / 2 forms swallow what is left; an unknown mode only itself.
+        5 | 2 => (None, remaining),
+        _ => (None, remaining.min(1)),
+    }
+}
+
+fn rgb(r: u16, g: u16, b: u16) -> Option<Color> {
+    Some(Color::Rgb(
+        u8::try_from(r).ok()?,
+        u8::try_from(g).ok()?,
+        u8::try_from(b).ok()?,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core::style::Color;
+    use crate::core::vt::Terminal;
+
+    fn term(cols: usize, rows: usize, input: &[u8]) -> Terminal {
+        let mut t = Terminal::new(cols, rows);
+        t.feed(input);
+        t
+    }
+
+    #[test]
+    fn dirty_rows_follow_changes() {
+        let mut t = term(10, 5, b"");
+        assert!(t.grid.any_dirty()); // a fresh grid is fully dirty
+        t.grid.clear_dirty();
+        assert!(!t.grid.any_dirty());
+        t.feed(b"\x1b[3;1Hx");
+        assert_eq!(t.grid.dirty_rows().collect::<Vec<_>>(), [2]);
+        t.grid.clear_dirty();
+        t.feed(b"\x1b[2;4r\x1b[4;1H\n");
+        assert_eq!(t.grid.dirty_rows().collect::<Vec<_>>(), [1, 2, 3]);
+        t.grid.clear_dirty();
+        t.feed(b"\x1b[?1049h");
+        assert_eq!(t.grid.dirty_rows().count(), 5);
+        t.grid.clear_dirty();
+        t.resize(10, 70);
+        assert_eq!(t.grid.dirty_rows().count(), 70);
+    }
+
+    #[test]
+    fn cursor_style_and_flags() {
+        let t = term(10, 2, b"\x1b[5 q\x1b[?2004h\x1b[?1004h\x1b=");
+        assert!(t.grid.modes.cursor_blink);
+        assert_eq!(
+            t.grid.modes.cursor_shape,
+            crate::core::grid::CursorShape::Bar
+        );
+        assert!(
+            t.grid.modes.bracketed_paste && t.grid.modes.focus_events && t.grid.modes.app_keypad
+        );
+    }
+
+    #[test]
+    fn title_and_clipboard_are_exposed() {
+        let t = term(10, 2, b"\x1b]2;hello\x07\x1b]52;c;QUJD\x07");
+        assert_eq!(t.grid.title, "hello");
+        assert!(t.grid.title_changed);
+        assert_eq!(t.grid.clipboard_requests.len(), 1);
+        assert_eq!(t.grid.clipboard_requests[0].data, "QUJD");
+    }
+
+    #[test]
+    fn style_table_is_garbage_collected() {
+        let mut t = Terminal::new(20, 2);
+        t.grid.set_scrollback_limit(0); // lines kept there would keep their styles alive
+        let mut last = (0, 0, 0);
+        for i in 0..30_000u32 {
+            let (r, g, b) = ((i & 255) as u8, ((i >> 8) & 255) as u8, 7);
+            last = (r, g, b);
+            t.feed(format!("\x1b[38;2;{r};{g};{b}mX").as_bytes());
+        }
+        assert!(
+            t.grid.style_table_len() <= 8_300,
+            "{}",
+            t.grid.style_table_len()
+        );
+        t.grid.check_invariants().unwrap();
+        let c = t.grid.cursor();
+        // The cell just written keeps its color through the collections.
+        let col = if c.pending_wrap { c.col } else { c.col - 1 };
+        let cell = t.grid.cell(c.row, col);
+        assert_eq!(
+            t.grid.style(cell.style).fg,
+            Color::Rgb(last.0, last.1, last.2)
+        );
+    }
+
+    #[test]
+    fn cluster_table_is_garbage_collected() {
+        let mut t = Terminal::new(20, 2);
+        t.grid.set_scrollback_limit(0);
+        for i in 0..20_000u32 {
+            let c = char::from_u32(0x4E00 + (i % 5000)).unwrap();
+            // base + combining marks of growing variety: every combination is a new cluster
+            let mark = char::from_u32(0x300 + (i % 100)).unwrap();
+            t.feed(format!("{c}\u{301}{mark}\r").as_bytes());
+        }
+        t.grid.check_invariants().unwrap();
+        let mut text = String::new();
+        for col in 0..20 {
+            t.grid.push_cell_text(t.grid.cell(0, col), &mut text);
+        }
+        assert!(text.contains('\u{301}'));
+    }
+
+    #[test]
+    fn scrollback_lines_keep_styles_across_gc() {
+        let mut t = Terminal::new(10, 2);
+        t.grid.set_scrollback_limit(50_000);
+        for i in 0..20_000u32 {
+            let (r, g) = ((i & 255) as u8, ((i >> 8) & 255) as u8);
+            t.feed(format!("\x1b[48;2;{r};{g};1mA\r\n").as_bytes());
+        }
+        t.grid.check_invariants().unwrap();
+        let first = t.grid.scrollback().get(0).unwrap().cells[0];
+        assert_eq!(t.grid.style(first.style).bg, Color::Rgb(0, 0, 1));
+    }
+
+    #[test]
+    fn rep_after_wide_and_graphics() {
+        let mut t = term(10, 2, "\u{4e2d}\x1b[2b".as_bytes());
+        assert_eq!(t.grid.cursor().col, 6);
+        t.feed(b"\x1b[H\x1b(0q\x1b[2b");
+        let mut s = String::new();
+        for col in 0..3 {
+            t.grid.push_cell_text(t.grid.cell(0, col), &mut s);
+        }
+        assert_eq!(s, "\u{2500}\u{2500}\u{2500}");
+    }
+
+    #[test]
+    fn hyperlink_table_is_bounded() {
+        let mut t = Terminal::new(10, 2);
+        for i in 0..6000 {
+            t.feed(format!("\x1b]8;;http://x/{i}\x07a").as_bytes());
+        }
+        assert!(t.grid.links.len() <= 4096);
+        t.grid.check_invariants().unwrap();
+    }
+}
