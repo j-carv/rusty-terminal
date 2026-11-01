@@ -43,3 +43,25 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 3. M4/M5: ligar `core::input` às mensagens Win32 (VK → Key, mouse, seleção, clipboard, OSC 52).
 4. M6 scrollback compacto + busca; M7/M8 ligar `core::layout` (abas desenhadas em GDI, splits); M9 config + hot reload;
    M10 polimento de TUI; M11 performance + BENCHMARKS.md.
+5. M12 (pedido do usuário): pronto para substituir o terminal do PowerShell no dia a dia (ver abaixo).
+
+## M12 — Uso diário no lugar da janela do PowerShell (pedido do usuário)
+Objetivo do usuário: "sem bugs, responsividade incrível, fluidez surreal", dar para trocar a janela do
+PowerShell pelo Rusty. Critérios a cumprir e verificar:
+- **Shell padrão:** detectar `pwsh.exe` → `powershell.exe` → `cmd.exe` (configurável em `[shell]`),
+  com perfis por aba (ex.: `ctrl+shift+1` = pwsh, `ctrl+shift+2` = cmd) e diretório inicial.
+- **Integração:** atalho no Menu Iniciar/Área de Trabalho, "Abrir Rusty aqui" no menu de contexto
+  do Explorer (script `.reg`/PowerShell de instalação e desinstalação, sem COM), ícone e manifesto
+  (DPI v2, UTF-8 codepage, common controls) embutidos via recurso compilado sem crates.
+  Obs.: virar o "terminal padrão" do Windows 11 exige a interface COM de handoff — proibido pelas regras;
+  documentar a alternativa.
+- **Fluidez:** latência tecla→pixel < 10 ms, render só das linhas sujas, scroll suave da roda
+  (acumular deltas de alta resolução), redimensionamento sem flicker (WM_ERASEBKGND ignorado, back-buffer),
+  `type` de 100 MB sem travar a UI (orçamento de parse por mensagem + coalescência de redraw).
+- **Robustez:** fuzz do parser, testes de estresse (saída enorme, resize rápido repetido, abrir/fechar
+  abas em loop, filho que morre, unicode inválido), sem panics (tratar `catch_unwind` nas bordas da UI
+  só como rede de segurança), sem vazamento de handles/GDI objects (contadores `GetGuiResources` em teste).
+- **Compatibilidade de PowerShell/PSReadLine:** cores, predição inline, `Clear-Host`, `cls`, seleção
+  de menu (`Ctrl+Space`), atalhos `Ctrl+C/V` inteligentes (copiar se há seleção, senão enviar ^C).
+- **Limitação deste ambiente:** aqui só existe Wine 9; a validação final (RAM real, latência, pwsh,
+  PSReadLine, IME, DPI multi-monitor) precisa de um Windows real: rodar `verify.ps1` e `bench.ps1` lá.
