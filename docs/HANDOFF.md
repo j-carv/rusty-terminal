@@ -35,20 +35,21 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 | M1 ConPTY headless | concluído (Wine 9: filho escreve no stdout herdado; `ResizePseudoConsole` = E_NOTIMPL — ver BLOCKED.md) |
 | M2 parser VT + grid | concluído (96 goldens, fuzz, Cell = 8 bytes) |
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
-| M3 janela + GDI | em andamento na branch `agent` (M3.1 `--headless` com grid e M3.2 bindings user32/gdi32 commitados; janela, render, `--screenshot` e prints em curso) |
-| M6 núcleo (scrollback compacto + busca) | em andamento num worktree separado (merge pendente) |
-| M4, M5, M7–M12 | pendentes |
+| M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
+| M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
+| M4 teclado completo | próximo |
+| M5, M7–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
-- M3: ver checklist do M3 em `PROGRESS.md`; arquivos não commitados na `agent` são trabalho em curso —
-  rodar `scripts/verify.sh`; se verde, commitar por tarefa; se não, terminar a tarefa correspondente.
-- M6 núcleo: branch `worktree-agent-*` local (não enviada); se perdida, refazer a partir do
-  prompt: armazenamento compacto (100k linhas < 8 MB), `display_offset`, busca através de linhas quebradas.
+- Nada em voo além do milestone atual em `PROGRESS.md`; arquivos não commitados na `agent` são trabalho em curso — rodar `scripts/verify.sh`; se verde, commitar por tarefa.
+
+## Decisões do orquestrador
+- Gate de RAM sob Wine: `check-ram.sh` mede working set do rterm menos o de uma janela vazia do Wine (~22,7 MB), limite de 10 MB inalterado; no Windows real `check-ram.ps1` mede o valor absoluto.
+- Demos no Wine usam `cmd /k ... <CON >CON` por causa da limitação de stdio do ConPTY no Wine 9 (sem código de Wine em produção).
 
 ## Próximos passos
-1. M3: janela Win32 + GDI, DPI v2, double buffer, linhas sujas, cursor piscando só com foco; prints via `screenshot.sh`.
 2. M4/M5: ligar `core::input` às mensagens Win32 (VK → Key, mouse, seleção, clipboard, OSC 52).
 3. M6 scrollback compacto + busca; M7/M8 ligar `core::layout` (abas desenhadas em GDI, splits); M9 config + hot reload;
    M10 polimento de TUI; M11 performance + BENCHMARKS.md.
