@@ -9,7 +9,8 @@
 //!   (120); partial deltas are kept until they add up to a whole line.
 //! * [`wheel_target`]: where a wheel notch goes (the program, arrow keys, or the viewport).
 
-use crate::core::input::{Button, Mods};
+use crate::core::grid::{MouseEncoding as GridEncoding, MouseMode};
+use crate::core::input::{Button, Mods, MouseEncoding, MouseTracking};
 use crate::core::selection::SelectionMode;
 
 /// One wheel notch, in the units of `WM_MOUSEWHEEL`.
@@ -46,6 +47,29 @@ pub fn mods_from_wparam(wparam: usize) -> Mods {
         shift: wparam & MK_SHIFT != 0,
         ctrl: wparam & MK_CONTROL != 0,
         ..Mods::NONE
+    }
+}
+
+// ------------------------------------------------------------------------- program modes ---
+
+/// The grid's mouse tracking mode in the input encoder's terms.
+pub fn tracking_from_grid(mode: MouseMode) -> MouseTracking {
+    match mode {
+        MouseMode::Off => MouseTracking::Off,
+        MouseMode::X10 => MouseTracking::X10,
+        MouseMode::Normal => MouseTracking::Normal,
+        MouseMode::Button => MouseTracking::ButtonEvent,
+        MouseMode::Any => MouseTracking::AnyEvent,
+    }
+}
+
+/// The grid's mouse encoding in the input encoder's terms. The encoder has no urxvt (1015)
+/// format, so that one falls back to the default encoding.
+pub fn encoding_from_grid(encoding: GridEncoding) -> MouseEncoding {
+    match encoding {
+        GridEncoding::X10 | GridEncoding::Urxvt => MouseEncoding::Default,
+        GridEncoding::Utf8 => MouseEncoding::Utf8,
+        GridEncoding::Sgr => MouseEncoding::Sgr,
     }
 }
 
@@ -462,6 +486,28 @@ mod tests {
         // `WHEEL_PAGESCROLL` is u32::MAX; callers turn it into a page, but a stray value
         // must still not overflow.
         assert_eq!(w.add(i16::MAX as i32, u32::MAX), 273_058);
+    }
+
+    #[test]
+    fn grid_mouse_modes_map_to_the_encoder_modes() {
+        assert_eq!(tracking_from_grid(MouseMode::Off), MouseTracking::Off);
+        assert_eq!(tracking_from_grid(MouseMode::X10), MouseTracking::X10);
+        assert_eq!(tracking_from_grid(MouseMode::Normal), MouseTracking::Normal);
+        assert_eq!(
+            tracking_from_grid(MouseMode::Button),
+            MouseTracking::ButtonEvent
+        );
+        assert_eq!(tracking_from_grid(MouseMode::Any), MouseTracking::AnyEvent);
+        assert_eq!(
+            encoding_from_grid(GridEncoding::X10),
+            MouseEncoding::Default
+        );
+        assert_eq!(
+            encoding_from_grid(GridEncoding::Urxvt),
+            MouseEncoding::Default
+        );
+        assert_eq!(encoding_from_grid(GridEncoding::Utf8), MouseEncoding::Utf8);
+        assert_eq!(encoding_from_grid(GridEncoding::Sgr), MouseEncoding::Sgr);
     }
 
     #[test]

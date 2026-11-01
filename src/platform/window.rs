@@ -21,6 +21,12 @@
 //! (`WM_SETCURSOR` keeps it hidden over the client area). IME text comes from
 //! `WM_IME_COMPOSITION` only (see `ime.rs`).
 //!
+//! # Mouse
+//!
+//! Buttons, motion and the wheel are handled in `window/pointer.rs`: reported to the program
+//! when it tracks the mouse (Shift forces local handling), otherwise used here (wheel scrolls
+//! the viewport; see that file's docs).
+//!
 //! # Latency
 //!
 //! Keys are written to the PTY from the message loop as soon as they are decided, and program
@@ -42,9 +48,11 @@
 //! made only after the borrow is released, via [`Outcome`]; a message that arrives while the
 //! state is borrowed goes to `DefWindowProcW`.
 
+mod pointer;
+
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
-use crate::core::input::{self, InputModes};
+use crate::core::input::{self, Button, InputModes};
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
@@ -149,6 +157,8 @@ struct State {
     pointer_hidden_at: Option<Point>,
     /// The standard arrow, shown again when the pointer comes back.
     arrow: u32api::Hcursor,
+    /// Buttons, capture and wheel state (see `pointer.rs`).
+    mouse: pointer::MouseState,
 }
 
 thread_local! {
@@ -231,7 +241,17 @@ impl State {
             u32api::WM_SYSCHAR if self.sys_char_is_text => self.on_char(wparam as u16),
             u32api::WM_SYSDEADCHAR if self.sys_char_is_text => Outcome::handled(),
             u32api::WM_SETCURSOR => self.on_set_cursor(lparam),
-            u32api::WM_MOUSEMOVE => self.on_mouse_move(),
+            u32api::WM_MOUSEMOVE => self.on_pointer_move(wparam, lparam),
+            u32api::WM_LBUTTONDOWN => self.on_button(Button::Left, true, wparam, lparam),
+            u32api::WM_LBUTTONUP => self.on_button(Button::Left, false, wparam, lparam),
+            u32api::WM_MBUTTONDOWN => self.on_button(Button::Middle, true, wparam, lparam),
+            u32api::WM_MBUTTONUP => self.on_button(Button::Middle, false, wparam, lparam),
+            u32api::WM_RBUTTONDOWN => self.on_button(Button::Right, true, wparam, lparam),
+            u32api::WM_RBUTTONUP => self.on_button(Button::Right, false, wparam, lparam),
+            u32api::WM_MOUSEWHEEL => self.on_wheel(wparam, lparam, false),
+            u32api::WM_MOUSEHWHEEL => self.on_wheel(wparam, lparam, true),
+            u32api::WM_CAPTURECHANGED => self.on_capture_lost(),
+            u32api::WM_CANCELMODE => self.on_cancel_mode(),
             u32api::WM_IME_STARTCOMPOSITION => {
                 self.ime.start();
                 self.place_ime();
@@ -972,6 +992,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         latency: Latency::from_env(),
         pointer_hidden_at: None,
         arrow: load_arrow(),
+        mouse: pointer::MouseState::default(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.

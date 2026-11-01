@@ -195,3 +195,80 @@ fn latency_log_reports_the_echo_of_a_key_when_asked() {
     // From the key to the next output (about a second away) and its paint.
     assert!(micros[0] < 3_000_000, "implausible latency: {micros:?}");
 }
+
+// ------------------------------------------------------------------------------- mouse ---
+
+/// `lParam` of a mouse message: client x in the low word, y in the high word (signed).
+fn mouse_lparam(x: i32, y: i32) -> isize {
+    ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize
+}
+
+/// Starts a window that stays up for `ms` and waits for it to appear and settle.
+fn start_window(ms: &str, cmd: &str) -> (std::process::Child, user32::Hwnd) {
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .args(["--measure-ram", ms, "--cmd", cmd])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    (child, hwnd)
+}
+
+fn post(hwnd: user32::Hwnd, msg: u32, wparam: usize, lparam: isize) {
+    // SAFETY: valid window handle; posting plain messages.
+    unsafe { user32::PostMessageW(hwnd, msg, wparam, lparam) };
+}
+
+#[test]
+fn mouse_messages_posted_to_the_window_are_handled_without_trouble() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("2500", "ping.exe -n 61 127.0.0.1");
+    let at = mouse_lparam(30, 30);
+    let wheel = |delta: i16| (delta as u16 as usize) << 16;
+    for (down, up) in [
+        (user32::WM_LBUTTONDOWN, user32::WM_LBUTTONUP),
+        (user32::WM_MBUTTONDOWN, user32::WM_MBUTTONUP),
+        (user32::WM_RBUTTONDOWN, user32::WM_RBUTTONUP),
+    ] {
+        post(hwnd, user32::WM_MOUSEMOVE, 0, at);
+        post(hwnd, down, 1, at);
+        post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(200, 90));
+        post(hwnd, up, 0, mouse_lparam(200, 90));
+    }
+    // The pointer outside the window (negative and huge coordinates) while dragging.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(-40, -40));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(30000, 30000));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(-5, 30000));
+    // Wheels (screen coordinates in lParam), whole notches and fractions.
+    for delta in [120, -120, 15, 15, -240, 1] {
+        post(hwnd, user32::WM_MOUSEWHEEL, wheel(delta), at);
+        post(hwnd, user32::WM_MOUSEHWHEEL, wheel(delta), at);
+    }
+    // Losing the capture or a modal loop in the middle of a drag.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_CAPTURECHANGED, 0, 0);
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_CANCELMODE, 0, 0);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("working_set_kb="), "stdout: {stdout:?}");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}

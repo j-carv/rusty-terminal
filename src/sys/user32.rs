@@ -38,7 +38,17 @@ pub const WM_SYSDEADCHAR: u32 = 0x0107;
 pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
 pub const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
 pub const WM_IME_COMPOSITION: u32 = 0x010F;
+pub const WM_CANCELMODE: u32 = 0x001F;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_LBUTTONUP: u32 = 0x0202;
+pub const WM_RBUTTONDOWN: u32 = 0x0204;
+pub const WM_RBUTTONUP: u32 = 0x0205;
+pub const WM_MBUTTONDOWN: u32 = 0x0207;
+pub const WM_MBUTTONUP: u32 = 0x0208;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
+pub const WM_MOUSEHWHEEL: u32 = 0x020E;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
 pub const WM_IME_CHAR: u32 = 0x0286;
 /// `WM_SETCURSOR` hit-test code for the client area.
 pub const HTCLIENT: isize = 1;
@@ -47,6 +57,14 @@ pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
 
 pub const SIZE_MINIMIZED: usize = 1;
+
+// ----- system metrics and parameters -----
+/// Full width / height of the rectangle in which a second click counts as a double click.
+pub const SM_CXDOUBLECLK: i32 = 36;
+pub const SM_CYDOUBLECLK: i32 = 37;
+/// `SystemParametersInfoW` action: lines scrolled per wheel notch (`u32::MAX` = one page).
+pub const SPI_GETWHEELSCROLLLINES: u32 = 0x0068;
+pub const WHEEL_PAGESCROLL: u32 = u32::MAX;
 
 // ----- window styles and show commands -----
 pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
@@ -193,6 +211,13 @@ extern "system" {
     ) -> i32;
     pub fn SetCursor(cursor: Hcursor) -> Hcursor;
     pub fn GetCursorPos(point: *mut Point) -> Bool;
+    pub fn ScreenToClient(hwnd: Hwnd, point: *mut Point) -> Bool;
+    pub fn SetCapture(hwnd: Hwnd) -> Hwnd;
+    pub fn ReleaseCapture() -> Bool;
+    pub fn GetDoubleClickTime() -> u32;
+    pub fn GetSystemMetrics(index: i32) -> i32;
+    pub fn GetMessageTime() -> i32;
+    pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, win_ini: u32) -> Bool;
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
 }

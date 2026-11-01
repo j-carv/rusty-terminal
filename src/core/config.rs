@@ -161,6 +161,14 @@ impl Default for Colors {
     }
 }
 
+/// `[mouse]`: pointer behaviour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mouse {
+    /// On the alternate screen, a program that did not ask for mouse events gets the wheel as
+    /// arrow keys (as xterm's alternate scroll mode does), so `less` and `vim` scroll.
+    pub alternate_scroll: bool,
+}
+
 /// `[shell]`: program started in each new pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -288,6 +296,8 @@ pub struct Config {
     pub cursor: Cursor,
     /// `[colors]` and `[themes.*]`, resolved.
     pub colors: Colors,
+    /// `[mouse]`.
+    pub mouse: Mouse,
     /// `[keys]`: chord to action.
     pub keys: BTreeMap<KeyChord, Action>,
     /// `[shell]`.
@@ -320,6 +330,9 @@ impl Default for Config {
                 blink: true,
             },
             colors: Colors::default(),
+            mouse: Mouse {
+                alternate_scroll: true,
+            },
             keys: default_keys(),
             shell: Shell {
                 program: "cmd.exe".into(),
@@ -416,6 +429,7 @@ enum Section {
     Scrollback,
     Cursor,
     Colors,
+    Mouse,
     Keys,
     Shell,
     /// `[themes.<name>]`.
@@ -559,6 +573,7 @@ impl Parser {
             Section::Scrollback => scrollback_key(&mut self.cfg.scrollback, key, v),
             Section::Cursor => cursor_key(&mut self.cfg.cursor, key, v),
             Section::Shell => shell_key(&mut self.cfg.shell, key, v),
+            Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
             Section::Colors if key == "theme" => {
                 self.cfg.colors.theme = want_text(v)?;
@@ -622,6 +637,7 @@ fn label(section: &Section) -> String {
         Section::Scrollback => "[scrollback]".into(),
         Section::Cursor => "[cursor]".into(),
         Section::Colors => "[colors]".into(),
+        Section::Mouse => "[mouse]".into(),
         Section::Keys => "[keys]".into(),
         Section::Shell => "[shell]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
@@ -636,6 +652,7 @@ fn section_named(name: &str) -> Option<Section> {
         "scrollback" => Section::Scrollback,
         "cursor" => Section::Cursor,
         "colors" => Section::Colors,
+        "mouse" => Section::Mouse,
         "keys" => Section::Keys,
         "shell" => Section::Shell,
         _ => {
@@ -863,6 +880,14 @@ fn cursor_key(cursor: &mut Cursor, key: &str, v: &Value) -> Result<(), Problem> 
             }
         }
         "blink" => cursor.blink = want_bool(v)?,
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
+fn mouse_key(mouse: &mut Mouse, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "alternate_scroll" => mouse.alternate_scroll = want_bool(v)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1138,6 +1163,19 @@ program = "pwsh.exe"
         assert_eq!(cfg.colors.palette.len(), 16);
         assert_eq!(cfg.shell.program, "cmd.exe");
         assert_eq!(parse(""), Ok(Config::default()));
+    }
+
+    #[test]
+    fn mouse_section_sets_alternate_scroll() {
+        assert!(Config::default().mouse.alternate_scroll);
+        assert!(
+            !ok("[mouse]\nalternate_scroll = false\n")
+                .mouse
+                .alternate_scroll
+        );
+        assert!(first_error("[mouse]\nalternate_scroll = 3\n")
+            .message
+            .contains("true or false"));
     }
 
     #[test]
