@@ -1,6 +1,9 @@
 # Handoff — estado atual do projeto (para retomar em outra sessão)
 
-Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-carv/rusty-terminal`).
+Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-terminal`.
+
+**Branch de integração desta sessão (2026-11-01, sessão 2): `claude/rusty-terminal-handoff-5tehp2`**, criada a partir da `agent`
+(da42170). O ambiente desta sessão só permite push nela; o trabalho novo fica lá até alguém fazer merge na `agent`.
 
 ## Como o trabalho está organizado
 - Plano: `PLAN.md`. Regras: `CLAUDE.md`. Ambiente (Linux + cross-compile + Wine): `docs/ENVIRONMENT.md`.
@@ -41,18 +44,18 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 | Núcleo: seleção + reflow (parte pura do M5) | interrompido; salvo na branch `wip/selection-reflow` (NÃO verificado) |
 | M5, M7–M12 | pendentes |
 
-**Última atualização:** 2026-11-01 — orquestrador.
+**Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
-Sessão interrompida pelo usuário em 2026-11-01 para continuar em outra sessão. Dois trabalhos ficaram pela metade:
-- **`wip/m4-keyboard`** (a partir da `agent`): `src/platform/keyboard.rs` (VK → Key, AltGr, numpad, dead keys),
-  bindings de IME em `src/sys/`, ajustes em `core/input.rs` e `core/config.rs`. Retomar: `git checkout agent &&
-  git merge --squash wip/m4-keyboard` (ou cherry-pick), rodar `scripts/verify.sh`, terminar as tarefas do M4 listadas
-  em `PROGRESS.md` (kitty push/pop no handler, IME, latência com `RTERM_LATENCY_LOG=1`, teste ponta a ponta com um
-  programa próprio `scripts/demo/keyecho.rs` + prints `m4-keyecho.png`/`m4-cmd-history.png`).
-- **`wip/selection-reflow`** (base: commit 28f6767 da `agent`): `src/core/selection.rs` (modos simples/palavra/linha/bloco,
-  extração de texto, `url_at`, `hyperlink_at`) e reflow de colunas no resize em `src/core/grid*` (+2 goldens de resize
-  alterados). Retomar num worktree, terminar testes (inclusive property test de reflow), `scripts/verify.sh`, merge na `agent`.
+Sessão 2 (2026-11-01) retomou o trabalho. Base verificada: `scripts/verify.sh` verde em da42170.
+Dois subagentes Sonnet `high` rodando em paralelo, cada um num worktree (commits locais, sem push; o orquestrador faz merge e push):
+- **M4 teclado (itens 2, 3, 5 e 6 do PROGRESS)**: parte de `wip/m4-keyboard` (squash), termina `platform/keyboard.rs`,
+  bindings, ligação no `window.rs` (atalhos, rolagem da viewport, voltar ao fim ao digitar), IME (imm32 dinâmico),
+  latência (`RTERM_LATENCY_LOG=1`) e ponteiro escondido ao digitar. Gate com `CHECK_DISPLAY=101`.
+- **Núcleo seleção + reflow**: parte de `wip/selection-reflow` (cherry-pick), revisa goldens, property test de reflow,
+  mede o custo do reflow com 10k/100k linhas de scrollback, API de seleção pronta para o M5. Gate com `CHECK_DISPLAY=102`.
+Se a sessão cair: as branches `wip/*` continuam no GitHub; os worktrees locais se perdem com o container.
+Próximo depois desses dois: M4.4 (pilha kitty no VT), M4.7 (keyecho + prints), M4.8 (fechamento), depois M5 na janela.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
 
 ## Decisões do orquestrador
