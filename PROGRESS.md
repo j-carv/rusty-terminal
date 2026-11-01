@@ -177,10 +177,12 @@ Feito fora da ordem, sem tocar em `src/`. Arquivos: `build.rs`, `build/rsrc.rs`,
 - [x] Ícone `res/rterm.ico` (16, 20, 24, 32, 48 e 256 px PNG; 26,5 KB) e gerador reproduzível `scripts/icon/gen_icon.rs`
 - [x] `RT_VERSION` (ProductName "Rusty", FileDescription "Rusty terminal", versão de `CARGO_PKG_VERSION`)
 - [x] `tests/resources.rs` (puros + Wine: `FindResourceW`, `LoadImageW` 16..256, `VerQueryValueW`)
-- [ ] `scripts/install.ps1` / `uninstall.ps1` (cópia, menu de contexto, atalhos .lnk sem COM, PATH opcional)
-- [ ] `scripts/rusty-context-menu.reg` / `-remove.reg`
-- [ ] Verificador do layout do `.lnk` (`scripts/lnk-check.py`)
-- [ ] `docs/INSTALL.md`
+- [x] `scripts/install.ps1` / `uninstall.ps1` (cópia, menu de contexto nas 3 chaves, atalhos `.lnk` escritos byte a byte sem COM, PATH opcional, idempotentes; só ASCII + modo estrito)
+- [x] `scripts/rusty-context-menu.reg` / `-remove.reg` (`REG_EXPAND_SZ` como `hex(2)`, gerados por `install-check.py --write`; `.gitattributes` mantém CRLF)
+- [x] `scripts/install-check.py`: layout do `.lnk` reconstruído e relido campo a campo, ordem das escritas e CLSID extraídos do `install.ps1`, constantes e `.reg` conferidos (`python3 -I scripts/install-check.py`)
+- [x] `docs/INSTALL.md` (instalação, desinstalação, terminal padrão do Windows 11 / alternativas, lista do que validar no Windows real)
+- [ ] Validar no Windows real: scripts em PS 5.1 e 7, `.lnk` sem `LinkTargetIDList`, MSVC `link.exe`, menu de contexto (ver `docs/INSTALL.md`)
+- [ ] Pendente em `src/` (outro dono): `--cwd` no `main.rs` e `LoadIconW`/`hIcon` no `window.rs`
 
 Notas:
 - `.exe` de release: 480 768 -> 509 952 bytes (+29 184: ícones 26,5 KB + manifesto + versão); limite < 1 MB.
