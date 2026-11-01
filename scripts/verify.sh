@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Gate de todo commit (Linux + Wine). Roda todos os passos e sai com codigo != 0 se algum falhar.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+WIN=x86_64-pc-windows-gnu
+LOGDIR="$ROOT/target/verify-logs"
+mkdir -p "$LOGDIR"
+
+# Mesmas flags em todos os passos para reaproveitar o cache do target/.
+export RUSTFLAGS="-D warnings"
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine
+export WINEDEBUG=-all
+
+failed=()
+step() {
+  local name=$1; shift
+  local log="$LOGDIR/$name.log"
+  if "$@" >"$log" 2>&1; then
+    echo "PASS  $name"
+    # Linhas de resumo dos scripts de checagem sao uteis mesmo no sucesso.
+    case $name in check-*) sed 's/^/        /' "$log" ;; esac
+  else
+    echo "FAIL  $name  (log: $log)"
+    tail -n 25 "$log" | sed 's/^/        /'
+    failed+=("$name")
+  fi
+}
+
+core_purity() {
+  # src/core nao pode ter `unsafe` nem referencias a Win32/Windows.
+  if grep -rnwiE 'unsafe|windows|win32' src/core; then
+    echo "src/core contem unsafe ou referencia a Windows/Win32" >&2
+    return 1
+  fi
+  grep -q '^#!\[forbid(unsafe_code)\]' src/core/mod.rs
+}
+
+# (a) build sem warnings
+step build-windows-release cargo build --release --target "$WIN"
+step build-native cargo build
+# (b) testes: nucleo + golden nativos, e no alvo Windows via Wine
+step test-native cargo test
+step test-windows cargo test --target "$WIN"
+# (c) clippy
+step clippy-native cargo clippy --all-targets -- -D warnings
+step clippy-windows cargo clippy --all-targets --target "$WIN" -- -D warnings
+step fmt cargo fmt --check
+# (d) a (f) politicas do projeto
+step check-deps scripts/check-deps.sh
+step check-ram scripts/check-ram.sh
+step check-size scripts/check-size.sh
+# (g) pureza do nucleo
+step check-core-purity core_purity
+
+echo
+if [ ${#failed[@]} -eq 0 ]; then
+  echo "VERIFY: PASS"
+else
+  echo "VERIFY: FAIL (${failed[*]})"
+  exit 1
+fi

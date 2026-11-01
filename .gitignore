@@ -1,0 +1,8 @@
+/target/
+# Saidas de screenshot/benchmark geradas na raiz
+/*.bmp
+/*.png
+/out/
+*.log
+# Prefixos do Wine criados por scripts de teste
+/.wine/

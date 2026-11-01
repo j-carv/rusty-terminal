@@ -1,0 +1,27 @@
+[package]
+name = "rterm"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal leve para Windows, em Rust puro (std + FFI Win32 escrito a mao)"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "rterm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rterm"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+
+[build-dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

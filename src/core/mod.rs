@@ -1,0 +1,11 @@
+//! Pure terminal logic: parser, grid, scrollback, input encoding, layout, config.
+//! No OS calls here, and the lint below rejects raw-pointer code in this tree.
+#![forbid(unsafe_code)]
+
+pub mod config;
+pub mod grid;
+pub mod input;
+pub mod layout;
+pub mod scrollback;
+pub mod vt;
+pub mod width;

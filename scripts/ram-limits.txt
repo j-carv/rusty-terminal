@@ -1,0 +1,16 @@
+# Limite de RAM ociosa (working set, em KB) por milestone, lido por check-ram.sh e check-ram.ps1.
+# Formato: <milestone> <limite_kb>. NUNCA aumente um limite para fazer o verify passar (ver CLAUDE.md).
+# 1 aba ociosa < 10 MB (PLAN.md, tabela de metas). O limite de 25 MB para 4 abas x 2 splits
+# (M8) e verificado por um cenario proprio, ainda nao implementado.
+M0 10240
+M1 10240
+M2 10240
+M3 10240
+M4 10240
+M5 10240
+M6 10240
+M7 10240
+M8 10240
+M9 10240
+M10 10240
+M11 10240
