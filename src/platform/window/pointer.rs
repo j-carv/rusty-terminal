@@ -16,14 +16,16 @@
 //! (3 per notch, or the system setting), or the viewport (`Grid::scroll_display`). High
 //! resolution wheels send fractions of a notch; `WheelAccumulator` keeps them until they add up.
 
-use super::{Outcome, State};
+use super::{kill_timer, set_timer, Outcome, State, TIMER_SCROLL};
 use crate::core::input::{
     self, Button, InputModes, Key, Mods, MouseEvent, MouseKind, MouseTracking,
 };
+use crate::core::search::Pos;
 use crate::platform::keylayout::current_mods;
 use crate::platform::mouse::{
-    encoding_from_grid, mods_from_wparam, point_from_lparam, tracking_from_grid, wheel_delta,
-    wheel_target, CellGeometry, WheelAccumulator, WheelTarget,
+    autoscroll_lines, encoding_from_grid, mods_from_wparam, point_from_lparam, selection_mode,
+    tracking_from_grid, wheel_delta, wheel_target, CellGeometry, ClickLimits, ClickTracker,
+    WheelAccumulator, WheelTarget, AUTOSCROLL_MS,
 };
 use crate::sys::user32::{self as u32api, Lparam, Point, Wparam};
 
@@ -46,6 +48,11 @@ pub(super) struct MouseState {
     last_pos: (i32, i32),
     wheel: WheelAccumulator,
     hwheel: WheelAccumulator,
+    clicks: ClickTracker,
+    /// A local selection is being dragged (the left button is down and captured).
+    selecting: bool,
+    /// The auto-scroll timer is armed.
+    autoscroll: bool,
 }
 
 fn button_bit(button: Button) -> u8 {
@@ -156,7 +163,11 @@ impl State {
             }
         }
         self.mouse.held = 0;
-        Outcome::handled()
+        self.finish_selection();
+        Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        }
     }
 
     /// `WM_CAPTURECHANGED`: another window took the capture (or we released it).
@@ -196,14 +207,29 @@ impl State {
             if self.mouse.held == 0 {
                 self.release_capture();
             }
+        } else if down && button == Button::Left {
+            self.start_selection(at, mods);
+        } else if !down && button == Button::Left && self.mouse.selecting {
+            self.release_capture();
+            self.finish_selection();
         }
-        Outcome::handled()
+        Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        }
     }
 
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
         self.mouse.last_pos = at;
+        if self.mouse.selecting {
+            self.drag_selection(at);
+            return Outcome {
+                update: self.invalidate_dirty(),
+                ..outcome
+            };
+        }
         let modes = self.mouse_input_modes();
         if modes.mouse_tracking == MouseTracking::Off {
             return outcome;
@@ -293,6 +319,10 @@ impl State {
             WheelTarget::Viewport => {
                 let lines = self.mouse.wheel.add(delta, self.wheel_lines_per_notch());
                 self.session.term.grid.scroll_display(lines as isize);
+                // The cell under a still pointer changed: a selection drag follows it.
+                if self.mouse.selecting {
+                    self.drag_selection(at);
+                }
                 Outcome {
                     update: self.invalidate_dirty(),
                     ..Outcome::handled()
@@ -317,5 +347,106 @@ impl State {
             input::encode_key(key, Mods::NONE, &modes, &mut bytes);
         }
         self.send(&bytes);
+    }
+}
+
+// ------------------------------------------------------------------------- selection ---
+
+impl State {
+    /// Absolute position of the cell under the client pixel `(x, y)`.
+    fn view_pos(&self, (x, y): (i32, i32)) -> Pos {
+        let (col, row) = self.geometry().cell_at(x, y);
+        let grid = &self.session.term.grid;
+        let top = grid
+            .screen_top_abs()
+            .saturating_sub(grid.display_offset() as u64);
+        Pos {
+            line: top + row as u64,
+            col,
+        }
+    }
+
+    /// The system's double-click time and rectangle.
+    fn click_limits() -> ClickLimits {
+        // SAFETY: plain calls without arguments or pointers.
+        let (time, w, h) = unsafe {
+            (
+                u32api::GetDoubleClickTime(),
+                u32api::GetSystemMetrics(u32api::SM_CXDOUBLECLK),
+                u32api::GetSystemMetrics(u32api::SM_CYDOUBLECLK),
+            )
+        };
+        ClickLimits {
+            time_ms: time,
+            width: w,
+            height: h,
+        }
+    }
+
+    /// Left press handled here: starts a selection (word and line with more clicks, a block
+    /// with Alt) or, with Shift, moves the nearer end of the existing one.
+    fn start_selection(&mut self, at: (i32, i32), mods: Mods) {
+        // SAFETY: plain call; the time of the message being handled.
+        let time = unsafe { u32api::GetMessageTime() } as u32;
+        let count = self
+            .mouse
+            .clicks
+            .click(time, at.0, at.1, Button::Left, Self::click_limits());
+        let pos = self.view_pos(at);
+        let grid = &self.session.term.grid;
+        if mods.shift && count == 1 && !self.selection.is_empty() {
+            self.selection.extend(grid, pos);
+        } else {
+            self.selection
+                .start(grid, pos, selection_mode(count, mods.alt));
+        }
+        self.mouse.selecting = true;
+        self.capture();
+    }
+
+    /// The pointer moved (or the view scrolled) during a drag: the free end follows it, and a
+    /// pointer outside the rows arms the auto-scroll timer.
+    fn drag_selection(&mut self, at: (i32, i32)) {
+        let pos = self.view_pos(at);
+        self.selection.update(&self.session.term.grid, pos);
+        let outside = self.geometry().vertical_overshoot(at.1) != 0;
+        self.set_autoscroll(outside);
+    }
+
+    /// Arms or kills the auto-scroll timer; it exists only while a drag is outside the rows.
+    fn set_autoscroll(&mut self, on: bool) {
+        if on && !self.mouse.autoscroll {
+            set_timer(self.hwnd, TIMER_SCROLL, AUTOSCROLL_MS);
+        } else if !on && self.mouse.autoscroll {
+            kill_timer(self.hwnd, TIMER_SCROLL);
+        }
+        self.mouse.autoscroll = on;
+    }
+
+    /// `TIMER_SCROLL`: scrolls toward the pointer and extends the selection to the edge row.
+    pub(super) fn on_autoscroll(&mut self) -> Outcome {
+        let at = self.mouse.last_pos;
+        let geo = self.geometry();
+        let lines = autoscroll_lines(geo.vertical_overshoot(at.1), geo.cell_h);
+        if !self.mouse.selecting || lines == 0 {
+            self.set_autoscroll(false);
+            return Outcome::handled();
+        }
+        self.session.term.grid.scroll_display(lines);
+        self.drag_selection(at);
+        Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        }
+    }
+
+    /// The drag ends (button up, capture lost): a click that selected nothing clears the
+    /// selection, like clicking elsewhere does in any text widget.
+    fn finish_selection(&mut self) {
+        self.mouse.selecting = false;
+        self.set_autoscroll(false);
+        if self.selection.is_empty() {
+            self.selection.clear();
+        }
     }
 }

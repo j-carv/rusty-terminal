@@ -272,3 +272,56 @@ fn mouse_messages_posted_to_the_window_are_handled_without_trouble() {
     assert!(stdout.contains("working_set_kb="), "stdout: {stdout:?}");
     assert!(out.status.success(), "status: {:?}", out.status);
 }
+
+#[test]
+fn selection_drag_outside_scrolls_on_a_timer_that_lives_only_during_the_drag() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("3500", "ping.exe -n 61 127.0.0.1");
+    let inside = mouse_lparam(60, 40);
+    // A plain selection inside the window arms nothing.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(200, 60));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(200, 60));
+    // Dragging above the window arms the scroll timer; coming back, or releasing, kills it.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, -50));
+    std::thread::sleep(Duration::from_millis(300));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, 60));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, 5000));
+    std::thread::sleep(Duration::from_millis(200));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(60, 5000));
+    // Double and triple click, Shift+click, then a drag cut short by the capture being lost.
+    for (wparam, count) in [(0, 3), (4, 1)] {
+        for _ in 0..count {
+            post(hwnd, user32::WM_LBUTTONDOWN, wparam | 1, inside);
+            post(hwnd, user32::WM_LBUTTONUP, wparam, inside);
+        }
+    }
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, -50));
+    post(hwnd, user32::WM_CAPTURECHANGED, 0, 0);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let scroll_timer: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.ends_with("id=3") || l.contains("SetTimer id=3 "))
+        .collect();
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // Every arm is matched by a kill, in order, and there was at least one of each.
+    assert!(!scroll_timer.is_empty(), "stderr: {stderr}");
+    for pair in scroll_timer.chunks(2) {
+        assert!(pair[0].contains("SetTimer"), "stderr: {stderr}");
+        assert_eq!(
+            pair.get(1),
+            Some(&"rterm: KillTimer id=3"),
+            "stderr: {stderr}"
+        );
+    }
+}

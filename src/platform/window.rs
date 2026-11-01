@@ -53,11 +53,12 @@ mod pointer;
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
+use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
-use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
+use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
@@ -76,6 +77,8 @@ const WM_PTY: u32 = u32api::WM_APP + 1;
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
+/// Scrolls the view while a selection is dragged above or below the window.
+const TIMER_SCROLL: usize = 3;
 const BLINK_MS: u32 = 530;
 /// Font size change of the zoom actions, in points.
 const FONT_STEP_PT: f32 = 1.0;
@@ -159,6 +162,10 @@ struct State {
     arrow: u32api::Hcursor,
     /// Buttons, capture and wheel state (see `pointer.rs`).
     mouse: pointer::MouseState,
+    /// The text selection (absolute coordinates, so it survives scrolling).
+    selection: Selection,
+    /// Per viewport row, the highlighted columns as last drawn into the back buffer.
+    drawn_sel: Vec<Option<(usize, usize)>>,
 }
 
 thread_local! {
@@ -209,6 +216,8 @@ impl State {
     /// Sends what the user typed: the view returns to the live screen first.
     fn send_user_input(&mut self, bytes: &[u8]) {
         self.hide_pointer();
+        // Typing replaces the selection, as in Windows Terminal.
+        self.selection.clear();
         let grid = &mut self.session.term.grid;
         if grid.display_offset() > 0 {
             grid.scroll_to_bottom();
@@ -316,6 +325,7 @@ impl State {
 
     /// Reacts to terminal state changes; true when a synchronous paint should follow.
     fn after_output(&mut self) -> bool {
+        self.refresh_selection();
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
@@ -395,6 +405,7 @@ impl State {
                     ..Outcome::handled()
                 }
             }
+            TIMER_SCROLL => self.on_autoscroll(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -444,12 +455,30 @@ impl State {
         self.invalidate_dirty()
     }
 
+    /// Clears the selection when output or a resize invalidated it.
+    fn refresh_selection(&mut self) {
+        if self.selection.is_active() {
+            self.selection.validate(&self.session.term.grid);
+        }
+    }
+
+    /// Viewport rows that need a repaint: the dirty ones, plus the ones whose selection
+    /// highlight differs from what is drawn (the grid knows nothing of the selection).
+    fn pending_rows(&self) -> Vec<usize> {
+        let grid = &self.session.term.grid;
+        (0..grid.rows())
+            .filter(|&r| {
+                let drawn = self.drawn_sel.get(r).copied().flatten();
+                grid.is_dirty(r) || row_selection(grid, &self.selection, r) != drawn
+            })
+            .collect()
+    }
+
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
         let mut run: Option<(usize, usize)> = None;
         let mut any = false;
-        let rows: Vec<usize> = self.session.term.grid.dirty_rows().collect();
-        for row in rows {
+        for row in self.pending_rows() {
             run = match run {
                 Some((first, last)) if last + 1 == row => Some((first, row)),
                 Some((first, last)) => {
@@ -505,9 +534,13 @@ impl State {
         }
         self.force_paint = false;
         let cursor = self.cursor_view();
+        let rows = self.pending_rows();
         let grid = &mut self.session.term.grid;
-        let rows: Vec<usize> = grid.dirty_rows().collect();
-        self.renderer.draw_rows(grid, rows, cursor);
+        self.drawn_sel.resize(grid.rows(), None);
+        for &row in &rows {
+            self.drawn_sel[row] = row_selection(grid, &self.selection, row);
+        }
+        self.renderer.draw_rows(grid, rows, cursor, &self.selection);
         grid.clear_dirty();
         self.drawn_cursor = cursor;
     }
@@ -529,6 +562,7 @@ impl State {
         let grid = &self.session.term.grid;
         if (cols, rows) != (grid.cols(), grid.rows()) {
             self.session.term.resize(cols, rows);
+            self.refresh_selection();
             // Failure is not fatal: the child just keeps the old size.
             let _ = self.session.pty.resize(cols as u16, rows as u16);
         } else if same_size {
@@ -993,6 +1027,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         pointer_hidden_at: None,
         arrow: load_arrow(),
         mouse: pointer::MouseState::default(),
+        selection: Selection::new(),
+        drawn_sel: Vec::new(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
