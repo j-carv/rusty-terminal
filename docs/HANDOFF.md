@@ -40,7 +40,7 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
 | M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
-| M4 teclado completo | em andamento: itens 1, 2, 3, 5 e 6 concluídos (sessão 2); faltam 4 (pilha kitty), 7 (ponta a ponta) e 8 (fechamento) |
+| M4 teclado completo | em andamento: itens 1, 2, 3, 5 e 6 concluídos (sessão 2); itens 1–6 concluídos; faltam 7 (ponta a ponta) e 8 (fechamento) |
 | Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
 | M5, M7–M12 | pendentes |
 
@@ -49,11 +49,14 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 ### Em voo agora (se a sessão cair, retomar assim)
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
+- M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **M4.7 ponta a ponta** (Sonnet `high`): `keyecho` + injetor, checagem automática, prints `m4-*`. Display 104.
-- **M4.4 pilha kitty** (Haiku `xhigh`): `CSI = > < ? u` por tela no `core/vt` + `Grid::kitty_flags()` ligado no `input_modes`. Display 105.
+- **M12 parte A** (Sonnet `high`): ícone + manifesto (DPI v2, UTF-8) + versão embutidos por um `.rsrc` COFF gerado no
+  `build.rs` (sem crates nem windres/rc), scripts `install.ps1`/`uninstall.ps1` (menu de contexto do Explorer, atalho
+  `.lnk` escrito à mão sem COM), `docs/INSTALL.md`. Display 107.
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
   one-shot, focus events, print `m5-selection.png`. Display 106.
