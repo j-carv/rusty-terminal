@@ -30,7 +30,13 @@ if [ ! -e "/tmp/.X11-unix/X$DISPLAY_NUM" ]; then
 fi
 export DISPLAY=":$DISPLAY_NUM"
 
-WINEDEBUG=-all wine "$EXE" "$@" >/dev/null 2>&1 &
+# Wine 9 gives the child of a pseudo console the parent's std handles (BLOCKED.md): without a
+# live stdin the shell would read EOF and exit at once, so hand it a pipe that never closes.
+fifo=$(mktemp -u)
+mkfifo "$fifo"
+exec 3<>"$fifo"
+rm -f "$fifo"
+WINEDEBUG=-all wine "$EXE" "$@" <&3 >/dev/null 2>&1 &
 app_pid=$!
 sleep "$secs"
 import -window root "$out"

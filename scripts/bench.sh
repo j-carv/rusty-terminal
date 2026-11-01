@@ -12,8 +12,10 @@ RAM_ARGS="${RAM_ARGS:---measure-ram 2000}"
 
 [ -f "$EXE" ] || { echo "bench: $EXE nao existe (rode o build release)" >&2; exit 1; }
 size=$(stat -c %s "$EXE")
+ensure_display
+trap '[ -n "${XVFB_PID:-}" ] && kill "$XVFB_PID" 2>/dev/null || true' EXIT
 # shellcheck disable=SC2086
-out=$(WINEDEBUG=-all timeout 60 wine "$EXE" $RAM_ARGS 2>/dev/null | tr -d '\r' | grep working_set_kb= | tail -n1)
+out=$(wine_with_open_stdin "$EXE" $RAM_ARGS | tr -d '\r' | grep working_set_kb= | tail -n1)
 ws=$(sed -n 's/.*working_set_kb=\([0-9]*\).*/\1/p' <<<"$out")
 priv=$(sed -n 's/.*private_kb=\([0-9]*\).*/\1/p' <<<"$out")
 commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "-")

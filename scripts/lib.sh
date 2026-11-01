@@ -12,3 +12,29 @@ current_milestone() {
 ram_limit_kb() {
   awk -v m="$1" '$1 !~ /^#/ && $1 == m { print $2; exit }' "$ROOT/scripts/ram-limits.txt"
 }
+
+# Garante um $DISPLAY (Xvfb) para executar programas com janela sob Wine. Define XVFB_PID se
+# subiu um servidor; quem chama deve encerra-lo (kill "$XVFB_PID") no trap de saida.
+ensure_display() {
+  XVFB_PID=""
+  if [ -n "${DISPLAY:-}" ] && xdpyinfo >/dev/null 2>&1; then return; fi
+  local n=${CHECK_DISPLAY:-97}
+  Xvfb ":$n" -screen 0 1280x800x24 >/dev/null 2>&1 &
+  XVFB_PID=$!
+  for _ in $(seq 50); do [ -e "/tmp/.X11-unix/X$n" ] && break; sleep 0.1; done
+  export DISPLAY=":$n"
+}
+
+# Roda "$@" sob Wine com um stdin que nunca fecha. Wine 9 repassa ao filho do pseudo console os
+# handles padrao do pai (BLOCKED.md); sem isso o cmd.exe le EOF e sai na hora.
+wine_with_open_stdin() {
+  local fifo
+  fifo=$(mktemp -u)
+  mkfifo "$fifo"
+  exec 3<>"$fifo"
+  rm -f "$fifo"
+  local rc=0
+  WINEDEBUG=-all timeout 60 wine "$@" <&3 2>/dev/null || rc=$?
+  exec 3>&-
+  return $rc
+}

@@ -56,8 +56,9 @@ fn echo_command() -> &'static str {
 }
 
 /// A child that stays alive for a minute: our own binary in `--measure-ram` mode.
+/// A child that runs for about a minute without needing stdin or a display.
 fn sleeper_command() -> String {
-    format!("\"{}\" --measure-ram 60000", env!("CARGO_BIN_EXE_rterm"))
+    "ping.exe -n 61 127.0.0.1".to_string()
 }
 
 #[test]

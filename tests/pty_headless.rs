@@ -64,8 +64,7 @@ fn headless_snapshot_reflects_escape_sequences() {
 
 #[test]
 fn headless_times_out_with_status_124() {
-    let sleeper = format!("\"{EXE}\" --measure-ram 60000");
-    let (out, took) = headless(&sleeper, 800);
+    let (out, took) = headless("ping.exe -n 61 127.0.0.1", 800);
     assert_eq!(out.status.code(), Some(124));
     assert!(took < Duration::from_secs(15), "took {took:?}");
 }

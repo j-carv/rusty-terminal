@@ -6,7 +6,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+use rterm::core::config::Config;
+#[cfg(windows)]
 use rterm::platform::session::Session;
+#[cfg(windows)]
+use rterm::platform::window::{self, Options};
 #[cfg(windows)]
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,7 +31,7 @@ enum Mode {
     Headless,
     /// Render the grid off-screen and save it as a BMP.
     Screenshot(PathBuf),
-    /// Idle for N milliseconds, then print memory counters.
+    /// Open the real window, idle N milliseconds, print memory counters and close.
     MeasureRam(u64),
 }
 
@@ -89,26 +93,51 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let config = load_config(args.config.as_deref());
+    let cmd = args.cmd.clone().unwrap_or(config.shell.program.clone());
     match args.mode {
-        Mode::MeasureRam(ms) => measure_ram(ms),
         Mode::Headless => {
             rterm::sys::attach_parent_console();
-            let cmd = args.cmd.as_deref().unwrap_or(DEFAULT_SHELL);
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
-            std::process::exit(headless(cmd, timeout));
+            std::process::exit(headless(&cmd, timeout));
         }
-        mode => {
-            if matches!(mode, Mode::Screenshot(_)) {
-                rterm::sys::attach_parent_console();
-            }
-            let config = args.config.as_deref();
-            eprintln!("rterm: {mode:?} (config: {config:?}) not yet implemented");
+        Mode::Window => run_window(&config, cmd, None),
+        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms)),
+        Mode::Screenshot(_) => {
+            rterm::sys::attach_parent_console();
+            eprintln!("rterm: --screenshot not yet implemented");
         }
     }
 }
 
+/// Reads `--config` (exits with status 2 on errors) or returns the defaults.
 #[cfg(windows)]
-const DEFAULT_SHELL: &str = "cmd.exe";
+fn load_config(path: Option<&std::path::Path>) -> Config {
+    let Some(path) = path else {
+        return Config::default();
+    };
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
+        eprintln!("rterm: cannot read {}: {e}", path.display());
+        std::process::exit(2);
+    });
+    let (config, diags) = rterm::core::config::parse_report(&text);
+    for d in &diags {
+        eprintln!("rterm: {}: {d}", path.display());
+    }
+    if diags.iter().any(|d| d.is_error()) {
+        std::process::exit(2);
+    }
+    config
+}
+
+#[cfg(windows)]
+fn run_window(config: &Config, cmd: String, measure_ms: Option<u64>) {
+    if let Err(e) = window::run(config, &Options { cmd, measure_ms }) {
+        eprintln!("rterm: {e}");
+        std::process::exit(1);
+    }
+}
+
 #[cfg(windows)]
 const DEFAULT_TIMEOUT_MS: u64 = 5000;
 /// Exit status of `--headless` when the timeout elapsed before the child exited (as `timeout(1)`).
@@ -170,23 +199,6 @@ fn headless(cmd: &str, timeout: Duration) -> i32 {
     let snapshot = session.term.grid.snapshot();
     let _ = std::io::stdout().write_all(snapshot.as_bytes());
     status
-}
-
-/// Sleeps `ms` to let startup settle, then prints one parseable line.
-#[cfg(windows)]
-fn measure_ram(ms: u64) {
-    std::thread::sleep(std::time::Duration::from_millis(ms));
-    match rterm::sys::memory_usage() {
-        Some(m) => println!(
-            "working_set_kb={} private_kb={}",
-            m.working_set / 1024,
-            m.private / 1024
-        ),
-        None => {
-            eprintln!("rterm: GetProcessMemoryInfo failed");
-            std::process::exit(1);
-        }
-    }
 }
 
 #[cfg(not(windows))]

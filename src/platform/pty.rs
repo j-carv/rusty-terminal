@@ -21,12 +21,23 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// Called by the reader thread after each chunk is queued (and once more at end of output).
-/// A GUI uses it to wake its message loop (e.g. `PostMessage`).
+/// Called by the reader thread after each chunk is queued (and once more at end of output),
+/// and by a second thread when the child process exits (on Windows the output pipe does not
+/// reach EOF at that moment, so output alone cannot tell). A GUI uses it to wake its message
+/// loop (e.g. `PostMessage`).
 pub type Notifier = Box<dyn Fn() + Send>;
+
+type SharedNotifier = Arc<Mutex<Notifier>>;
+
+fn call_notifier(n: &Option<SharedNotifier>) {
+    if let Some(f) = n.as_ref().and_then(|n| n.lock().ok()) {
+        f();
+    }
+}
 
 /// Upper bound on waiting for the reader thread at shutdown.
 const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -42,6 +53,8 @@ pub struct Pty {
     pid: u32,
     rx: Receiver<Vec<u8>>,
     reader: Option<JoinHandle<()>>,
+    /// Waits for the child to exit and calls the notifier (only when there is one).
+    exit_waiter: Option<JoinHandle<()>>,
 }
 
 // SAFETY: `Hpcon` is an opaque kernel-side token, only touched by methods that take
@@ -203,7 +216,7 @@ fn spawn_in_list(
 }
 
 /// Blocking read loop: drains the output pipe until EOF/error, queueing chunks.
-fn read_loop(pipe: Handle, tx: mpsc::Sender<Vec<u8>>, notify: Option<Notifier>) {
+fn read_loop(pipe: Handle, tx: mpsc::Sender<Vec<u8>>, notifier: Option<SharedNotifier>) {
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         let mut n = 0u32;
@@ -223,15 +236,11 @@ fn read_loop(pipe: Handle, tx: mpsc::Sender<Vec<u8>>, notify: Option<Notifier>) 
         }
         // A closed receiver is not an error: keep draining so ClosePseudoConsole can finish.
         if tx.send(buf[..n as usize].to_vec()).is_ok() {
-            if let Some(f) = &notify {
-                f();
-            }
+            call_notifier(&notifier);
         }
     }
     drop(tx);
-    if let Some(f) = &notify {
-        f();
-    }
+    call_notifier(&notifier);
 }
 
 impl Pty {
@@ -281,11 +290,31 @@ impl Pty {
         drop(in_read);
         drop(out_write);
 
+        let notifier: Option<SharedNotifier> = notify.map(|n| Arc::new(Mutex::new(n)));
         let (tx, rx) = mpsc::channel();
         let pipe_handle = out_read.as_raw() as usize;
+        let reader_notifier = notifier.clone();
         let reader = std::thread::Builder::new()
             .name("pty-reader".into())
-            .spawn(move || read_loop(pipe_handle as Handle, tx, notify))?;
+            .spawn(move || read_loop(pipe_handle as Handle, tx, reader_notifier))?;
+        let exit_waiter = match notifier {
+            Some(n) => {
+                let process_handle = process.as_raw() as usize;
+                Some(
+                    std::thread::Builder::new()
+                        .name("pty-exit".into())
+                        .spawn(move || {
+                            // SAFETY: `Drop for Pty` joins this thread (bounded) before the
+                            // process handle is closed.
+                            unsafe {
+                                k32::WaitForSingleObject(process_handle as Handle, k32::INFINITE)
+                            };
+                            call_notifier(&Some(n));
+                        })?,
+                )
+            }
+            None => None,
+        };
         Ok(Pty {
             console: Some(console.release()),
             input: in_write,
@@ -295,6 +324,7 @@ impl Pty {
             pid,
             rx,
             reader: Some(reader),
+            exit_waiter,
         })
     }
 
@@ -360,6 +390,13 @@ impl Drop for Pty {
     fn drop(&mut self) {
         // 1. Kills the child tree (and nothing else is needed to stop it).
         drop(self.job.take());
+        // The exit waiter wakes up as soon as the child is dead; if it somehow does not, it
+        // is left behind rather than hanging the UI.
+        if let Some(h) = self.exit_waiter.take() {
+            if self.wait_exit(READER_JOIN_TIMEOUT) {
+                let _ = h.join();
+            }
+        }
         // 2. Reader is still draining while conhost shuts down.
         if let Some(console) = self.console.take() {
             close_console(console);
