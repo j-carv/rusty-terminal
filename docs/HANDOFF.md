@@ -40,7 +40,7 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
 | M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
-| M4 teclado completo | em andamento: itens 1, 2, 3, 5 e 6 concluídos (sessão 2); itens 1–6 concluídos; faltam 7 (ponta a ponta) e 8 (fechamento) |
+| M4 teclado completo | em andamento: itens 1–6 concluídos (sessão 2); faltam 7 (ponta a ponta) e 8 (fechamento) |
 | Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
 | M5, M7–M12 | pendentes |
 
