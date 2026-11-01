@@ -20,7 +20,7 @@
 
 use std::fmt::Write;
 
-use crate::core::grid::{CursorShape, Grid, MouseEncoding, MouseMode, Row};
+use crate::core::grid::{Cell, CursorShape, Grid, MouseEncoding, MouseMode};
 use crate::core::style::{attr, Color, Style, Underline};
 
 fn color(c: Color) -> Option<String> {
@@ -72,9 +72,9 @@ impl Grid {
         parts.join(" ")
     }
 
-    fn row_text(&self, row: &Row) -> String {
+    fn row_text(&self, cells: &[Cell]) -> String {
         let mut s = String::new();
-        for &c in &row.cells {
+        for &c in cells {
             self.push_cell_text(c, &mut s);
         }
         s.truncate(s.trim_end_matches(' ').len());
@@ -173,7 +173,7 @@ impl Grid {
         }
         out.push_str("--- text\n");
         for r in 0..self.rows {
-            out.push_str(&self.row_text(self.row(r)));
+            out.push_str(&self.row_text(&self.row(r).cells));
             out.push('\n');
         }
         out.push_str("--- attrs\n");
@@ -187,10 +187,10 @@ impl Grid {
         }
         if !self.scrollback.is_empty() {
             out.push_str("--- scrollback\n");
-            for row in self.scrollback.iter() {
-                out.push_str(&self.row_text(row));
+            self.scrollback.for_each_line(|cells, _| {
+                out.push_str(&self.row_text(cells));
                 out.push('\n');
-            }
+            });
         }
         if !self.pending_responses.is_empty() {
             out.push_str("--- responses\n");

@@ -7,6 +7,7 @@ pub mod grid;
 pub mod input;
 pub mod layout;
 pub mod scrollback;
+pub mod search;
 pub mod snapshot;
 pub mod style;
 pub mod vt;

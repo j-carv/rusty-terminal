@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use crate::core::scrollback::Scrollback;
+use crate::core::scrollback::{LineBuf, Scrollback};
 use crate::core::style::{Color, Style, StyleTable};
 use crate::core::width::char_width;
 
@@ -274,6 +274,8 @@ pub struct Grid {
     pub(crate) gl: usize,
     pub modes: Modes,
     pub(crate) scrollback: Scrollback,
+    /// Lines the view is scrolled back from the live screen (main screen only).
+    display_offset: usize,
     dirty: Vec<u64>,
     pub(crate) last_char: Option<char>,
     gc_limit: usize,
@@ -346,6 +348,7 @@ impl Grid {
             gl: 0,
             modes: Modes::default(),
             scrollback: Scrollback::new(DEFAULT_SCROLLBACK_LINES),
+            display_offset: 0,
             dirty: Vec::new(),
             last_char: None,
             gc_limit: GC_MIN_TABLE,
@@ -405,6 +408,123 @@ impl Grid {
 
     pub fn set_scrollback_limit(&mut self, lines: usize) {
         self.scrollback.set_limit(lines);
+        if self.display_offset > self.scrollback.len() {
+            self.display_offset = self.scrollback.len();
+            self.mark_all_dirty();
+        }
+    }
+
+    // ----- viewport (scrolled-back view) -----
+    //
+    // Absolute line numbers: the oldest stored scrollback line is `first_abs_line()`, the
+    // top row of the live screen is `screen_top_abs()`, and they never change meaning as
+    // output arrives. `dirty_rows()` is expressed in *viewport* rows: when the view is
+    // scrolled back, a change to screen row `r` dirties viewport row `r + display_offset()`.
+
+    /// Lines the view is scrolled back (0 = following the live screen; always 0 on the alt screen).
+    pub fn display_offset(&self) -> usize {
+        if self.alt_active {
+            0
+        } else {
+            self.display_offset
+        }
+    }
+
+    /// Scrolls the view by `delta` lines; positive goes toward older lines.
+    pub fn scroll_display(&mut self, delta: isize) {
+        let target = self.display_offset().saturating_add_signed(delta);
+        self.set_display_offset(target);
+    }
+
+    /// Sets the offset, clamped to the stored history. No-op on the alternate screen.
+    pub fn set_display_offset(&mut self, offset: usize) {
+        if self.alt_active {
+            return;
+        }
+        let offset = offset.min(self.scrollback.len());
+        if offset != self.display_offset {
+            self.display_offset = offset;
+            self.mark_all_dirty();
+        }
+    }
+
+    pub fn scroll_to_bottom(&mut self) {
+        self.set_display_offset(0);
+    }
+
+    /// Absolute number of the oldest line that can be shown.
+    pub fn first_abs_line(&self) -> u64 {
+        self.scrollback.first_abs()
+    }
+
+    /// Absolute number of the top row of the live screen.
+    pub fn screen_top_abs(&self) -> u64 {
+        self.scrollback.end_abs()
+    }
+
+    /// One past the absolute number of the last live row.
+    pub fn end_abs_line(&self) -> u64 {
+        self.scrollback.end_abs() + self.rows as u64
+    }
+
+    /// Absolute number of the line shown at the top of the viewport.
+    pub fn view_top_abs(&self) -> u64 {
+        self.scrollback.end_abs() - self.display_offset() as u64
+    }
+
+    /// Scrolls so that absolute line `abs` is visible, near the middle when it was off screen.
+    pub fn scroll_to_abs_line(&mut self, abs: u64) {
+        if self.alt_active || abs >= self.screen_top_abs() {
+            self.scroll_to_bottom();
+            return;
+        }
+        let top = self.view_top_abs();
+        if abs >= top && abs < top + self.rows as u64 {
+            return;
+        }
+        let above = (self.rows / 2) as u64;
+        let want_top = abs.saturating_sub(above).max(self.first_abs_line());
+        let offset = (self.screen_top_abs() - want_top) as usize;
+        self.set_display_offset(offset);
+    }
+
+    /// Viewport row `r` (0 = top): cells and whether the row is soft-wrapped. Rows from the
+    /// scrollback are decoded into `buf` and padded or cut to the screen width; live rows
+    /// are borrowed from the screen.
+    pub fn view_row<'a>(&'a self, r: usize, buf: &'a mut LineBuf) -> (&'a [Cell], bool) {
+        let hist = self.scrollback.len();
+        let p = hist - self.display_offset() + r;
+        if p >= hist {
+            let row = self.row((p - hist).min(self.rows - 1));
+            return (&row.cells, row.wrapped);
+        }
+        if !self.scrollback.get_line(p, buf) {
+            buf.cells.clear();
+            buf.wrapped = false;
+        }
+        if buf.cells.len() != self.cols {
+            buf.cells.resize(self.cols, Cell::blank(0));
+            fix_wide(&mut buf.cells);
+        }
+        (&buf.cells, buf.wrapped)
+    }
+
+    /// Viewport row where the cursor is drawn, or `None` when it is scrolled out of view.
+    pub fn cursor_view_row(&self) -> Option<usize> {
+        let r = self.cur.row + self.display_offset();
+        (r < self.rows).then_some(r)
+    }
+
+    /// Keeps the view anchored after `added` lines entered the scrollback.
+    fn anchor_view(&mut self, added: u64) {
+        if self.display_offset == 0 || added == 0 {
+            return;
+        }
+        let want = self.display_offset.saturating_add(added as usize);
+        self.display_offset = want.min(self.scrollback.len());
+        if want > self.scrollback.len() {
+            self.mark_all_dirty();
+        }
     }
 
     /// Appends the text shown in `cell` (base character plus combining marks) to `out`.
@@ -428,7 +548,9 @@ impl Grid {
 
     // ----- dirty tracking -----
 
+    /// Marks screen row `row` as changed (mapped to its viewport row when scrolled back).
     pub fn mark_dirty(&mut self, row: usize) {
+        let row = row + self.display_offset();
         if let Some(w) = self.dirty.get_mut(row / 64) {
             *w |= 1 << (row % 64);
         }
@@ -613,13 +735,14 @@ impl Grid {
 
     /// Scrolls the region up; lines leaving a full-screen main region go to the scrollback.
     pub(crate) fn scroll_up(&mut self, n: usize) {
-        let (top, bottom, cols) = (self.top, self.bottom, self.cols);
+        let (top, bottom) = (self.top, self.bottom);
         let n = n.min(bottom - top + 1);
         if n == 0 {
             return;
         }
         let blank = self.blank();
         let keep = !self.alt_active && top == 0 && bottom == self.rows - 1;
+        let pushed_before = self.scrollback.end_abs();
         let screen = if self.alt_active {
             &mut self.alt
         } else {
@@ -629,14 +752,13 @@ impl Grid {
         for row in &mut screen[bottom + 1 - n..=bottom] {
             // After the rotation these are the rows that just left the top.
             if keep {
-                let cells = std::mem::replace(&mut row.cells, vec![blank; cols]);
-                let wrapped = std::mem::replace(&mut row.wrapped, false);
-                self.scrollback.push(Row { cells, wrapped });
-            } else {
-                row.cells.fill(blank);
-                row.wrapped = false;
+                self.scrollback.push(&row.cells, row.wrapped);
             }
+            row.cells.fill(blank);
+            row.wrapped = false;
         }
+        let added = self.scrollback.end_abs() - pushed_before;
+        self.anchor_view(added);
         (top..=bottom).for_each(|r| self.mark_dirty(r));
     }
 
@@ -742,7 +864,10 @@ impl Grid {
                 self.erase_cells(row, 0, col + 1);
             }
             2 => self.blank_rows(0, self.rows),
-            3 => self.scrollback.clear(),
+            3 => {
+                self.scrollback.clear();
+                self.set_display_offset(0);
+            }
             _ => {}
         }
     }
@@ -847,6 +972,9 @@ impl Grid {
             }
         }
         if to_alt != self.alt_active {
+            if to_alt {
+                self.display_offset = 0;
+            }
             self.alt_active = to_alt;
             self.mark_all_dirty();
         }
@@ -1009,7 +1137,8 @@ impl Grid {
                 } else {
                     // The cursor is on the last row: scroll the top line into the scrollback.
                     let row = self.main.remove(0);
-                    self.scrollback.push(row);
+                    self.scrollback.push(&row.cells, row.wrapped);
+                    self.anchor_view(1);
                     self.cur.row = self.cur.row.saturating_sub(1);
                 }
             }
@@ -1041,6 +1170,7 @@ impl Grid {
         self.gl = 0;
         self.saved = [None, None];
         self.alt_active = false;
+        self.display_offset = 0;
         for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
             row.cells.fill(Cell::blank(0));
             row.wrapped = false;
@@ -1088,14 +1218,8 @@ impl Grid {
         let mut style_used = vec![false; self.styles.len()];
         let mut cluster_used = vec![false; self.clusters.items.len()];
         style_used[0] = true;
-        let mut all: Vec<&mut Row> = self
-            .main
-            .iter_mut()
-            .chain(self.alt.iter_mut())
-            .chain(self.scrollback.iter_mut())
-            .collect();
-        for row in &all {
-            for c in &row.cells {
+        let mut mark = |cells: &[Cell]| {
+            for c in cells {
                 if let Some(u) = style_used.get_mut(c.style as usize) {
                     *u = true;
                 }
@@ -1105,7 +1229,11 @@ impl Grid {
                     }
                 }
             }
+        };
+        for row in self.main.iter().chain(self.alt.iter()) {
+            mark(&row.cells);
         }
+        self.scrollback.for_each_line(|cells, _| mark(cells));
         let mut style_map = vec![0u32; style_used.len()];
         let mut kept_styles = Vec::new();
         for (old, used) in style_used.iter().enumerate() {
@@ -1124,15 +1252,17 @@ impl Grid {
                 kept_clusters.items.push(text);
             }
         }
-        for row in &mut all {
-            for c in &mut row.cells {
-                c.style = style_map.get(c.style as usize).copied().unwrap_or(0);
-                if c.is_cluster() {
-                    let new = cluster_map.get(c.payload() as usize).copied().unwrap_or(0);
-                    c.ch = (c.ch & !CP_MASK) | new;
-                }
+        let remap = |c: &mut Cell| {
+            c.style = style_map.get(c.style as usize).copied().unwrap_or(0);
+            if c.is_cluster() {
+                let new = cluster_map.get(c.payload() as usize).copied().unwrap_or(0);
+                c.ch = (c.ch & !CP_MASK) | new;
             }
+        };
+        for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
+            row.cells.iter_mut().for_each(remap);
         }
+        self.scrollback.map_cells(remap);
         let live = kept_styles.len().max(kept_clusters.items.len());
         self.styles = StyleTable::from_styles(kept_styles);
         self.clusters = kept_clusters;
@@ -1182,8 +1312,15 @@ impl Grid {
                 self.check_row(name, r, &row.cells, cols)?;
             }
         }
-        for (i, row) in self.scrollback.iter().enumerate() {
-            self.check_row("scrollback", i, &row.cells, row.cells.len())?;
+        let mut buf = LineBuf::new();
+        for i in 0..self.scrollback.len() {
+            if !self.scrollback.get_line(i, &mut buf) {
+                return Err(format!("scrollback line {i} unreadable"));
+            }
+            self.check_row("scrollback", i, &buf.cells, buf.cells.len())?;
+        }
+        if self.display_offset > self.scrollback.len() {
+            return Err("display offset beyond the scrollback".into());
         }
         Ok(())
     }
@@ -1231,6 +1368,150 @@ mod tests {
         assert_eq!(g.cursor().col, 1);
         assert!(g.row(0).wrapped);
         assert_eq!(g.cell(1, 0), Cell::new('e', 0));
+    }
+
+    fn feed_lines(g: &mut Grid, n: usize) {
+        for i in 0..n {
+            for c in format!("L{i}").chars() {
+                g.put_char(c);
+            }
+            g.carriage_return();
+            g.index();
+        }
+    }
+
+    fn view_text(g: &Grid, r: usize) -> String {
+        let mut buf = LineBuf::new();
+        let (cells, _) = g.view_row(r, &mut buf);
+        let mut s = String::new();
+        for &c in cells {
+            g.push_cell_text(c, &mut s);
+        }
+        s.trim_end().to_string()
+    }
+
+    #[test]
+    fn viewport_scrolls_and_clamps() {
+        let mut g = Grid::new(6, 3);
+        feed_lines(&mut g, 10);
+        assert_eq!(g.scrollback().len(), 8);
+        assert_eq!(view_text(&g, 0), "L8");
+        g.clear_dirty();
+        g.scroll_display(2);
+        assert_eq!(g.display_offset(), 2);
+        assert!(g.dirty_rows().count() == 3);
+        assert_eq!(
+            (view_text(&g, 0), view_text(&g, 1), view_text(&g, 2)),
+            ("L6".into(), "L7".into(), "L8".into())
+        );
+        g.scroll_display(1000);
+        assert_eq!(g.display_offset(), 8);
+        assert_eq!(view_text(&g, 0), "L0");
+        assert_eq!(g.view_top_abs(), g.first_abs_line());
+        g.scroll_display(-3);
+        assert_eq!(g.display_offset(), 5);
+        g.scroll_to_bottom();
+        assert_eq!(g.display_offset(), 0);
+        assert_eq!(view_text(&g, 0), "L8");
+        g.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn viewport_stays_anchored_while_output_arrives() {
+        let mut g = Grid::new(6, 3);
+        feed_lines(&mut g, 10);
+        g.scroll_display(3);
+        let before: Vec<String> = (0..3).map(|r| view_text(&g, r)).collect();
+        let top = g.view_top_abs();
+        feed_lines(&mut g, 4);
+        assert_eq!(g.display_offset(), 7);
+        assert_eq!(g.view_top_abs(), top);
+        let after: Vec<String> = (0..3).map(|r| view_text(&g, r)).collect();
+        assert_eq!(before, after);
+        // At the bottom the view follows the output.
+        g.scroll_to_bottom();
+        feed_lines(&mut g, 2);
+        assert_eq!(g.display_offset(), 0);
+        // History eviction moves the anchor: the offset is clamped to what exists.
+        g.set_scrollback_limit(5);
+        g.scroll_display(100);
+        assert_eq!(g.display_offset(), 5);
+        let top = g.view_top_abs();
+        feed_lines(&mut g, 3);
+        assert_eq!(g.display_offset(), 5);
+        assert_eq!(g.view_top_abs(), top + 3);
+        g.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn writes_while_scrolled_back_dirty_the_viewport_row() {
+        let mut g = Grid::new(6, 4);
+        feed_lines(&mut g, 8);
+        g.scroll_display(2);
+        g.clear_dirty();
+        g.mark_dirty(0);
+        assert!(g.is_dirty(2) && !g.is_dirty(0));
+        g.clear_dirty();
+        g.mark_dirty(3); // below the viewport: invisible
+        assert!(!g.any_dirty());
+        assert_eq!(g.cursor_view_row(), None);
+        g.scroll_to_bottom();
+        assert_eq!(g.cursor_view_row(), Some(g.cursor().row));
+    }
+
+    #[test]
+    fn view_row_pads_history_to_the_screen_width() {
+        let mut g = Grid::new(6, 2);
+        feed_lines(&mut g, 4);
+        g.scroll_display(2);
+        let mut buf = LineBuf::new();
+        let (cells, wrapped) = g.view_row(0, &mut buf);
+        assert_eq!(cells.len(), 6);
+        assert!(!wrapped);
+        assert_eq!(cells[0], Cell::new('L', 0));
+        assert_eq!(cells[5], Cell::blank(0));
+    }
+
+    #[test]
+    fn scroll_to_abs_line_makes_it_visible() {
+        let mut g = Grid::new(6, 4);
+        feed_lines(&mut g, 30);
+        g.scroll_to_abs_line(5);
+        let top = g.view_top_abs();
+        assert!((top..top + 4).contains(&5), "{top}");
+        g.scroll_to_abs_line(g.screen_top_abs() + 1);
+        assert_eq!(g.display_offset(), 0);
+        g.scroll_to_abs_line(0);
+        assert_eq!(g.view_top_abs(), 0);
+    }
+
+    #[test]
+    fn alt_screen_has_no_scrolled_view_and_erase_scrollback_resets() {
+        let mut g = Grid::new(6, 3);
+        feed_lines(&mut g, 10);
+        g.scroll_display(4);
+        g.switch_screen(true, true);
+        assert_eq!(g.display_offset(), 0);
+        g.scroll_display(2);
+        assert_eq!(g.display_offset(), 0);
+        g.switch_screen(false, false);
+        g.scroll_display(4);
+        g.erase_display(3);
+        assert_eq!(g.display_offset(), 0);
+        assert!(g.scrollback().is_empty());
+        assert_eq!(g.first_abs_line(), g.screen_top_abs());
+    }
+
+    #[test]
+    fn wrapped_rows_reach_the_scrollback_with_their_flag() {
+        let mut g = Grid::new(4, 2);
+        for c in "aaaabbbbcc".chars() {
+            g.put_char(c);
+        }
+        let mut buf = LineBuf::new();
+        assert!(g.scrollback().get_line(0, &mut buf));
+        assert!(buf.wrapped);
+        assert_eq!(buf.cells.len(), 4);
     }
 
     #[test]
