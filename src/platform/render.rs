@@ -1,1 +1,894 @@
-//! GDI double-buffered rendering with dirty lines (M3).
+//! GDI renderer: draws grid rows into a persistent back buffer (a memory DC with a bitmap
+//! the size of the client area) and copies regions of it to the window.
+//!
+//! Only the rows the caller names are redrawn. A row is split into runs of cells with the
+//! same style; each run is one `ExtTextOutW` with `ETO_OPAQUE` (background and text) and a
+//! per-character advance array, so glyphs stay on the cell grid whatever the font does.
+//! Wide characters advance two cells; clusters (base plus combining marks) advance once, with
+//! zero advance for the extra UTF-16 units. Underline, strike-through and the cursor are
+//! plain filled rectangles drawn afterwards.
+//!
+//! The same code draws into an off-screen DIB section for `--screenshot`.
+
+use crate::core::config::{Colors, Config};
+use crate::core::grid::{Cell, CursorShape, Grid};
+use crate::core::style::{attr, Color, Style, Underline};
+use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
+use crate::sys::user32::{self, Hdc, Rect};
+use std::ffi::c_void;
+use std::ptr::{null, null_mut};
+
+/// Last-resort family, present on every Windows.
+const LAST_RESORT_FONT: &str = "Courier New";
+
+// ---------------------------------------------------------------------------- colors ---
+
+/// Resolved colors: default fg/bg, cursor and the full 256-entry palette.
+pub struct Theme {
+    pub fg: Colorref,
+    pub bg: Colorref,
+    pub cursor: Colorref,
+    pub palette: [Colorref; 256],
+}
+
+impl Theme {
+    /// Colors 0-15 come from the config; 16-231 are the 6x6x6 cube and 232-255 the gray ramp.
+    pub fn from_colors(c: &Colors) -> Theme {
+        const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+        let mut palette = [0; 256];
+        for (slot, p) in palette.iter_mut().zip(c.palette.iter()) {
+            *slot = rgb(p.r, p.g, p.b);
+        }
+        for i in 0..216 {
+            palette[16 + i] = rgb(LEVELS[i / 36], LEVELS[(i / 6) % 6], LEVELS[i % 6]);
+        }
+        for i in 0..24 {
+            let v = 8 + 10 * i as u8;
+            palette[232 + i] = rgb(v, v, v);
+        }
+        Theme {
+            fg: rgb(c.foreground.r, c.foreground.g, c.foreground.b),
+            bg: rgb(c.background.r, c.background.g, c.background.b),
+            cursor: rgb(c.cursor.r, c.cursor.g, c.cursor.b),
+            palette,
+        }
+    }
+
+    fn color(&self, c: Color, default: Colorref) -> Colorref {
+        match c {
+            Color::Default => default,
+            Color::Indexed(n) => self.palette[n as usize],
+            Color::Rgb(r, g, b) => rgb(r, g, b),
+        }
+    }
+
+    /// Foreground and background of a style. `reverse` is DECSCNM (screen-wide reverse video).
+    pub fn resolve(&self, st: &Style, reverse: bool) -> (Colorref, Colorref) {
+        let (dfg, dbg) = if reverse {
+            (self.bg, self.fg)
+        } else {
+            (self.fg, self.bg)
+        };
+        let mut fg = self.color(st.fg, dfg);
+        let mut bg = self.color(st.bg, dbg);
+        if st.has(attr::INVERSE) {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        if st.has(attr::DIM) {
+            fg = mix(fg, bg);
+        }
+        if st.has(attr::HIDDEN) {
+            fg = bg;
+        }
+        (fg, bg)
+    }
+}
+
+/// Two thirds of `a` plus one third of `b` (the faint look of SGR 2).
+fn mix(a: Colorref, b: Colorref) -> Colorref {
+    let ch = |shift: u32| {
+        let (x, y) = ((a >> shift) & 0xFF, (b >> shift) & 0xFF);
+        ((2 * x + y) / 3) << shift
+    };
+    ch(0) | ch(8) | ch(16)
+}
+
+// ------------------------------------------------------------------------------ BMP ---
+
+/// Encodes top-down 32-bit BGRA `pixels` (`width * height * 4` bytes) as a 24-bit BMP file.
+pub fn encode_bmp24(width: usize, height: usize, pixels: &[u8]) -> Vec<u8> {
+    let row_bytes = (width * 3).div_ceil(4) * 4;
+    let image = row_bytes * height;
+    let mut out = Vec::with_capacity(54 + image);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((54 + image) as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&[0; 4]); // BI_RGB
+    out.extend_from_slice(&(image as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 16]); // resolution, palette counts
+    for y in (0..height).rev() {
+        let row = &pixels[y * width * 4..(y + 1) * width * 4];
+        for px in row.chunks_exact(4) {
+            out.extend_from_slice(&px[..3]);
+        }
+        out.resize(out.len() + row_bytes - width * 3, 0);
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------- render ---
+
+/// The cursor as it should be drawn this frame (absent when hidden or in the off blink phase).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorView {
+    pub row: usize,
+    pub col: usize,
+    pub shape: CursorShape,
+    /// A filled cursor when the window has focus, a hollow block otherwise.
+    pub focused: bool,
+}
+
+/// Where the back buffer lives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// Bitmap compatible with the screen (for windows).
+    Window,
+    /// 32-bit DIB section whose pixels can be read back (for `--screenshot`).
+    Dib,
+}
+
+/// Family names tried in order for the terminal font.
+struct FontPlan {
+    families: Vec<String>,
+    size_pt: f32,
+}
+
+pub struct Renderer {
+    theme: Theme,
+    plan: FontPlan,
+    surface_kind: Surface,
+    dc: Hdc,
+    /// Bitmap that was selected into `dc` originally, restored before deleting ours.
+    orig_bitmap: Hgdiobj,
+    bitmap: Hbitmap,
+    /// Pixels of the DIB section (null for window surfaces).
+    bits: *mut u8,
+    width: i32,
+    height: i32,
+    dpi: u32,
+    padding_cfg: u32,
+    /// Regular, bold, italic, bold italic (null until first used, except the regular one).
+    fonts: [Hfont; 4],
+    cell_w: i32,
+    cell_h: i32,
+    pad: i32,
+    /// Line thickness for decorations: one pixel at 96 dpi, scaled.
+    thick: i32,
+    reverse: bool,
+    cur_font: Hfont,
+    cur_fg: Option<Colorref>,
+    cur_bg: Option<Colorref>,
+    text: Vec<u16>,
+    dx: Vec<i32>,
+    scratch: String,
+}
+
+fn scale(v: u32, dpi: u32) -> i32 {
+    ((v * dpi + 48) / 96) as i32
+}
+
+impl Renderer {
+    /// Creates a renderer with fonts and metrics but no back buffer (call [`Renderer::resize`]).
+    pub fn new(config: &Config, dpi: u32, surface_kind: Surface) -> Renderer {
+        // SAFETY: a null reference DC asks for a memory DC compatible with the screen.
+        let dc = unsafe { gdi::CreateCompatibleDC(null_mut()) };
+        let mut r = Renderer {
+            theme: Theme::from_colors(&config.colors),
+            plan: FontPlan {
+                families: vec![
+                    config.font.family.clone(),
+                    config.font.fallback.clone(),
+                    LAST_RESORT_FONT.to_string(),
+                ],
+                size_pt: config.font.size,
+            },
+            surface_kind,
+            dc,
+            orig_bitmap: null_mut(),
+            bitmap: null_mut(),
+            bits: null_mut(),
+            width: 0,
+            height: 0,
+            dpi: 96,
+            padding_cfg: config.window.padding,
+            fonts: [null_mut(); 4],
+            cell_w: 8,
+            cell_h: 16,
+            pad: 0,
+            thick: 1,
+            reverse: false,
+            cur_font: null_mut(),
+            cur_fg: None,
+            cur_bg: None,
+            text: Vec::new(),
+            dx: Vec::new(),
+            scratch: String::new(),
+        };
+        r.set_dpi(dpi);
+        r
+    }
+
+    /// (Re)creates the fonts for `dpi` and recomputes the cell size. The caller then resizes
+    /// the window and the back buffer and redraws everything.
+    pub fn set_dpi(&mut self, dpi: u32) {
+        self.dpi = dpi.clamp(24, 960);
+        self.free_fonts();
+        let (family, regular) = self.pick_regular_font();
+        self.fonts[0] = regular;
+        self.plan.families.insert(0, family);
+        self.plan.families.truncate(1);
+        self.select_font(regular);
+        let mut tm = gdi::TextMetricW::default();
+        // SAFETY: `dc` is a live memory DC with the regular font selected; `tm` is a live
+        // TEXTMETRICW.
+        unsafe { gdi::GetTextMetricsW(self.dc, &mut tm) };
+        self.cell_w = tm.ave_char_width.max(1);
+        self.cell_h = tm.height.max(1);
+        self.pad = scale(self.padding_cfg, self.dpi);
+        self.thick = scale(1, self.dpi).max(1);
+    }
+
+    /// Size of one character cell in pixels.
+    pub fn cell_size(&self) -> (i32, i32) {
+        (self.cell_w, self.cell_h)
+    }
+
+    /// Client size in pixels that holds `cols` x `rows` cells plus the padding.
+    pub fn client_size_for(&self, cols: usize, rows: usize) -> (i32, i32) {
+        (
+            cols as i32 * self.cell_w + 2 * self.pad,
+            rows as i32 * self.cell_h + 2 * self.pad,
+        )
+    }
+
+    /// Grid size (at least 2 x 1) that fits a client area of `width` x `height` pixels.
+    pub fn grid_size_for(&self, width: i32, height: i32) -> (usize, usize) {
+        let cols = ((width - 2 * self.pad) / self.cell_w).max(2);
+        let rows = ((height - 2 * self.pad) / self.cell_h).max(1);
+        (cols as usize, rows as usize)
+    }
+
+    /// Client-area rectangle of grid row `row`, padding included on the left and right.
+    pub fn row_rect(&self, row: usize) -> Rect {
+        let top = self.pad + row as i32 * self.cell_h;
+        Rect {
+            left: 0,
+            top,
+            right: self.width,
+            bottom: top + self.cell_h,
+        }
+    }
+
+    pub fn set_reverse(&mut self, reverse: bool) -> bool {
+        std::mem::replace(&mut self.reverse, reverse) != reverse
+    }
+
+    pub fn surface_size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+
+    // ----- fonts -----
+
+    fn logfont(&self, family: &str, bold: bool, italic: bool) -> gdi::LogFontW {
+        let mut face = [0u16; gdi::LF_FACESIZE];
+        for (slot, u) in face
+            .iter_mut()
+            .zip(family.encode_utf16().take(gdi::LF_FACESIZE - 1))
+        {
+            *slot = u;
+        }
+        let px = (self.plan.size_pt * self.dpi as f32 / 72.0).round() as i32;
+        gdi::LogFontW {
+            height: -px.max(4),
+            width: 0,
+            escapement: 0,
+            orientation: 0,
+            weight: if bold { gdi::FW_BOLD } else { gdi::FW_NORMAL },
+            italic: italic as u8,
+            underline: 0,
+            strike_out: 0,
+            char_set: gdi::DEFAULT_CHARSET,
+            out_precision: gdi::OUT_TT_PRECIS,
+            clip_precision: gdi::CLIP_DEFAULT_PRECIS,
+            quality: gdi::CLEARTYPE_QUALITY,
+            pitch_and_family: gdi::FIXED_PITCH | gdi::FF_MODERN,
+            face_name: face,
+        }
+    }
+
+    fn create_font(&self, family: &str, bold: bool, italic: bool) -> Hfont {
+        let lf = self.logfont(family, bold, italic);
+        // SAFETY: `lf` is a fully initialized LOGFONTW.
+        unsafe { gdi::CreateFontIndirectW(&lf) }
+    }
+
+    /// Face name GDI actually selected for `font` (the mapper substitutes silently).
+    fn face_of(&mut self, font: Hfont) -> String {
+        self.select_font(font);
+        let mut buf = [0u16; gdi::LF_FACESIZE + 1];
+        // SAFETY: `buf` holds `LF_FACESIZE + 1` UTF-16 units and `dc` is a live DC.
+        let n = unsafe { gdi::GetTextFaceW(self.dc, buf.len() as i32, buf.as_mut_ptr()) };
+        let n = (n.max(1) as usize - 1).min(buf.len());
+        String::from_utf16_lossy(&buf[..n])
+    }
+
+    /// First family of the plan that GDI really has; the last resort otherwise.
+    fn pick_regular_font(&mut self) -> (String, Hfont) {
+        let families = self.plan.families.clone();
+        for family in &families {
+            let font = self.create_font(family, false, false);
+            if font.is_null() {
+                continue;
+            }
+            if self.face_of(font).eq_ignore_ascii_case(family) {
+                return (family.clone(), font);
+            }
+            self.delete_font(font);
+        }
+        (
+            LAST_RESORT_FONT.to_string(),
+            self.create_font(LAST_RESORT_FONT, false, false),
+        )
+    }
+
+    fn select_font(&mut self, font: Hfont) {
+        if font != self.cur_font {
+            // SAFETY: `dc` is a live memory DC and `font` a live font handle.
+            unsafe { gdi::SelectObject(self.dc, font) };
+            self.cur_font = font;
+        }
+    }
+
+    /// Deletes a font of ours, first selecting a stock one if it is the DC's current font
+    /// (GDI cannot delete a selected object).
+    fn delete_font(&mut self, font: Hfont) {
+        if font == self.cur_font {
+            // SAFETY: GetStockObject returns a shared handle that is never deleted.
+            let stock = unsafe { gdi::GetStockObject(gdi::SYSTEM_FIXED_FONT) };
+            self.select_font(stock);
+        }
+        // SAFETY: `font` was created by us and is not selected into any DC.
+        unsafe { gdi::DeleteObject(font) };
+    }
+
+    fn free_fonts(&mut self) {
+        let fonts = std::mem::replace(&mut self.fonts, [null_mut(); 4]);
+        for (i, &f) in fonts.iter().enumerate() {
+            // Bold/italic fall back to the regular handle when creation fails: delete once.
+            if !f.is_null() && (i == 0 || f != fonts[0]) {
+                self.delete_font(f);
+            }
+        }
+    }
+
+    /// Font for the given weight and slant; bold/italic variants are created on first use.
+    fn font(&mut self, bold: bool, italic: bool) -> Hfont {
+        let i = bold as usize | (italic as usize) << 1;
+        if self.fonts[i].is_null() {
+            let family = self.plan.families[0].clone();
+            self.fonts[i] = self.create_font(&family, bold, italic);
+            if self.fonts[i].is_null() {
+                self.fonts[i] = self.fonts[0];
+            }
+        }
+        self.fonts[i]
+    }
+
+    // ----- surface -----
+
+    fn free_surface(&mut self) {
+        if self.bitmap.is_null() {
+            return;
+        }
+        // SAFETY: restores the DC's original bitmap, then deletes ours (no longer selected).
+        unsafe {
+            gdi::SelectObject(self.dc, self.orig_bitmap);
+            gdi::DeleteObject(self.bitmap);
+        }
+        self.bitmap = null_mut();
+        self.bits = null_mut();
+    }
+
+    /// Recreates the back buffer for a client area of `width` x `height` and clears it to the
+    /// background color. Everything must be redrawn afterwards.
+    pub fn resize(&mut self, width: i32, height: i32) {
+        let (width, height) = (width.max(1), height.max(1));
+        self.free_surface();
+        // SAFETY: a null window gives the screen DC, released right after use.
+        let screen = unsafe { user32::GetDC(null_mut()) };
+        let mut bits: *mut c_void = null_mut();
+        let bitmap = match self.surface_kind {
+            // SAFETY: `screen` is a live DC.
+            Surface::Window => unsafe { gdi::CreateCompatibleBitmap(screen, width, height) },
+            Surface::Dib => {
+                let info = gdi::BitmapInfo {
+                    header: gdi::BitmapInfoHeader {
+                        size: size_of::<gdi::BitmapInfoHeader>() as u32,
+                        width,
+                        height: -height, // top-down
+                        planes: 1,
+                        bit_count: 32,
+                        compression: gdi::BI_RGB,
+                        ..Default::default()
+                    },
+                    colors: [0],
+                };
+                // SAFETY: `info` describes a 32-bit top-down DIB; `bits` receives the pixel
+                // pointer, which stays valid until the bitmap is deleted.
+                unsafe {
+                    gdi::CreateDIBSection(
+                        screen,
+                        &info,
+                        gdi::DIB_RGB_COLORS,
+                        &mut bits,
+                        null_mut(),
+                        0,
+                    )
+                }
+            }
+        };
+        // SAFETY: matches the GetDC above.
+        unsafe { user32::ReleaseDC(null_mut(), screen) };
+        self.bitmap = bitmap;
+        self.bits = bits.cast();
+        self.width = width;
+        self.height = height;
+        // SAFETY: `dc` is live; `bitmap` is a fresh bitmap (or null on failure, which makes
+        // SelectObject fail harmlessly).
+        let old = unsafe { gdi::SelectObject(self.dc, bitmap) };
+        if self.orig_bitmap.is_null() {
+            self.orig_bitmap = old;
+        }
+        self.fill(
+            &Rect {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            },
+            self.theme.bg,
+        );
+    }
+
+    /// Copies `rect` (client coordinates) of the back buffer to `dest`.
+    // `dest` is only passed to GDI, which validates it: a bad handle makes BitBlt fail.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    pub fn blit(&self, dest: Hdc, rect: &Rect) {
+        let r = Rect {
+            left: rect.left.max(0),
+            top: rect.top.max(0),
+            right: rect.right.min(self.width),
+            bottom: rect.bottom.min(self.height),
+        };
+        if r.width() <= 0 || r.height() <= 0 {
+            return;
+        }
+        // SAFETY: `dest` is a live DC from BeginPaint and `dc` the back buffer's memory DC;
+        // the rectangle lies inside the bitmap.
+        unsafe {
+            gdi::BitBlt(
+                dest,
+                r.left,
+                r.top,
+                r.width(),
+                r.height(),
+                self.dc,
+                r.left,
+                r.top,
+                gdi::SRCCOPY,
+            )
+        };
+    }
+
+    /// The back buffer as top-down BGRA bytes (DIB surfaces only).
+    pub fn pixels(&self) -> Option<&[u8]> {
+        if self.bits.is_null() {
+            return None;
+        }
+        // SAFETY: flushing makes GDI finish drawing into the section.
+        unsafe { gdi::GdiFlush() };
+        // SAFETY: `bits` points to the DIB section's `width * height * 4` bytes, alive as long
+        // as `bitmap`, which `self` owns; nothing writes to it during the borrow (`&self`).
+        Some(unsafe {
+            std::slice::from_raw_parts(self.bits, self.width as usize * self.height as usize * 4)
+        })
+    }
+
+    // ----- drawing primitives -----
+
+    fn set_colors(&mut self, fg: Colorref, bg: Colorref) {
+        if self.cur_fg != Some(fg) {
+            // SAFETY: live DC.
+            unsafe { gdi::SetTextColor(self.dc, fg) };
+            self.cur_fg = Some(fg);
+        }
+        if self.cur_bg != Some(bg) {
+            // SAFETY: live DC.
+            unsafe { gdi::SetBkColor(self.dc, bg) };
+            self.cur_bg = Some(bg);
+        }
+    }
+
+    /// Fills `rect` with `color` (the empty opaque `ExtTextOutW` idiom).
+    fn fill(&mut self, rect: &Rect, color: Colorref) {
+        let fg = self.cur_fg.unwrap_or(color);
+        self.set_colors(fg, color);
+        // SAFETY: live DC; no text is read (count 0) and `rect` is a live RECT.
+        unsafe { gdi::ExtTextOutW(self.dc, 0, 0, gdi::ETO_OPAQUE, rect, null(), 0, null()) };
+    }
+
+    fn fill_xywh(&mut self, x: i32, y: i32, w: i32, h: i32, color: Colorref) {
+        let rect = Rect {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        };
+        self.fill(&rect, color);
+    }
+
+    // ----- grid drawing -----
+
+    /// Redraws the listed rows into the back buffer, with the cursor if it lies in one of them.
+    pub fn draw_rows(
+        &mut self,
+        grid: &Grid,
+        rows: impl IntoIterator<Item = usize>,
+        cursor: Option<CursorView>,
+    ) {
+        self.set_reverse(grid.modes.reverse_video);
+        for row in rows {
+            if row < grid.rows() {
+                self.draw_row(grid, row, cursor.filter(|c| c.row == row));
+            }
+        }
+    }
+
+    /// Redraws every row.
+    pub fn draw_all(&mut self, grid: &Grid, cursor: Option<CursorView>) {
+        self.draw_rows(grid, 0..grid.rows(), cursor);
+    }
+
+    fn draw_row(&mut self, grid: &Grid, row: usize, cursor: Option<CursorView>) {
+        let cells = &grid.row(row).cells;
+        let mut col = 0;
+        while col < cells.len() {
+            let style = cells[col].style;
+            let mut end = col + 1;
+            while end < cells.len() && cells[end].style == style {
+                end += 1;
+            }
+            self.draw_run(grid, row, col, end, style);
+            col = end;
+        }
+        if let Some(c) = cursor {
+            self.draw_cursor(grid, c);
+        }
+    }
+
+    /// Pixel position of column `col` in `row`.
+    fn origin(&self, row: usize, col: usize) -> (i32, i32) {
+        (
+            self.pad + col as i32 * self.cell_w,
+            self.pad + row as i32 * self.cell_h,
+        )
+    }
+
+    /// Fills `self.text` / `self.dx` with the characters of `cells` and their advances.
+    /// Returns whether anything other than spaces is there to draw.
+    fn layout_text(&mut self, grid: &Grid, cells: &[Cell], hidden: bool) -> bool {
+        self.text.clear();
+        self.dx.clear();
+        let mut visible = false;
+        for &cell in cells {
+            if cell.is_spacer() {
+                continue;
+            }
+            let advance = if cell.is_wide() { 2 } else { 1 } * self.cell_w;
+            let start = self.text.len();
+            self.scratch.clear();
+            grid.push_cell_text(cell, &mut self.scratch);
+            if hidden || self.scratch.is_empty() {
+                self.text.push(b' ' as u16);
+            } else {
+                visible |= self.scratch.chars().any(|c| c != ' ');
+                self.text.extend(self.scratch.encode_utf16());
+            }
+            // The first UTF-16 unit of a cell advances the whole cell, the rest none.
+            self.dx.push(advance);
+            self.dx
+                .resize(self.dx.len() + self.text.len() - start - 1, 0);
+        }
+        visible
+    }
+
+    fn draw_run(&mut self, grid: &Grid, row: usize, start: usize, end: usize, style_id: u32) {
+        let style = *grid.style(style_id);
+        let (fg, bg) = self.theme.resolve(&style, self.reverse);
+        let (x, y) = self.origin(row, start);
+        let rect = Rect {
+            left: x,
+            top: y,
+            right: x + (end - start) as i32 * self.cell_w,
+            bottom: y + self.cell_h,
+        };
+        let cells = &grid.row(row).cells[start..end];
+        let hidden = style.has(attr::HIDDEN);
+        let visible = self.layout_text(grid, cells, hidden);
+        if !visible {
+            self.fill(&rect, bg);
+        } else {
+            let font = self.font(style.has(attr::BOLD), style.has(attr::ITALIC));
+            self.select_font(font);
+            self.set_colors(fg, bg);
+            // SAFETY: live DC; `text` and `dx` hold the same number of entries, and both stay
+            // untouched during the call.
+            unsafe {
+                gdi::ExtTextOutW(
+                    self.dc,
+                    x,
+                    y,
+                    gdi::ETO_OPAQUE,
+                    &rect,
+                    self.text.as_ptr(),
+                    self.text.len() as u32,
+                    self.dx.as_ptr(),
+                )
+            };
+        }
+        self.draw_decorations(&style, fg, &rect);
+    }
+
+    fn draw_decorations(&mut self, style: &Style, fg: Colorref, rect: &Rect) {
+        let t = self.thick;
+        let (x, w) = (rect.left, rect.width());
+        let ul_color = match style.ul_color {
+            Color::Default => fg,
+            c => self.theme.color(c, fg),
+        };
+        let base = rect.bottom - 2 * t;
+        match style.underline {
+            Underline::None => {}
+            Underline::Single => self.fill_xywh(x, base, w, t, ul_color),
+            Underline::Double => {
+                self.fill_xywh(x, base, w, t, ul_color);
+                self.fill_xywh(x, base - 2 * t, w, t, ul_color);
+            }
+            Underline::Dotted => self.dashes(x, base, w, t, 2 * t, ul_color),
+            Underline::Dashed => self.dashes(x, base, w, t, 6 * t, ul_color),
+            Underline::Curly => self.curly(x, base - t, w, ul_color),
+        }
+        if style.has(attr::STRIKE) {
+            self.fill_xywh(x, rect.top + self.cell_h * 11 / 20, w, t, fg);
+        }
+        if style.has(attr::OVERLINE) {
+            self.fill_xywh(x, rect.top, w, t, fg);
+        }
+    }
+
+    /// Alternating on/off segments of `seg` pixels.
+    fn dashes(&mut self, x: i32, y: i32, w: i32, t: i32, seg: i32, color: Colorref) {
+        let mut off = 0;
+        while off < w {
+            self.fill_xywh(x + off, y, seg.min(w - off), t, color);
+            off += 2 * seg;
+        }
+    }
+
+    /// A zig-zag approximation of a curly underline: four steps per cell.
+    fn curly(&mut self, x: i32, y: i32, w: i32, color: Colorref) {
+        let step = (self.cell_w / 4).max(1);
+        let t = self.thick;
+        let mut off = 0;
+        let mut up = false;
+        while off < w {
+            let dy = if up { -t } else { t };
+            self.fill_xywh(x + off, y + dy, step.min(w - off), t, color);
+            off += step;
+            up = !up;
+        }
+    }
+
+    fn draw_cursor(&mut self, grid: &Grid, c: CursorView) {
+        if c.row >= grid.rows() || c.col >= grid.cols() {
+            return;
+        }
+        let mut col = c.col;
+        let mut cell = grid.cell(c.row, col);
+        if cell.is_spacer() && col > 0 {
+            col -= 1;
+            cell = grid.cell(c.row, col);
+        }
+        let cells = if cell.is_wide() { 2 } else { 1 };
+        let (x, y) = self.origin(c.row, col);
+        let (w, h) = (cells * self.cell_w, self.cell_h);
+        let color = self.theme.cursor;
+        let t = self.thick;
+        if !c.focused {
+            // Hollow block.
+            self.fill_xywh(x, y, w, t, color);
+            self.fill_xywh(x, y + h - t, w, t, color);
+            self.fill_xywh(x, y, t, h, color);
+            self.fill_xywh(x + w - t, y, t, h, color);
+            return;
+        }
+        match c.shape {
+            CursorShape::Block => self.draw_block_cursor(grid, cell, (x, y, w, h)),
+            CursorShape::Bar => self.fill_xywh(x, y, (2 * t).min(w), h, color),
+            CursorShape::Underline => self.fill_xywh(x, y + h - 2 * t, w, 2 * t, color),
+        }
+    }
+
+    /// Filled block: the cell's glyph is redrawn in the cell's background color on the cursor.
+    fn draw_block_cursor(&mut self, grid: &Grid, cell: Cell, (x, y, w, h): (i32, i32, i32, i32)) {
+        let style = *grid.style(cell.style);
+        let (_, cell_bg) = self.theme.resolve(&style, self.reverse);
+        let color = self.theme.cursor;
+        let text_color = if cell_bg == color {
+            self.theme.bg
+        } else {
+            cell_bg
+        };
+        let rect = Rect {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        };
+        let visible = self.layout_text(grid, &[cell], style.has(attr::HIDDEN));
+        if !visible {
+            self.fill(&rect, color);
+            return;
+        }
+        let font = self.font(style.has(attr::BOLD), style.has(attr::ITALIC));
+        self.select_font(font);
+        self.set_colors(text_color, color);
+        // SAFETY: as in `draw_run`.
+        unsafe {
+            gdi::ExtTextOutW(
+                self.dc,
+                x,
+                y,
+                gdi::ETO_OPAQUE,
+                &rect,
+                self.text.as_ptr(),
+                self.text.len() as u32,
+                self.dx.as_ptr(),
+            )
+        };
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        self.free_surface();
+        self.free_fonts();
+        // SAFETY: `dc` was created by us and nothing of ours is selected into it anymore.
+        unsafe { gdi::DeleteDC(self.dc) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::vt::Terminal;
+
+    fn theme() -> Theme {
+        Theme::from_colors(&Config::default().colors)
+    }
+
+    #[test]
+    fn palette_has_cube_and_grays() {
+        let t = theme();
+        assert_eq!(t.palette[16], rgb(0, 0, 0));
+        assert_eq!(t.palette[21], rgb(0, 0, 255));
+        assert_eq!(t.palette[196], rgb(255, 0, 0));
+        assert_eq!(t.palette[231], rgb(255, 255, 255));
+        assert_eq!(t.palette[232], rgb(8, 8, 8));
+        assert_eq!(t.palette[255], rgb(238, 238, 238));
+        // Campbell red from the config.
+        assert_eq!(t.palette[1], rgb(0xC5, 0x0F, 0x1F));
+    }
+
+    #[test]
+    fn resolve_applies_inverse_dim_hidden_and_reverse() {
+        let t = theme();
+        let plain = Style::default();
+        assert_eq!(t.resolve(&plain, false), (t.fg, t.bg));
+        assert_eq!(t.resolve(&plain, true), (t.bg, t.fg));
+        let mut inv = Style::default();
+        inv.set(attr::INVERSE, true);
+        assert_eq!(t.resolve(&inv, false), (t.bg, t.fg));
+        let mut hidden = Style::default();
+        hidden.set(attr::HIDDEN, true);
+        assert_eq!(t.resolve(&hidden, false), (t.bg, t.bg));
+        let mut dim = Style::default();
+        dim.set(attr::DIM, true);
+        let (fg, bg) = t.resolve(&dim, false);
+        assert_eq!(bg, t.bg);
+        assert_eq!(fg & 0xFF, (2 * (t.fg & 0xFF) + (t.bg & 0xFF)) / 3);
+        let rgb_style = Style {
+            fg: Color::Rgb(1, 2, 3),
+            bg: Color::Indexed(4),
+            ..Style::default()
+        };
+        assert_eq!(t.resolve(&rgb_style, false), (rgb(1, 2, 3), t.palette[4]));
+    }
+
+    #[test]
+    fn bmp_header_and_padding() {
+        // 3 x 2 image: rows are 9 bytes of pixels padded to 12.
+        let px: Vec<u8> = (0..3 * 2 * 4).map(|i| i as u8).collect();
+        let bmp = encode_bmp24(3, 2, &px);
+        assert_eq!(&bmp[..2], b"BM");
+        assert_eq!(bmp.len(), 54 + 12 * 2);
+        assert_eq!(
+            u32::from_le_bytes(bmp[2..6].try_into().unwrap()),
+            bmp.len() as u32
+        );
+        assert_eq!(i32::from_le_bytes(bmp[18..22].try_into().unwrap()), 3);
+        assert_eq!(i32::from_le_bytes(bmp[22..26].try_into().unwrap()), 2);
+        assert_eq!(u16::from_le_bytes(bmp[28..30].try_into().unwrap()), 24);
+        // Bottom-up: the first stored row is the last source row (pixels 12.. as BGR).
+        assert_eq!(&bmp[54..57], &[12, 13, 14]);
+        assert_eq!(&bmp[63..66], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn draws_text_and_cursor_into_a_dib() {
+        let cfg = Config::default();
+        let mut r = Renderer::new(&cfg, 96, Surface::Dib);
+        let (cols, rows) = (20, 4);
+        let (w, h) = r.client_size_for(cols, rows);
+        r.resize(w, h);
+        let mut term = Terminal::new(cols, rows);
+        term.feed(b"\x1b[1;32mhello\x1b[0m \xe4\xb8\xad\xe6\x96\x87");
+        let cursor = CursorView {
+            row: 0,
+            col: 9,
+            shape: CursorShape::Block,
+            focused: true,
+        };
+        r.draw_all(&term.grid, Some(cursor));
+        let px = r.pixels().expect("dib pixels");
+        assert_eq!(px.len(), (w * h * 4) as usize);
+        let bg = rgb(0x0C, 0x0C, 0x0C);
+        let at = |x: i32, y: i32| {
+            let i = ((y * w + x) * 4) as usize;
+            rgb(px[i + 2], px[i + 1], px[i])
+        };
+        // Bottom-right corner is untouched background; the text row has other colors.
+        assert_eq!(at(w - 1, h - 1), bg);
+        let (cw, ch) = r.cell_size();
+        let (x0, y0) = r.origin(0, 0);
+        let text_pixels = (0..cw * 5)
+            .flat_map(|dx| (0..ch).map(move |dy| (dx, dy)))
+            .filter(|&(dx, dy)| at(x0 + dx, y0 + dy) != bg)
+            .count();
+        assert!(text_pixels > 20, "only {text_pixels} non-background pixels");
+        // The filled cursor cell shows the cursor color somewhere.
+        let (cx, cy) = r.origin(0, 9);
+        assert_eq!(at(cx, cy), cfg_cursor());
+    }
+
+    fn cfg_cursor() -> Colorref {
+        let c = Config::default().colors.cursor;
+        rgb(c.r, c.g, c.b)
+    }
+}

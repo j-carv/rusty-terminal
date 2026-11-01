@@ -25,7 +25,7 @@ pub const LOGPIXELSX: i32 = 88;
 pub const LF_FACESIZE: usize = 32;
 pub const BI_RGB: u32 = 0;
 pub const DIB_RGB_COLORS: u32 = 0;
-pub const HGDI_ERROR: Hgdiobj = -1isize as Hgdiobj;
+pub const SYSTEM_FIXED_FONT: i32 = 16;
 
 /// `RGB(r, g, b)` as a COLORREF (`0x00BBGGRR`).
 pub const fn rgb(r: u8, g: u8, b: u8) -> Colorref {
@@ -144,6 +144,7 @@ extern "system" {
     pub fn SetBkMode(dc: Hdc, mode: i32) -> i32;
     pub fn GetDeviceCaps(dc: Hdc, index: i32) -> i32;
     pub fn GdiFlush() -> i32;
+    pub fn GetStockObject(object: i32) -> Hgdiobj;
 }
 
 #[cfg(test)]

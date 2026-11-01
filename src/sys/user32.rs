@@ -45,6 +45,7 @@ pub const CS_HREDRAW: u32 = 0x0002;
 pub const CS_VREDRAW: u32 = 0x0001;
 pub const IDC_IBEAM: usize = 32513;
 pub const GWLP_USERDATA: i32 = -21;
+pub const SWP_NOMOVE: u32 = 0x0002;
 pub const SWP_NOZORDER: u32 = 0x0004;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 
@@ -154,6 +155,8 @@ extern "system" {
     ) -> Hwnd;
     pub fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
     pub fn DestroyWindow(hwnd: Hwnd) -> Bool;
+    pub fn UpdateWindow(hwnd: Hwnd) -> Bool;
+    pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
     pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> Bool;
     pub fn TranslateMessage(msg: *const Msg) -> Bool;
