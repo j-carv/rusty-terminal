@@ -6,10 +6,9 @@
 
 ## Última sessão
 
-M0 concluído: esqueleto completo da arquitetura do PLAN.md, `build.rs` gerando a tabela de largura Unicode 16.0.0 a partir de `data/`,
-`--measure-ram` funcionando e `scripts/verify.sh` verde (build, testes nativos e sob Wine, clippy, deps, RAM, tamanho, pureza do `core`).
-Medidas sob Wine: `.exe` de 262144 bytes; working set ~7,7 MB e private ~1,8 MB (limite 10 MB).
-O gate de RAM usa working set; a decisão está em `docs/ENVIRONMENT.md`.
+M1 concluído (ConPTY headless): bindings em `src/sys/`, `Pty` em `src/platform/pty.rs` (thread de leitura com notificador opcional, `write_input`, `resize`, `Drop` com Job Object KILL_ON_JOB_CLOSE e `ClosePseudoConsole` com a leitura ainda drenando) e `--headless [--cmd ..] [--timeout-ms N]` despejando a saída crua.
+Sob Wine 9 o ConPTY funciona de ponta a ponta, mas o filho mantém os std handles do pai e `ResizePseudoConsole` é `E_NOTIMPL`; os testes só toleram isso quando Wine é detectado (ver `BLOCKED.md`). Falta validar no Windows real (`verify.ps1`).
+Medidas: `.exe` release 292 KB; RAM (working set sob Wine) dentro do limite de 10 MB.
 
 ## M0 — Esqueleto e verificação (concluído)
 
@@ -26,19 +25,26 @@ O gate de RAM usa working set; a decisão está em `docs/ENVIRONMENT.md`.
 
 Aceite do M0: `verify` roda build + testes + clippy + checagem de deps e sai com código 0. Cumprido.
 
-## M1 — ConPTY headless
+## M1 — ConPTY headless (concluído; revalidar em Windows real)
 
 Aceite: teste automatizado manda `echo marker123` e lê `marker123` de volta; o processo filho morre
 junto com o terminal; nenhum handle vazado.
 
-- [ ] 1. `src/sys/`: bindings de `CreatePipe`, `CloseHandle`, `ReadFile`, `WriteFile`, `CreatePseudoConsole`, `ResizePseudoConsole`, `ClosePseudoConsole` (kernel32) e tipos `COORD`/`HANDLE`. Testes de tamanho/layout das structs.
-- [ ] 2. `src/sys/`: `STARTUPINFOEXW`, `InitializeProcThreadAttributeList`, `UpdateProcThreadAttribute` (`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`), `CreateProcessW`, `PROCESS_INFORMATION`, `WaitForSingleObject`, `TerminateProcess`.
-- [ ] 3. `platform/pty.rs`: `Pty::spawn(cmdline, cols, rows)` com pipes, pseudo console e processo filho; fechar as pontas do lado do PTY depois do `CreateProcessW`; strings W com terminador nulo.
-- [ ] 4. `platform/pty.rs`: thread de leitura contínua que envia chunks por `std::sync::mpsc`; `write_input(&[u8])`; `resize(cols, rows)`.
-- [ ] 5. Encerramento limpo: `Drop` fecha o pseudo console, mata o filho (Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` para o filho morrer junto com o terminal), junta a thread de leitura, sem vazar handles.
-- [ ] 6. Teste de integração (`tests/pty_conpty.rs`, `cfg(windows)`): `cmd /c echo marker123` e leitura de `marker123`; teste do filho morrendo ao dropar o `Pty`; contagem de handles (`GetProcessHandleCount`) antes/depois. Obs.: ConPTY exige Windows 10 1809+ e **pode não funcionar sob Wine 9**. Se não funcionar, registrar em `BLOCKED.md` e marcar o teste `#[ignore]` apenas com motivo documentado e rodá-lo no `verify.ps1`.
-- [ ] 7. `main.rs`: **TODO do M0** — chamar `AttachConsole(ATTACH_PARENT_PROCESS)` nos modos `--headless`/`--screenshot` (o release usa o subsistema GUI, então hoje stdout/stderr só funcionam quando redirecionados). Implementar `--headless` básico: sobe o PTY, despeja a saída crua em stdout por N segundos/até o filho sair.
-- [ ] 8. Atualizar `bench.sh`/`check-ram.sh` se o `--headless` virar o modo de medição de RAM do milestone; rodar `verify.sh` e (quando houver Windows) `verify.ps1`.
+- [x] 1. `src/sys/`: bindings de `CreatePipe`, `CloseHandle`, `ReadFile`, `WriteFile`, `CreatePseudoConsole`, `ResizePseudoConsole`, `ClosePseudoConsole` (kernel32) e tipos `COORD`/`HANDLE`. Testes de tamanho/layout das structs.
+- [x] 2. `src/sys/`: `STARTUPINFOEXW`, `InitializeProcThreadAttributeList`, `UpdateProcThreadAttribute` (`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`), `CreateProcessW`, `PROCESS_INFORMATION`, `WaitForSingleObject`, `TerminateProcess`.
+- [x] 3. `platform/pty.rs`: `Pty::spawn(cmdline, cols, rows)` com pipes, pseudo console e processo filho; fechar as pontas do lado do PTY depois do `CreateProcessW`; strings W com terminador nulo.
+- [x] 4. `platform/pty.rs`: thread de leitura contínua que envia chunks por `std::sync::mpsc`; `write_input(&[u8])`; `resize(cols, rows)`.
+- [x] 5. Encerramento limpo: `Drop` fecha o pseudo console, mata o filho (Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` para o filho morrer junto com o terminal), junta a thread de leitura, sem vazar handles.
+- [x] 6. Teste de integração (`tests/pty_conpty.rs`, `cfg(windows)`): `cmd /c echo marker123` e leitura de `marker123`; teste do filho morrendo ao dropar o `Pty`; contagem de handles (`GetProcessHandleCount`) antes/depois. Obs.: ConPTY exige Windows 10 1809+ e **pode não funcionar sob Wine 9**. Se não funcionar, registrar em `BLOCKED.md` e marcar o teste `#[ignore]` apenas com motivo documentado e rodá-lo no `verify.ps1`.
+- [x] 7. `main.rs`: **TODO do M0** — chamar `AttachConsole(ATTACH_PARENT_PROCESS)` nos modos `--headless`/`--screenshot` (o release usa o subsistema GUI, então hoje stdout/stderr só funcionam quando redirecionados). Implementar `--headless` básico: sobe o PTY, despeja a saída crua em stdout por N segundos/até o filho sair.
+- [x] 8. Atualizar `bench.sh`/`check-ram.sh` se o `--headless` virar o modo de medição de RAM do milestone; rodar `verify.sh` e (quando houver Windows) `verify.ps1`.
+
+Decisões do M1:
+- `Pty::spawn(cmd, cols, rows)` e `spawn_with_notifier(.., Some(Box<dyn Fn() + Send>))`; saída por `Pty::output()` (`mpsc::Receiver<Vec<u8>>`); `Disconnected` = fim da saída. O notificador roda na thread de leitura depois de cada chunk e uma vez no fim.
+- Anti-deadlock do `ClosePseudoConsole`: o `Drop` fecha o Job (mata o filho), chama `ClosePseudoConsole` com a thread de leitura ainda drenando, espera o EOF por até 5 s e só então fecha os handles; no timeout vaza a thread e o handle em vez de travar a UI. Filho criado `CREATE_SUSPENDED` e atribuído ao Job antes de rodar.
+- Tarefa 8: `--headless` não vira o modo de medição de RAM (continua `--measure-ram`); `bench.sh`/`check-ram.sh` não precisaram de mudança. `--headless` sai com 0 (filho terminou), 124 (timeout) ou 1 (falha ao iniciar). Alimentar o parser VT e despejar o grid fica para depois do merge do M2 (TODO em `headless()` no `main.rs`).
+- Limitações do Wine 9 e como os testes as tratam: `BLOCKED.md`.
+
 
 ## Pendências de milestones futuros (anotadas no M0)
 
