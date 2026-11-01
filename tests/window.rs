@@ -90,6 +90,7 @@ fn keys_posted_to_the_window_are_handled_without_trouble() {
         return;
     }
     let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
         .args(["--measure-ram", "2500", "--cmd", "ping.exe -n 61 127.0.0.1"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -137,4 +138,60 @@ fn keys_posted_to_the_window_are_handled_without_trouble() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("working_set_kb="), "stdout: {stdout:?}");
     assert!(out.status.success(), "status: {:?}", out.status);
+    // The log is opt-in.
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("latency"), "stderr: {stderr}");
+}
+
+#[test]
+fn latency_log_reports_the_echo_of_a_key_when_asked() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // `>CON` makes the child write to its console even under Wine (see BLOCKED.md); ping prints
+    // a line a second, which is the "next PTY output" after the key.
+    let child = Command::new(EXE)
+        .env("RTERM_LATENCY_LOG", "1")
+        .args([
+            "--measure-ram",
+            "4000",
+            "--cmd",
+            "cmd.exe /c ping.exe -n 8 127.0.0.1 >CON",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    // SAFETY: valid window handle; posting plain messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, 0x41, key_lparam(0x1E, false));
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, 0x41, key_lparam(0x1E, true));
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let micros: Vec<u64> = stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("rterm: latency key-to-pixel "))
+        .filter_map(|l| l.strip_suffix(" us")?.parse().ok())
+        .collect();
+    assert_eq!(
+        micros.len(),
+        1,
+        "one key, one measurement; stderr: {stderr}"
+    );
+    // From the key to the next output (about a second away) and its paint.
+    assert!(micros[0] < 3_000_000, "implausible latency: {micros:?}");
 }

@@ -17,8 +17,16 @@
 //! ever exists for it. A text key is translated and its `WM_CHAR` is the only thing sent, so
 //! dead keys, AltGr and Caps Lock behave as the layout says and nothing is sent twice.
 //! `Alt+F4`, `Alt+Space` and the IME keys are translated and dispatched for the system.
-//! Typing scrolls the view back to the live screen. IME text comes from
+//! Typing scrolls the view back to the live screen and hides the mouse pointer until it moves
+//! (`WM_SETCURSOR` keeps it hidden over the client area). IME text comes from
 //! `WM_IME_COMPOSITION` only (see `ime.rs`).
+//!
+//! # Latency
+//!
+//! Keys are written to the PTY from the message loop as soon as they are decided, and program
+//! output is painted by a synchronous `UpdateWindow` right after it is fed (`WM_PAINT` has
+//! low priority and would starve under a steady flow). With `RTERM_LATENCY_LOG=1` the time
+//! from `WM_KEYDOWN` to the end of the blit that shows its echo is logged (`latency.rs`).
 //!
 //! # Timers
 //!
@@ -40,6 +48,7 @@ use crate::core::input::{self, InputModes};
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
+use crate::platform::latency::{self, Latency};
 use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::sys::kernel32;
@@ -133,6 +142,13 @@ struct State {
     /// system command such as the `Alt+Space` window menu.
     sys_char_is_text: bool,
     ime: Ime,
+    /// `RTERM_LATENCY_LOG=1`: the key-to-pixel measurement.
+    latency: Option<Latency>,
+    /// The pointer is hidden because the user typed; where it was (screen coordinates), so a
+    /// real movement can be told from the spurious `WM_MOUSEMOVE` the system sends.
+    pointer_hidden_at: Option<Point>,
+    /// The standard arrow, shown again when the pointer comes back.
+    arrow: u32api::Hcursor,
 }
 
 thread_local! {
@@ -182,6 +198,7 @@ impl State {
 
     /// Sends what the user typed: the view returns to the live screen first.
     fn send_user_input(&mut self, bytes: &[u8]) {
+        self.hide_pointer();
         let grid = &mut self.session.term.grid;
         if grid.display_offset() > 0 {
             grid.scroll_to_bottom();
@@ -213,6 +230,8 @@ impl State {
             u32api::WM_DEADCHAR => Outcome::handled(),
             u32api::WM_SYSCHAR if self.sys_char_is_text => self.on_char(wparam as u16),
             u32api::WM_SYSDEADCHAR if self.sys_char_is_text => Outcome::handled(),
+            u32api::WM_SETCURSOR => self.on_set_cursor(lparam),
+            u32api::WM_MOUSEMOVE => self.on_mouse_move(),
             u32api::WM_IME_STARTCOMPOSITION => {
                 self.ime.start();
                 self.place_ime();
@@ -253,6 +272,9 @@ impl State {
                     break;
                 }
             }
+        }
+        if let (Some(latency), true) = (&mut self.latency, fed > 0) {
+            latency.output();
         }
         let update = self.after_output();
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
@@ -368,6 +390,9 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        if !focused {
+            self.show_pointer();
+        }
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();
@@ -441,6 +466,13 @@ impl State {
         let hdc = unsafe { u32api::BeginPaint(self.hwnd, &mut ps) };
         self.render_dirty();
         self.renderer.blit(hdc, &ps.paint);
+        if let Some(micros) = self
+            .latency
+            .as_mut()
+            .and_then(|l| l.painted(latency::now()))
+        {
+            eprintln!("{}", latency::line(micros));
+        }
         // SAFETY: matches the BeginPaint above.
         unsafe { u32api::EndPaint(self.hwnd, &ps) };
     }
@@ -512,6 +544,9 @@ impl State {
             mods: current_mods(),
         };
         self.sys_char_is_text = false;
+        if let (Some(latency), false) = (&mut self.latency, ev.flags.released) {
+            latency.key(latency::now());
+        }
         let modes = self.input_modes();
         let layout = SystemLayout;
         let mut result = keyboard::process_key(&ev, &modes, &self.config, &layout);
@@ -585,6 +620,58 @@ impl State {
             update: true,
             ..Outcome::handled()
         }
+    }
+
+    // ----- mouse pointer -----
+
+    /// Hides the pointer (until it moves) while the user types.
+    fn hide_pointer(&mut self) {
+        if self.pointer_hidden_at.is_some() {
+            return;
+        }
+        let mut at = Point::default();
+        // SAFETY: `at` is a live POINT.
+        if unsafe { u32api::GetCursorPos(&mut at) } == 0 {
+            return;
+        }
+        self.pointer_hidden_at = Some(at);
+        // SAFETY: a null cursor hides the pointer; WM_SETCURSOR keeps it hidden.
+        unsafe { u32api::SetCursor(null_mut()) };
+    }
+
+    fn show_pointer(&mut self) {
+        if self.pointer_hidden_at.take().is_some() {
+            // SAFETY: `arrow` is the shared system arrow cursor (never destroyed).
+            unsafe { u32api::SetCursor(self.arrow) };
+        }
+    }
+
+    /// `WM_SETCURSOR`: over the client area a hidden pointer stays hidden.
+    fn on_set_cursor(&mut self, lparam: Lparam) -> Outcome {
+        let hit_test = lparam & 0xFFFF;
+        if self.pointer_hidden_at.is_none() || hit_test != u32api::HTCLIENT {
+            return Outcome::default();
+        }
+        // SAFETY: a null cursor hides the pointer.
+        unsafe { u32api::SetCursor(null_mut()) };
+        Outcome {
+            result: Some(1),
+            ..Outcome::default()
+        }
+    }
+
+    /// `WM_MOUSEMOVE`: a real movement brings the pointer back. The system also sends this
+    /// message when the window under a still pointer changes, so the position is compared.
+    fn on_mouse_move(&mut self) -> Outcome {
+        if let Some(hidden_at) = self.pointer_hidden_at {
+            let mut now = Point::default();
+            // SAFETY: `now` is a live POINT.
+            let moved = unsafe { u32api::GetCursorPos(&mut now) } != 0 && now != hidden_at;
+            if moved {
+                self.show_pointer();
+            }
+        }
+        Outcome::default()
     }
 
     /// `WM_IME_COMPOSITION`: sends the finished text and lets the system keep drawing the text
@@ -730,12 +817,17 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
 
 // ------------------------------------------------------------------------ start-up ---
 
+/// The standard arrow cursor (a shared resource: it is never destroyed).
+fn load_arrow() -> u32api::Hcursor {
+    // SAFETY: IDC_ARROW is a predefined cursor resource id.
+    unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) }
+}
+
 fn register_class() -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
-    // SAFETY: IDC_ARROW is a predefined cursor resource id.
-    let cursor = unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) };
+    let cursor = load_arrow();
     let class = u32api::WndClassExW {
         size: size_of::<u32api::WndClassExW>() as u32,
         style: 0,
@@ -877,6 +969,9 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         chars: Utf16Assembler::default(),
         sys_char_is_text: false,
         ime: Ime::load(),
+        latency: Latency::from_env(),
+        pointer_hidden_at: None,
+        arrow: load_arrow(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
