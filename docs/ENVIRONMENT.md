@@ -75,3 +75,22 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
   Isso existe só nas demos, nunca no código do terminal. Entrada digitada chega ao `cmd` (testado postando `WM_CHAR` na janela),
   mas o conhost do Wine decodifica mal UTF-8 vindo do pipe de entrada (texto não ASCII digitado sai errado).
 - Sem fontes CJK/emoji o GDI do Wine desenha caixas vazias; fallback de fonte sob demanda é do M10.
+
+## Recursos embutidos (M12, parte A)
+
+Ícone, manifesto e versão entram no `.exe` sem `windres`, `rc.exe` nem crates:
+
+- `build.rs` (só quando o alvo é Windows) lê `res/rterm.ico` e `res/rterm.manifest`, monta um **objeto COFF** com uma seção
+  `.rsrc` (árvore de diretórios de recursos: `RT_ICON`, `RT_GROUP_ICON`, `RT_MANIFEST`, `RT_VERSION`) em `OUT_DIR/rterm_res.o`
+  (`.obj` no MSVC) e o entrega ao linker só para o binário (`cargo:rustc-link-arg-bins`). O gerador é `build/rsrc.rs`
+  (incluído por `#[path]`), cada `OffsetToData` leva uma relocação `ADDR32NB` contra o símbolo da seção.
+- GNU ld (`x86_64-pc-windows-gnu`, validado aqui) e `link.exe` (MSVC, **ainda não validado**: não há alvo MSVC neste container)
+  aceitam o objeto como arquivo de entrada comum. Também há suporte a `aarch64` e `x86` (constantes de relocação), sem teste.
+- `res/rterm.manifest` tem o placeholder `@VERSION@` (versão do crate com 4 campos). A versão em `RT_VERSION` vem de `CARGO_PKG_VERSION`.
+- O ícone é reproduzível: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon res/rterm.ico [preview.png]`.
+  O `.ico` é commitado, o build nunca roda o gerador.
+- `tests/resources.rs`: testes puros (rodam em qualquer alvo; reconstroem o objeto e o percorrem campo a campo) e testes
+  `#[cfg(windows)]` (sob Wine no gate) que abrem o `rterm.exe` com `LoadLibraryExW(AS_DATAFILE)`, `FindResourceW`, `LoadImageW`
+  (16 a 256 px) e `GetFileVersionInfoW`/`VerQueryValueW`.
+- Com o manifesto o processo já nasce com DPI per-monitor v2; `SetProcessDpiAwarenessContext` em `window.rs` passa a ser recusado
+  (já definido) e o código trata a recusa como "sem erro".

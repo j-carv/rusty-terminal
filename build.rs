@@ -1,5 +1,11 @@
-//! Generates `$OUT_DIR/width_table.rs` from the vendored Unicode 16.0.0 data
-//! files in `data/`. No dependencies.
+//! Build script, no dependencies. Two jobs:
+//!
+//! 1. Generates `$OUT_DIR/width_table.rs` from the vendored Unicode 16.0.0 data files in `data/`.
+//! 2. On Windows targets, compiles `res/` (icon, manifest, version info) into a COFF object with
+//!    a `.rsrc` section (`build/rsrc.rs`) and hands it to the linker for the binary only. This
+//!    needs neither `windres` nor `rc.exe`, so it works with GNU ld and with MSVC `link.exe`.
+//!
+//! Unicode tables:
 //!
 //! Two sorted, merged range tables are produced:
 //! - `ZERO_WIDTH`: Mn, Me, Cf (except U+00AD), U+200B..U+200F, U+1160..U+11FF.
@@ -10,6 +16,9 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "build/rsrc.rs"]
+mod rsrc;
+
 const MAX_CP: usize = 0x11_0000;
 
 fn main() {
@@ -18,6 +27,7 @@ fn main() {
     let data = manifest.join("data");
 
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/rsrc.rs");
     for f in [
         "EastAsianWidth.txt",
         "emoji-data.txt",
@@ -52,6 +62,65 @@ fn main() {
     emit(&mut src, "ZERO_WIDTH", &ranges(&zero));
     emit(&mut src, "WIDE", &ranges(&wide));
     fs::write(out.join("width_table.rs"), src).expect("write width_table.rs");
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_resources(&manifest, &out);
+    }
+}
+
+/// Builds `$OUT_DIR/rterm_res.{o,obj}` from `res/` and links it into the binaries.
+fn embed_resources(manifest_dir: &Path, out: &Path) {
+    for f in ["res/rterm.ico", "res/rterm.manifest", "Cargo.toml"] {
+        println!("cargo:rerun-if-changed={f}");
+    }
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let arch = rsrc::arch_for(&target_arch)
+        .unwrap_or_else(|| panic!("no resource support for target arch {target_arch}"));
+    let num = |name: &str| -> u16 { env::var(name).unwrap().parse().unwrap_or(0) };
+    let version = [
+        num("CARGO_PKG_VERSION_MAJOR"),
+        num("CARGO_PKG_VERSION_MINOR"),
+        num("CARGO_PKG_VERSION_PATCH"),
+        0,
+    ];
+    let version_str = env::var("CARGO_PKG_VERSION").unwrap();
+    let dotted = version.map(|n| n.to_string()).join(".");
+
+    let mut res = rsrc::Resources::default();
+    let ico = fs::read(manifest_dir.join("res/rterm.ico")).expect("read res/rterm.ico");
+    // Group id 1: the lowest group icon is the one Explorer shows for the executable, and
+    // `LoadIconW(hinstance, MAKEINTRESOURCE(1))` finds it for the window class.
+    res.add_icon(1, &ico).expect("res/rterm.ico");
+    let manifest = fs::read_to_string(manifest_dir.join("res/rterm.manifest"))
+        .expect("read res/rterm.manifest")
+        .replace("@VERSION@", &dotted);
+    // Id 1 (CREATEPROCESS_MANIFEST_RESOURCE_ID) is the manifest of an executable.
+    res.add(rsrc::RT_MANIFEST, 1, manifest.into_bytes());
+    res.add(
+        rsrc::RT_VERSION,
+        1,
+        rsrc::version_info(
+            version,
+            &[
+                ("FileDescription", "Rusty terminal"),
+                ("FileVersion", &version_str),
+                ("InternalName", "rterm"),
+                ("OriginalFilename", "rterm.exe"),
+                ("ProductName", "Rusty"),
+                ("ProductVersion", &version_str),
+            ],
+        ),
+    );
+
+    let ext = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        "obj"
+    } else {
+        "o"
+    };
+    let obj = out.join(format!("rterm_res.{ext}"));
+    fs::write(&obj, res.to_coff(&arch)).expect("write resource object");
+    // Bins only: the library and the test executables do not need (or want) the resources.
+    println!("cargo:rustc-link-arg-bins={}", obj.display());
 }
 
 /// One data line: inclusive code point range and the property field.
