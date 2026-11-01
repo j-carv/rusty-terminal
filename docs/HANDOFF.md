@@ -28,6 +28,10 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   faz o push). Mensagens terminam com os trailers `Co-Authored-By` e `Claude-Session` da sessão.
 - **Prints do progresso:** a cada milestone visual, capturar a janela via `scripts/screenshot.sh` e
   salvar em `docs/screenshots/`.
+- **Interface moderna e bonita é prioridade** (pedido do usuário, sessão 2): direção visual em `docs/DESIGN.md`
+  (estilo Windows 11, abas na barra de título desenhada pelo próprio Rusty, botões de janela próprios, tema "Rusty Dark"
+  com destaque laranja-ferrugem, padding, barra de rolagem fina sobreposta). **Mandar prints ao usuário a cada passo visual**
+  (`docs/screenshots/ui-*.png`, enviados também no chat).
 - **Limite de uso:** se o limite de 5h estiver perto de 90%, parar tudo, atualizar este arquivo e
   entregar um resumo ao usuário para continuar em outra sessão.
 
@@ -63,6 +67,10 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   one-shot, focus events, print `m5-selection.png`. Display 106.
 - **M11 parte A** (Sonnet `high`): vazão do núcleo (parser + grid + scrollback): benchmarks `tests/throughput.rs`,
   otimizações sem mudar comportamento, decisão de `opt-level` (tamanho < 1 MB vs vazão). Display 108.
+- **UI.1 spec + geometria** (Sonnet `high`): `docs/DESIGN.md` + `src/core/chrome.rs` (geometria pura da barra de título,
+  abas, botões, hit-test, área de conteúdo com padding, barra de rolagem) + paletas Rusty Dark/Light. Display 109.
+Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
+M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
