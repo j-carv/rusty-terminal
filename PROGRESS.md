@@ -9,6 +9,20 @@
 M3 concluído (janela Win32 + GDI): `--headless` alimenta `vt::Terminal` e imprime o snapshot; `sys/{user32,gdi32}.rs`; `platform/{render,window,session,screenshot}.rs` (back buffer persistente, só linhas sujas, cursor piscante só com foco e sem timers ociosos, modo 2026 com timeout de 150 ms, DPI per-monitor v2 dinâmico, `--screenshot` em BMP sem janela, `--measure-ram` com a janela real). Capturas em `docs/screenshots/m3-*.png` (`scripts/demo/shots.sh`).
 Sob Wine uma janela vazia já passa de 10 MB (~22,7 MB de working set; rterm ~27,0 MB, ~4,3 MB acima do piso): `check-ram.sh` agora mede relativo a esse piso, limite intacto (ver `BLOCKED.md`, decisão humana pendente). `.exe` release 453 KB. Falta validar no Windows real (`verify.ps1`, DPI, fontes, ConPTY).
 
+## M4 — Teclado completo (em andamento)
+
+Aceite: tabela de testes tecla -> bytes cobrindo todas as combinações; vim, less e fzf utilizáveis (a validação com esses
+programas fica para o Windows real: aqui não é permitido rodar binários de terceiros; ver "Validação" abaixo).
+
+- [ ] 1. Núcleo: `Key::KpBegin` (numpad 5 sem NumLock), texto associado do kitty (flag 16) separado do código da tecla, ações de rolagem no config (`scroll_page_up/down`, `scroll_to_top/bottom`, padrões `shift+pageup/pagedown/home/end`).
+- [ ] 2. `platform/keyboard.rs` puro (sem unsafe): VK -> `Key`, VK -> `KeyName` (atalhos), decisão por evento (`decide`: texto via WM_CHAR, tecla especial, AltGr, Alt+char, kitty), montagem de pares substitutos UTF-16, testes de tabela exaustivos (rodam também no Wine).
+- [ ] 3. Bindings user32 (PeekMessageW, ToUnicodeEx, MapVirtualKeyExW, GetKeyboardLayout, SetCursor, GetCursorPos, QueryPerformanceCounter) e ligação no `window.rs`: WM_KEYDOWN/UP, WM_SYSKEYDOWN/UP, WM_CHAR, WM_SYSCHAR, WM_DEADCHAR, atalhos (`Config::action_for`) antes do PTY, ações de fonte e de rolagem.
+- [ ] 4. Núcleo VT: pilha do kitty keyboard protocol (`CSI > u`, `CSI < u`, `CSI = u`, `CSI ? u`), uma por tela (principal/alternativa), RIS zera; goldens.
+- [ ] 5. IME: bindings imm32 carregados dinamicamente, janela de composição/candidatos na célula do cursor, resultado via `WM_IME_COMPOSITION` sem envio duplo.
+- [ ] 6. Responsividade: escrita imediata no PTY, rolagem volta ao fim ao digitar, pintura imediata da saída, log de latência (`RTERM_LATENCY_LOG=1`, só debug), ponteiro some ao digitar.
+- [ ] 7. Verificação ponta a ponta no Wine: `scripts/demo/keyecho.rs` (console em modo VT bruto, imprime os bytes) + injetor de teclas; `docs/screenshots/m4-keyecho.png` e `m4-cmd-history.png`.
+- [ ] 8. Fechamento: PROGRESS/BLOCKED/ENVIRONMENT, linha no `BENCHMARKS.md` via `scripts/bench.sh`.
+
 ## M0 — Esqueleto e verificação (concluído)
 
 - [x] Cargo.toml (`rterm`, deps vazias, release otimizado para tamanho, lib + bin)
