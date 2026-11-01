@@ -73,5 +73,9 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
 - **Capturas de tela (`scripts/demo/shots.sh` → `docs/screenshots/m3-*.png`).** O filho de um pseudo console só escreve no
   terminal se receber os handles do console: `cmd.exe /k "..." <CON >CON 2>CON` (`dir.cmd`) ou `CONOUT$` direto (`play.rs`).
   Isso existe só nas demos, nunca no código do terminal. Entrada digitada chega ao `cmd` (testado postando `WM_CHAR` na janela),
-  mas o conhost do Wine decodifica mal UTF-8 vindo do pipe de entrada (texto não ASCII digitado sai errado).
+  mas o conhost do Wine decodifica mal UTF-8 vindo do pipe de entrada (texto não ASCII digitado sai errado). Obs. do M4.7: com o
+  injetor `SendInput` (`scripts/demo/keyinject.rs`) `é`, `ç` e `ã` chegaram certos ao programa de console; o problema acima não se
+  reproduziu. Limitações de entrada do Wine 9 encontradas no M4.7 (ESC/teclas sem caractere somem no `ReadFile`, Ctrl+C mata o
+  filho, emoji por `VK_PACKET`, numpad sem NumLock): `BLOCKED.md`. Teste ponta a ponta do teclado: `scripts/demo/check-keys.sh`
+  (fora do `verify.sh`).
 - Sem fontes CJK/emoji o GDI do Wine desenha caixas vazias; fallback de fonte sob demanda é do M10.

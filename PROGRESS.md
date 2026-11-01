@@ -1,15 +1,15 @@
 # Progresso
 
-**Milestone atual:** M4
+**Milestone atual:** M5
 
 (`scripts/check-ram.sh` e `scripts/check-ram.ps1` leem a linha acima para escolher o limite em `scripts/ram-limits.txt`; mantenha o formato.)
 
 ## Última sessão
 
-M3 concluído (janela Win32 + GDI): `--headless` alimenta `vt::Terminal` e imprime o snapshot; `sys/{user32,gdi32}.rs`; `platform/{render,window,session,screenshot}.rs` (back buffer persistente, só linhas sujas, cursor piscante só com foco e sem timers ociosos, modo 2026 com timeout de 150 ms, DPI per-monitor v2 dinâmico, `--screenshot` em BMP sem janela, `--measure-ram` com a janela real). Capturas em `docs/screenshots/m3-*.png` (`scripts/demo/shots.sh`).
-Sob Wine uma janela vazia já passa de 10 MB (~22,7 MB de working set; rterm ~27,0 MB, ~4,3 MB acima do piso): `check-ram.sh` agora mede relativo a esse piso, limite intacto (ver `BLOCKED.md`, decisão humana pendente). `.exe` release 453 KB. Falta validar no Windows real (`verify.ps1`, DPI, fontes, ConPTY).
+Sessão 2 (2026-11-01): M4 concluído (teclado completo na janela: `platform/keyboard.rs` puro + `keylayout.rs`, atalhos e rolagem da viewport, IME imm32 dinâmico, pilha kitty por tela no VT, log de latência, ponteiro some ao digitar; verificação ponta a ponta com `keyecho` + `SendInput` em 134 casos, mediana tecla-pixel 1,8 ms sob Wine). Núcleo de seleção + reflow mergeado (reflow limitado ~3 ms com 100k linhas). Em andamento: M5 na janela e M12 parte A (recursos + instalação).
+Aceite do M4 "vim, less e fzf utilizáveis" não pode ser verificado aqui (binários de terceiros bloqueados): fica para o Windows real, junto com IME, AltGr e o `keyecho` mostrando bytes VT crus.
 
-## M4 — Teclado completo (em andamento)
+## M4 — Teclado completo (concluído; validar vim/less/fzf, IME e AltGr no Windows real)
 
 Aceite: tabela de testes tecla -> bytes cobrindo todas as combinações; vim, less e fzf utilizáveis (a validação com esses
 programas fica para o Windows real: aqui não é permitido rodar binários de terceiros; ver "Validação" abaixo).
@@ -21,7 +21,7 @@ programas fica para o Windows real: aqui não é permitido rodar binários de te
 - [x] 5. IME: bindings imm32 carregados dinamicamente, janela de composição/candidatos na célula do cursor, resultado via `WM_IME_COMPOSITION` sem envio duplo.
 - [x] 6. Responsividade: escrita imediata no PTY, rolagem volta ao fim ao digitar, pintura imediata da saída, log de latência (`RTERM_LATENCY_LOG=1`, só debug), ponteiro some ao digitar.
 - [x] 7. Verificação ponta a ponta no Wine: `scripts/demo/keyecho.rs` (console em modo VT bruto ou em registros, mostra o que recebe) + `scripts/demo/keyinject.rs` (injetor `SendInput`) + `scripts/demo/check-keys.sh` (134 casos, fora do `verify.sh`); `docs/screenshots/m4-keyecho.png` e `m4-cmd-history.png` (`scripts/demo/shots.sh m4`).
-- [ ] 8. Fechamento: PROGRESS/BLOCKED/ENVIRONMENT, linha no `BENCHMARKS.md` via `scripts/bench.sh`.
+- [x] 8. Fechamento: PROGRESS/BLOCKED/ENVIRONMENT, linha no `BENCHMARKS.md` via `scripts/bench.sh` (linha M4 gravada no M4.7).
 
 Notas do M4.2: `platform/keyboard.rs` é puro (sem Win32, sem unsafe; o layout entra pelo trait `Layout`); a parte de sistema fica em `platform/keylayout.rs` (M4.3). A decisão é tomada antes do `TranslateMessage` (`process_key`): teclas especiais/atalhos/Alt+char não geram WM_CHAR, teclas de texto (inclusive AltGr e mortas) são traduzidas e enviadas só pelo WM_CHAR, então nunca há envio duplo e não é preciso espiar a fila. Alt sozinho é ignorado (não vai ao `DefWindowProc`, para não abrir o menu do sistema depois de um Alt+tecla engolido); Alt+F4 e Alt+Espaço seguem o padrão do sistema. Atalhos de `Config::keys` vêm antes do PTY; `+`/`-` aceitam Shift a mais. Padrões de rolagem: `shift+pageup/pagedown` e `ctrl+shift+home/end` (Shift+Home/End pertencem aos editores de linha). Correção no núcleo: o encoder kitty re-enviava a sequência legada na liberação de teclas quando só a flag 1 estava ativa (agora só a flag 2 reporta liberações).
 
@@ -126,7 +126,7 @@ Decisões e lacunas do M2 (para os próximos milestones):
 - Colar/foco: `encode_paste` (CRLF/LF -> CR; bracketed remove `ESC[201~` repetidamente), `encode_focus`.
 - Mouse: `encode_mouse` (X10/1000/1002/1003; Default/UTF-8/SGR/SGR-pixels; dedupe de movimento por célula/pixel), `should_app_receive_mouse`.
 - Testes: tabela literal (~80 casos), modelo de referência independente (todas as teclas nomeadas x 16 modificadores x DECCKM x DECKPAM), kitty, paste, mouse com limites de coordenada.
-- Pendente na camada de plataforma: traduzir VK -> `Key`/`Mods`, pixels em `MouseEvent::pixel`, push/pop de flags kitty (`CSI > u`, `CSI < u`, `CSI = u`) no parser VT.
+- Camada de plataforma: VK -> `Key`/`Mods` feito no M4 (`platform/keyboard.rs`); pilha kitty no VT feita no M4.4; pixels em `MouseEvent::pixel` ficam para o M5.
 
 ## Núcleo antecipado (layout/config)
 
