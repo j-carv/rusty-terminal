@@ -109,7 +109,7 @@ fn keys_posted_to_the_window_are_handled_without_trouble() {
         unsafe { user32::PostMessageW(hwnd, msg, wparam, lparam) };
     };
     // Letters (translated into WM_CHAR), special keys, a lone Alt, a dead-key style release and
-    // characters posted directly, including a surrogate pair split in two messages.
+    // characters posted directly (a surrogate pair split in two messages) and IME messages.
     for (vk, scan) in [
         (0x41, 0x1E),
         (0x74, 0x3F),
@@ -125,6 +125,13 @@ fn keys_posted_to_the_window_are_handled_without_trouble() {
     for unit in [0x00E9, 0xD83D, 0xDE00, 0x0D] {
         post(user32::WM_CHAR, unit, key_lparam(0, false));
     }
+    // An IME session without a real IME: no input context, so nothing to read, and the
+    // messages must still go through the window procedure quietly.
+    post(user32::WM_IME_STARTCOMPOSITION, 0, 0);
+    post(user32::WM_IME_COMPOSITION, 0x3042, 0x0008);
+    post(user32::WM_IME_COMPOSITION, 0x3042, 0x0800);
+    post(user32::WM_IME_CHAR, 0x3042, 1);
+    post(user32::WM_IME_ENDCOMPOSITION, 0, 0);
 
     let out = child.wait_with_output().expect("wait for rterm");
     let stdout = String::from_utf8_lossy(&out.stdout);

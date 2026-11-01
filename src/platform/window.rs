@@ -17,7 +17,8 @@
 //! ever exists for it. A text key is translated and its `WM_CHAR` is the only thing sent, so
 //! dead keys, AltGr and Caps Lock behave as the layout says and nothing is sent twice.
 //! `Alt+F4`, `Alt+Space` and the IME keys are translated and dispatched for the system.
-//! Typing scrolls the view back to the live screen.
+//! Typing scrolls the view back to the live screen. IME text comes from
+//! `WM_IME_COMPOSITION` only (see `ime.rs`).
 //!
 //! # Timers
 //!
@@ -36,12 +37,13 @@
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
 use crate::core::input::{self, InputModes};
+use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::sys::kernel32;
-use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Rect, Wparam};
+use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
 use std::cell::RefCell;
 use std::io::{self, Write};
@@ -87,6 +89,8 @@ struct Outcome {
     close: bool,
     /// Move/size the window to this rectangle (`WM_DPICHANGED`).
     reposition: Option<Rect>,
+    /// With `result: None`: the `lparam` to give `DefWindowProcW` instead of the original.
+    forward_lparam: Option<Lparam>,
 }
 
 impl Outcome {
@@ -128,6 +132,7 @@ struct State {
     /// The last text key was an Alt-context one (AltGr): its `WM_SYSCHAR` is text, not a
     /// system command such as the `Alt+Space` window menu.
     sys_char_is_text: bool,
+    ime: Ime,
 }
 
 thread_local! {
@@ -208,6 +213,18 @@ impl State {
             u32api::WM_DEADCHAR => Outcome::handled(),
             u32api::WM_SYSCHAR if self.sys_char_is_text => self.on_char(wparam as u16),
             u32api::WM_SYSDEADCHAR if self.sys_char_is_text => Outcome::handled(),
+            u32api::WM_IME_STARTCOMPOSITION => {
+                self.ime.start();
+                self.place_ime();
+                Outcome::default()
+            }
+            u32api::WM_IME_COMPOSITION => self.on_ime_composition(lparam),
+            u32api::WM_IME_ENDCOMPOSITION => {
+                self.ime.end();
+                Outcome::default()
+            }
+            // The result string is taken from WM_IME_COMPOSITION; see `ime.rs`.
+            u32api::WM_IME_CHAR if self.ime.reads_results() => Outcome::handled(),
             _ => Outcome::default(),
         }
     }
@@ -243,7 +260,7 @@ impl State {
             result: Some(0),
             update,
             close: exited,
-            reposition: None,
+            ..Outcome::default()
         }
     }
 
@@ -278,6 +295,7 @@ impl State {
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();
+        self.place_ime();
         self.request_paint()
     }
 
@@ -569,6 +587,37 @@ impl State {
         }
     }
 
+    /// `WM_IME_COMPOSITION`: sends the finished text and lets the system keep drawing the text
+    /// being composed (with the result removed from the message, so it is not typed twice).
+    fn on_ime_composition(&mut self, lparam: Lparam) -> Outcome {
+        if !self.ime.reads_results() {
+            return Outcome::default();
+        }
+        let forward_lparam = Some(ime::without_result(lparam));
+        let mut outcome = match self.ime.result_text(self.hwnd, lparam) {
+            Some(text) => {
+                self.send_user_input(text.as_bytes());
+                self.typed()
+            }
+            None => Outcome::default(),
+        };
+        outcome.result = None;
+        outcome.forward_lparam = forward_lparam;
+        outcome
+    }
+
+    /// Anchors the IME windows at the cursor cell while a composition is open.
+    fn place_ime(&self) {
+        if !self.ime.is_composing() {
+            return;
+        }
+        let grid = &self.session.term.grid;
+        let row = grid.cursor_view_row().unwrap_or(0);
+        let (x, y) = self.renderer.origin(row, grid.cursor().col);
+        let (_, cell_h) = self.renderer.cell_size();
+        self.ime.place(self.hwnd, Point { x, y }, cell_h);
+    }
+
     /// A text character (`WM_CHAR`); a surrogate pair arrives as two messages.
     fn on_char(&mut self, unit: u16) -> Outcome {
         let mut text = String::new();
@@ -646,7 +695,9 @@ unsafe extern "system" fn wnd_proc(
     match outcome.result {
         Some(r) => r,
         // SAFETY: forwarding the unmodified arguments of this window procedure.
-        None => unsafe { u32api::DefWindowProcW(hwnd, msg, wparam, lparam) },
+        None => unsafe {
+            u32api::DefWindowProcW(hwnd, msg, wparam, outcome.forward_lparam.unwrap_or(lparam))
+        },
     }
 }
 
@@ -825,6 +876,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         relayout: false,
         chars: Utf16Assembler::default(),
         sys_char_is_text: false,
+        ime: Ime::load(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.

@@ -2,6 +2,7 @@
 //! Only what the terminal actually calls is declared here.
 
 pub mod gdi32;
+pub mod imm32;
 pub mod kernel32;
 pub mod user32;
 
