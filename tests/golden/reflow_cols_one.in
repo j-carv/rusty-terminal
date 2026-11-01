@@ -1,0 +1,5 @@
+# A single column degrades wide characters and does not panic.
+# size 6x3
+# resize 1x3
+# resize 6x3
+ab中c

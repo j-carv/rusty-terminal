@@ -51,7 +51,8 @@ fn unescape(text: &str) -> Result<Vec<u8>, String> {
 struct Directives {
     size: (usize, usize),
     scrollback: Option<usize>,
-    resize_after: Option<(usize, usize)>,
+    /// Resizes applied in order after the whole input was processed.
+    resizes: Vec<(usize, usize)>,
 }
 
 fn parse_size(text: &str) -> Result<(usize, usize), String> {
@@ -66,7 +67,7 @@ fn directives(text: &str) -> Result<Directives, String> {
     let mut d = Directives {
         size: DEFAULT_SIZE,
         scrollback: None,
-        resize_after: None,
+        resizes: Vec::new(),
     };
     for line in text.lines().filter_map(|l| l.strip_prefix('#')) {
         let mut words = line.split_whitespace();
@@ -75,7 +76,7 @@ fn directives(text: &str) -> Result<Directives, String> {
             (Some("scrollback"), Some(v)) => {
                 d.scrollback = Some(v.parse().map_err(|_| "bad scrollback")?)
             }
-            (Some("resize"), Some(v)) => d.resize_after = Some(parse_size(v)?),
+            (Some("resize"), Some(v)) => d.resizes.push(parse_size(v)?),
             _ => {}
         }
     }
@@ -91,8 +92,9 @@ fn render(bytes: &[u8], d: &Directives, chunk: usize) -> Result<String, String> 
     for part in bytes.chunks(chunk.max(1)) {
         term.feed(part);
     }
-    if let Some((c, r)) = d.resize_after {
+    for &(c, r) in &d.resizes {
         term.resize(c, r);
+        term.grid.check_invariants()?;
     }
     term.grid.check_invariants()?;
     Ok(term.grid.snapshot())
@@ -168,7 +170,7 @@ fn directive_parsing() {
     let d = directives("# size 10x4\n# scrollback 5\n# resize 3x2\n# just a note\nabc").unwrap();
     assert_eq!(d.size, (10, 4));
     assert_eq!(d.scrollback, Some(5));
-    assert_eq!(d.resize_after, Some((3, 2)));
+    assert_eq!(d.resizes, vec![(3, 2)]);
     assert_eq!(directives("abc").unwrap().size, DEFAULT_SIZE);
     assert!(directives("# size bogus").is_err());
 }

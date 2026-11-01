@@ -1,0 +1,5 @@
+# Alternate screen is cut and padded, not rewrapped; main screen text returns intact.
+# size 8x3
+# resize 4x3
+# resize 8x3
+main text here\e[?1049h\e[Halt screen text\e[?1049l

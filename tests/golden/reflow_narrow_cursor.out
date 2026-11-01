@@ -1,0 +1,12 @@
+size 7x6
+cursor 3,6 pending-wrap
+--- text
+echo he
+llo wor
+ld
+PS> cmd
+
+
+--- attrs
+--- wrapped
+0 1

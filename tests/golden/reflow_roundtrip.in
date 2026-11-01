@@ -1,0 +1,5 @@
+# Round trip: wrapped text and a prompt with the cursor, 10 -> 30 -> 10 columns.
+# size 10x6
+# resize 30x6
+# resize 10x6
+The quick brown fox jumps\r\nok\r\n$ ls

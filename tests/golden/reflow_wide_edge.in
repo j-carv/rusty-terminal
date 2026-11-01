@@ -1,0 +1,4 @@
+# A wide character that does not fit at the end of a row goes to the next one.
+# size 6x4
+# resize 5x4
+ab中文cd\r\n

@@ -1,0 +1,4 @@
+# Styles and combining marks survive a reflow.
+# size 8x4
+# resize 5x4
+\e[1;31mredtext\e[0m éz

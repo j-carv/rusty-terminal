@@ -1,0 +1,12 @@
+size 5x4
+cursor 1,4 pending-wrap
+--- text
+redte
+xt éz
+
+
+--- attrs
+r0 c0-4 fg=1 bold
+r1 c0-1 fg=1 bold
+--- wrapped
+0

@@ -1,0 +1,10 @@
+size 4x3
+cursor 0,3
+modes alt-screen
+--- text
+alt
+
+
+--- attrs
+--- scrollback
+main

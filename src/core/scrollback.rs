@@ -30,7 +30,7 @@ const BLOCK_LINES: usize = 128;
 const BLOCK_RAW_MAX: usize = 32 * 1024;
 const HASH_BITS: u32 = 12;
 const MAX_DISTANCE: usize = 65_535;
-const FLAG_MASK: u32 = 7 << 21;
+const FLAG_MASK: u32 = 15 << 21;
 const PAYLOAD_MASK: u32 = (1 << 21) - 1;
 const SPACER_CH: u32 = CELL_SPACER | ' ' as u32;
 
@@ -151,6 +151,14 @@ impl Scrollback {
         self.next_id = keep.2;
     }
 
+    /// An empty store with the same limit whose numbering starts at this one's oldest line.
+    pub(crate) fn empty_like(&self) -> Scrollback {
+        let mut n = Scrollback::new(self.limit);
+        n.pushed = self.first_abs();
+        n.next_id = self.next_id;
+        n
+    }
+
     /// Decodes line `i` (0 = oldest). Returns false when `i` is out of range.
     pub fn get_line(&self, i: usize, buf: &mut LineBuf) -> bool {
         if i >= self.len {
@@ -246,6 +254,97 @@ impl Scrollback {
         self.trim();
     }
 
+    /// Drops every line numbered `at` or later (the newest ones); the next push gets
+    /// number `at`.
+    pub(crate) fn truncate_back(&mut self, at: u64) {
+        drop(self.split_off(at));
+    }
+
+    /// Moves the lines numbered `at` and later into a new store that keeps their numbers
+    /// (and has no line limit). Whole blocks are moved; only the block that holds `at` in
+    /// its middle is split, the older half becoming the open block of `self`.
+    pub(crate) fn split_off(&mut self, at: u64) -> Scrollback {
+        let first = self.first_abs();
+        let at = at.clamp(first, self.pushed);
+        let mut back = Scrollback::new(usize::MAX);
+        back.pushed = self.pushed;
+        back.len = (self.pushed - at) as usize;
+        back.next_id = self.next_id;
+        if self.open.count > 0 && at > self.open.seq {
+            let keep = (at - self.open.seq) as usize;
+            let n = records_len(&self.open.raw, keep).unwrap_or(self.open.raw.len());
+            let count = self.open.count - keep;
+            back.open = Open {
+                seq: at,
+                raw: self.open.raw.split_off(n),
+                count,
+                skip: 0,
+            };
+            self.open.count = keep;
+        } else {
+            back.open = std::mem::take(&mut self.open);
+            while let Some(b) = self.blocks.pop_back_if(|b| b.seq >= at) {
+                back.blocks.push_front(b);
+            }
+            self.split_straddling_block(at, &mut back);
+        }
+        self.pushed = at;
+        self.len = (at - first) as usize;
+        if self.open.skip >= self.open.count {
+            self.open = Open::default();
+        }
+        back
+    }
+
+    /// Splits the newest sealed block when line `at` falls inside it: the older lines are
+    /// reopened in `self`, the others go to the front of `back`.
+    fn split_straddling_block(&mut self, at: u64, back: &mut Scrollback) {
+        let Some(b) = self.blocks.back() else {
+            return;
+        };
+        let keep = (at - b.seq) as usize;
+        if keep >= usize::from(b.count) {
+            return;
+        }
+        let (seq, skip, count) = (b.seq, usize::from(b.skip), usize::from(b.count));
+        let mut raw = unpack(b);
+        self.blocks.pop_back();
+        let n = records_len(&raw, keep).unwrap_or(raw.len());
+        let newer = raw.split_off(n);
+        let block = back.pack(&newer, at, count - keep, 0);
+        back.blocks.push_front(block);
+        self.open = Open {
+            seq,
+            raw,
+            count: keep,
+            skip,
+        };
+    }
+
+    /// Appends the lines of `other` (oldest first) after the newest line of this store,
+    /// numbering them from there. The blocks are moved, not re-encoded.
+    pub(crate) fn append(&mut self, mut other: Scrollback) {
+        other.drop_skipped();
+        if other.len == 0 {
+            return;
+        }
+        self.seal();
+        let shift = self.pushed.wrapping_sub(other.first_abs());
+        for mut b in other.blocks {
+            b.seq = b.seq.wrapping_add(shift);
+            b.id = self.next_id;
+            self.next_id += 1;
+            self.blocks.push_back(b);
+        }
+        if other.open.count > 0 {
+            self.open = other.open;
+            self.open.seq = self.open.seq.wrapping_add(shift);
+        }
+        self.len += other.len;
+        self.pushed += other.len as u64;
+        self.trim();
+    }
+
     fn trim(&mut self) {
         while self.len > self.limit {
             self.drop_front();
@@ -270,27 +369,62 @@ impl Scrollback {
     }
 
     fn seal(&mut self) {
-        if self.table.is_empty() {
-            self.table = vec![0; 1 << HASH_BITS];
+        if self.open.count == 0 {
+            return;
         }
-        let raw = &self.open.raw;
-        lz_compress(raw, &mut self.comp, &mut self.table);
-        let compressed = self.comp.len() < raw.len();
-        let data: Box<[u8]> = if compressed { &self.comp[..] } else { &raw[..] }.into();
-        let id = self.next_id;
-        self.next_id += 1;
-        self.blocks.push_back(Block {
-            id,
-            seq: self.open.seq,
-            data,
-            raw_len: raw.len() as u32,
-            compressed,
-            count: self.open.count as u16,
-            skip: self.open.skip as u16,
-        });
+        let raw = std::mem::take(&mut self.open.raw);
+        let block = self.pack(&raw, self.open.seq, self.open.count, self.open.skip);
+        self.blocks.push_back(block);
+        self.open.raw = raw;
         self.open.raw.clear();
         self.open.count = 0;
         self.open.skip = 0;
+    }
+
+    /// Compresses `raw` (`count` records, the first `skip` of them dropped) into a block.
+    fn pack(&mut self, raw: &[u8], seq: u64, count: usize, skip: usize) -> Block {
+        if self.table.is_empty() {
+            self.table = vec![0; 1 << HASH_BITS];
+        }
+        lz_compress(raw, &mut self.comp, &mut self.table);
+        let compressed = self.comp.len() < raw.len();
+        let data: Box<[u8]> = if compressed { &self.comp[..] } else { raw }.into();
+        let id = self.next_id;
+        self.next_id += 1;
+        Block {
+            id,
+            seq,
+            data,
+            raw_len: raw.len() as u32,
+            compressed,
+            count: count as u16,
+            skip: skip as u16,
+        }
+    }
+
+    /// Removes the dropped lines still stored at the front, so that the first stored line
+    /// is also the first of its block.
+    fn drop_skipped(&mut self) {
+        let Some(b) = self.blocks.front() else {
+            let skip = self.open.skip;
+            if let Some(n) = records_len(&self.open.raw, skip).filter(|_| skip > 0) {
+                self.open.raw.drain(..n);
+                self.open.seq += skip as u64;
+                self.open.count -= skip;
+                self.open.skip = 0;
+            }
+            return;
+        };
+        if b.skip == 0 {
+            return;
+        }
+        let (seq, count, skip) = (b.seq, usize::from(b.count), usize::from(b.skip));
+        let mut raw = unpack(b);
+        self.blocks.pop_front();
+        let n = records_len(&raw, skip).unwrap_or(raw.len());
+        let rest = raw.split_off(n);
+        let block = self.pack(&rest, seq + skip as u64, count - skip, 0);
+        self.blocks.push_front(block);
     }
 
     /// Builds the record of one line in `self.rec`.
@@ -299,7 +433,7 @@ impl Scrollback {
     /// and (except for the last run) `varint(cells)`, then the cells until the record ends:
     /// a byte below 0x80 is an ASCII cell; a UTF-8 lead byte starts a character (width-2
     /// characters expand to a wide lead plus its spacer); `0x80 | flags` is followed by a
-    /// varint payload for any other cell (flags: 1 wide, 2 spacer, 4 cluster).
+    /// varint payload for any other cell (flags: 1 wide, 2 spacer, 4 cluster, 8 wrap filler).
     fn encode(&mut self, cells: &[Cell], wrapped: bool) {
         let mut end = cells.len();
         if !wrapped {
@@ -385,6 +519,31 @@ fn read_varint(buf: &[u8], p: &mut usize) -> u64 {
     v
 }
 
+/// The raw records of a block (empty when the data is damaged).
+fn unpack(b: &Block) -> Vec<u8> {
+    if !b.compressed {
+        return b.data.to_vec();
+    }
+    let mut v = Vec::new();
+    if !lz_decompress(&b.data, b.raw_len as usize, &mut v) {
+        v.clear();
+    }
+    v
+}
+
+/// Byte length of the first `n` records of a raw block.
+fn records_len(raw: &[u8], n: usize) -> Option<usize> {
+    let mut p = 0;
+    for _ in 0..n {
+        let len = read_varint(raw, &mut p) as usize;
+        p = p.checked_add(len)?;
+        if p > raw.len() {
+            return None;
+        }
+    }
+    Some(p)
+}
+
 /// The `n`-th record (length-prefixed) of a raw block.
 fn nth_record(raw: &[u8], n: usize) -> Option<&[u8]> {
     let mut p = 0;
@@ -442,10 +601,10 @@ fn decode_record(rec: &[u8], out: &mut Vec<Cell>) -> bool {
                 ch: u32::from(b),
                 style,
             });
-        } else if b <= 0x87 {
+        } else if b <= 0x8F {
             let payload = read_varint(rec, &mut p) as u32 & PAYLOAD_MASK;
             out.push(Cell {
-                ch: (u32::from(b & 7) << 21) | payload,
+                ch: (u32::from(b & 15) << 21) | payload,
                 style,
             });
         } else if b >= 0xC2 {
@@ -869,5 +1028,102 @@ mod tests {
         eprintln!("20k random lines: {} bytes", sb.heap_bytes());
         // Incompressible: about 83 bytes per line, never much more.
         assert!(sb.heap_bytes() < 20_000 * 90, "{}", sb.heap_bytes());
+    }
+
+    fn numbered(n: usize, limit: usize) -> Scrollback {
+        let mut sb = Scrollback::new(limit);
+        for i in 0..n {
+            sb.push(
+                &cells(&format!("line {i} {}", "x".repeat(i % 40)), (i % 3) as u32),
+                i.is_multiple_of(5),
+            );
+        }
+        sb
+    }
+
+    /// Every stored line, with its absolute number checked against its text.
+    fn check_numbers(sb: &Scrollback, first: u64, end: u64) {
+        assert_eq!((sb.first_abs(), sb.end_abs()), (first, end));
+        assert_eq!(sb.len() as u64, end - first);
+        let mut b = LineBuf::new();
+        for abs in first..end {
+            assert!(sb.get_abs(abs, &mut b), "line {abs} missing");
+            let i = abs as usize;
+            let want = cells(&format!("line {i} {}", "x".repeat(i % 40)), (i % 3) as u32);
+            assert_eq!(
+                (&b.cells, b.wrapped),
+                (&want, i.is_multiple_of(5)),
+                "line {abs}"
+            );
+        }
+        assert!(!sb.get_abs(end, &mut b));
+        if first > 0 {
+            assert!(!sb.get_abs(first - 1, &mut b));
+        }
+    }
+
+    #[test]
+    fn split_off_and_append_round_trip_at_every_kind_of_boundary() {
+        // 1000 lines: sealed blocks of 128 lines and an open block; 300 dropped at the front.
+        for (limit, start) in [(usize::MAX, 0u64), (700, 300)] {
+            for at in [
+                0u64, 1, 127, 128, 129, 300, 301, 383, 384, 640, 896, 897, 999, 1000,
+            ] {
+                let mut sb = numbered(1000, limit);
+                let cut = at.clamp(start, 1000);
+                let back = sb.split_off(at);
+                check_numbers(&sb, start, cut);
+                check_numbers(&back, cut, 1000);
+                // Pushing after a split continues at the cut.
+                let mut again = numbered(1000, limit);
+                again.truncate_back(at);
+                check_numbers(&again, start, cut);
+                again.push(&cells("tail", 0), false);
+                assert_eq!(again.end_abs(), cut + 1);
+                // Putting the halves back together restores everything.
+                sb.append(back);
+                check_numbers(&sb, start, 1000);
+            }
+        }
+    }
+
+    #[test]
+    fn append_renumbers_and_moves_blocks_even_when_the_front_was_dropped() {
+        let mut front = Scrollback::new(usize::MAX);
+        for i in 0..300 {
+            front.push(&cells(&format!("f{i}"), 0), false);
+        }
+        let mut back = numbered(500, 400);
+        // `back` holds lines 100..500 numbered from 100; its first block starts earlier.
+        front.append(back.clone());
+        assert_eq!((front.first_abs(), front.end_abs()), (0, 700));
+        let mut b = LineBuf::new();
+        assert!(front.get_abs(299, &mut b) && b.cells == cells("f299", 0));
+        for k in [0usize, 1, 127, 128, 399] {
+            assert!(front.get_abs(300 + k as u64, &mut b));
+            let i = 100 + k;
+            let want = cells(&format!("line {i} {}", "x".repeat(i % 40)), (i % 3) as u32);
+            assert_eq!(b.cells, want, "k={k}");
+        }
+        // The limit applies to the sum.
+        front.set_limit(50);
+        assert_eq!((front.first_abs(), front.end_abs()), (650, 700));
+        back.drop_skipped();
+        assert_eq!(back.len(), 400);
+    }
+
+    #[test]
+    fn wrap_filler_flag_survives_storage() {
+        use crate::core::grid::CELL_PAD;
+        let line = vec![
+            Cell::new('a', 0),
+            Cell {
+                ch: CELL_PAD | ' ' as u32,
+                style: 2,
+            },
+        ];
+        let mut sb = Scrollback::new(10);
+        sb.push(&line, true);
+        assert_eq!(get(&sb, 0), (line, true));
     }
 }

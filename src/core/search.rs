@@ -35,7 +35,11 @@ pub struct Match {
 }
 
 /// Row `abs` of the scrollback-plus-screen sequence, and whether it is soft-wrapped.
-fn line<'a>(grid: &'a Grid, buf: &'a mut LineBuf, abs: u64) -> Option<(&'a [Cell], bool)> {
+pub(crate) fn line<'a>(
+    grid: &'a Grid,
+    buf: &'a mut LineBuf,
+    abs: u64,
+) -> Option<(&'a [Cell], bool)> {
     if abs < grid.first_abs_line() || abs >= grid.end_abs_line() {
         return None;
     }

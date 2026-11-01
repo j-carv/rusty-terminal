@@ -1,0 +1,5 @@
+# Scrollback lines are reflowed too (wider, then narrower).
+# size 8x3
+# resize 16x3
+# resize 6x3
+line one is long\r\nline two is also long\r\nthree\r\nfour\r\nfive\r\nsix

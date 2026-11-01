@@ -1,0 +1,5 @@
+# Wide filler is dropped again when widening; round trip.
+# size 5x4
+# resize 12x4
+# resize 5x4
+abcd中ef中g\r\nxy

@@ -133,6 +133,10 @@ fn run_seed(seed: u64, cols: usize, rows: usize, tokens: usize, resizes: bool) {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut term = Terminal::new(cols, rows);
     term.grid.set_scrollback_limit(64);
+    if resizes {
+        // Few eager rows, so that the lazy part of the reflow is exercised too.
+        term.grid.set_eager_reflow_rows(6);
+    }
     let mut fed = 0usize;
     while fed < tokens {
         let n = 1 + rng.below(200);
@@ -149,6 +153,13 @@ fn run_seed(seed: u64, cols: usize, rows: usize, tokens: usize, resizes: bool) {
                 _ => (rng.below(100) + 1, rng.below(40) + 1),
             };
             term.resize(c, r);
+            assert!(
+                (0..term.grid.rows()).all(|row| term.grid.is_dirty(row)),
+                "seed {seed}: rows not dirty after a resize"
+            );
+        }
+        if resizes && rng.below(3) == 0 {
+            term.grid.reflow_step(1 + rng.below(30));
         }
         check(&term, &format!("seed {seed} after {fed} tokens"));
     }
