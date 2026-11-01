@@ -1,0 +1,30 @@
+size 80x24
+cursor 0,0
+--- text
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- attrs
+--- responses
+\e[?0u\e[?5u\e[?7u\e[?6u\e[?6u\e[?8u\e[?31u\e[?28u\e[?28u

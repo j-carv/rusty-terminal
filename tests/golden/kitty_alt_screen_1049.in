@@ -1,0 +1,3 @@
+# Each screen has its own flags and stack: the alternate screen (1049) starts at 0,
+# its pushes never reach the main screen, and the main flags come back on exit.
+\e[>4u\e[?1049h\e[?u\e[>8u\e[?u\e[?1049l\e[?u\e[<1u\e[?u

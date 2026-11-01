@@ -1,0 +1,4 @@
+# Kitty CSI > flags u pushes the current flags and makes the new ones current;
+# CSI < n u pops n entries (default 1). Popping past the bottom resets the flags to 0.
+\e[>1u\e[?u\e[>2u\e[?u\e[<u\e[?u\e[<u\e[?u\e[<u\e[?u
+\e[>1u\e[>2u\e[>3u\e[<2u\e[?u

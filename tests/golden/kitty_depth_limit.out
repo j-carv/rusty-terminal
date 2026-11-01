@@ -1,0 +1,11 @@
+size 10x5
+cursor 0,0
+--- text
+
+
+
+
+
+--- attrs
+--- responses
+\e[?18u\e[?0u

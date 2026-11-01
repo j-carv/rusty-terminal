@@ -1,0 +1,5 @@
+# Kitty CSI = flags ; mode u: 1 replaces the flags, 2 sets bits, 3 clears bits.
+# Every query reports the flags in effect. Bits above 4 are masked out (40 -> 8).
+# Mode 9 is not defined and changes nothing.
+\e[?u\e[=5u\e[?u\e[=2;2u\e[?u\e[=1;3u\e[?u\e[=6;1u\e[?u
+\e[=40u\e[?u\e[=31;2u\e[?u\e[=3;3u\e[?u\e[=1;9u\e[?u

@@ -1,0 +1,2 @@
+# ?47 and ?1047 switch the flags stack the same way as ?1049.
+\e[=3u\e[?47h\e[?u\e[>2u\e[?u\e[?47l\e[?u\e[?1047h\e[?u\e[?1047l\e[?u

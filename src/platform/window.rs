@@ -184,7 +184,7 @@ impl State {
             bracketed_paste: m.bracketed_paste,
             focus_events: m.focus_events,
             newline_mode: m.newline,
-            // `kitty_flags` stays 0 until the VT core tracks the keyboard-protocol stack.
+            kitty_flags: self.session.term.grid.kitty_flags(),
             ..InputModes::default()
         }
     }
