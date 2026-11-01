@@ -1,0 +1,303 @@
+//! user32 declarations used by the window layer: types, constants and `extern "system"`
+//! functions as in the Windows SDK headers (x64 layouts).
+//!
+//! DPI-related entry points that older Windows (or Wine) may lack are not linked
+//! statically; see [`DpiApi`], which resolves them with `GetProcAddress`.
+
+use super::kernel32::{self, Bool, Handle};
+use std::ffi::c_void;
+
+pub type Hwnd = *mut c_void;
+pub type Hdc = *mut c_void;
+pub type Hmenu = *mut c_void;
+pub type Hinstance = *mut c_void;
+pub type Hcursor = *mut c_void;
+pub type Hbrush = *mut c_void;
+pub type Wparam = usize;
+pub type Lparam = isize;
+pub type Lresult = isize;
+pub type WndProc = unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam) -> Lresult;
+
+// ----- window messages -----
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_SIZE: u32 = 0x0005;
+pub const WM_SETFOCUS: u32 = 0x0007;
+pub const WM_KILLFOCUS: u32 = 0x0008;
+pub const WM_PAINT: u32 = 0x000F;
+pub const WM_CLOSE: u32 = 0x0010;
+pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_CHAR: u32 = 0x0102;
+pub const WM_SYSKEYDOWN: u32 = 0x0104;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_DPICHANGED: u32 = 0x02E0;
+pub const WM_APP: u32 = 0x8000;
+
+pub const SIZE_MINIMIZED: usize = 1;
+
+// ----- window styles and show commands -----
+pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+pub const CW_USEDEFAULT: i32 = i32::MIN;
+pub const SW_SHOW: i32 = 5;
+pub const SW_SHOWNOACTIVATE: i32 = 4;
+pub const CS_HREDRAW: u32 = 0x0002;
+pub const CS_VREDRAW: u32 = 0x0001;
+pub const IDC_IBEAM: usize = 32513;
+pub const GWLP_USERDATA: i32 = -21;
+pub const SWP_NOZORDER: u32 = 0x0004;
+pub const SWP_NOACTIVATE: u32 = 0x0010;
+
+// ----- virtual keys -----
+pub const VK_BACK: u32 = 0x08;
+pub const VK_TAB: u32 = 0x09;
+pub const VK_RETURN: u32 = 0x0D;
+pub const VK_ESCAPE: u32 = 0x1B;
+pub const VK_PRIOR: u32 = 0x21;
+pub const VK_NEXT: u32 = 0x22;
+pub const VK_END: u32 = 0x23;
+pub const VK_HOME: u32 = 0x24;
+pub const VK_LEFT: u32 = 0x25;
+pub const VK_UP: u32 = 0x26;
+pub const VK_RIGHT: u32 = 0x27;
+pub const VK_DOWN: u32 = 0x28;
+pub const VK_INSERT: u32 = 0x2D;
+pub const VK_DELETE: u32 = 0x2E;
+pub const VK_SHIFT: i32 = 0x10;
+pub const VK_CONTROL: i32 = 0x11;
+pub const VK_MENU: i32 = 0x12;
+
+/// `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2` (`(HANDLE)-4`).
+pub const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: isize = -4;
+/// Default DPI when no better information exists.
+pub const USER_DEFAULT_SCREEN_DPI: u32 = 96;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Rect {
+    pub fn width(&self) -> i32 {
+        self.right - self.left
+    }
+
+    pub fn height(&self) -> i32 {
+        self.bottom - self.top
+    }
+}
+
+#[repr(C)]
+pub struct WndClassExW {
+    pub size: u32,
+    pub style: u32,
+    pub wnd_proc: Option<WndProc>,
+    pub cls_extra: i32,
+    pub wnd_extra: i32,
+    pub instance: Hinstance,
+    pub icon: Handle,
+    pub cursor: Hcursor,
+    pub background: Hbrush,
+    pub menu_name: *const u16,
+    pub class_name: *const u16,
+    pub icon_small: Handle,
+}
+
+#[repr(C)]
+pub struct Msg {
+    pub hwnd: Hwnd,
+    pub message: u32,
+    pub wparam: Wparam,
+    pub lparam: Lparam,
+    pub time: u32,
+    pub pt: Point,
+    pub private: u32,
+}
+
+#[repr(C)]
+pub struct PaintStruct {
+    pub hdc: Hdc,
+    pub erase: Bool,
+    pub paint: Rect,
+    pub restore: Bool,
+    pub inc_update: Bool,
+    pub reserved: [u8; 32],
+}
+
+#[link(name = "user32")]
+extern "system" {
+    pub fn RegisterClassExW(class: *const WndClassExW) -> u16;
+    pub fn CreateWindowExW(
+        ex_style: u32,
+        class_name: *const u16,
+        window_name: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        parent: Hwnd,
+        menu: Hmenu,
+        instance: Hinstance,
+        param: *mut c_void,
+    ) -> Hwnd;
+    pub fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
+    pub fn DestroyWindow(hwnd: Hwnd) -> Bool;
+    pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
+    pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> Bool;
+    pub fn TranslateMessage(msg: *const Msg) -> Bool;
+    pub fn DispatchMessageW(msg: *const Msg) -> Lresult;
+    pub fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Bool;
+    pub fn PostQuitMessage(exit_code: i32);
+    pub fn BeginPaint(hwnd: Hwnd, ps: *mut PaintStruct) -> Hdc;
+    pub fn EndPaint(hwnd: Hwnd, ps: *const PaintStruct) -> Bool;
+    pub fn InvalidateRect(hwnd: Hwnd, rect: *const Rect, erase: Bool) -> Bool;
+    pub fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
+    pub fn GetWindowRect(hwnd: Hwnd, rect: *mut Rect) -> Bool;
+    pub fn SetWindowPos(
+        hwnd: Hwnd,
+        after: Hwnd,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> Bool;
+    pub fn AdjustWindowRectEx(rect: *mut Rect, style: u32, menu: Bool, ex_style: u32) -> Bool;
+    pub fn SetTimer(hwnd: Hwnd, id: usize, elapse_ms: u32, func: *const c_void) -> usize;
+    pub fn KillTimer(hwnd: Hwnd, id: usize) -> Bool;
+    pub fn LoadCursorW(instance: Hinstance, name: *const u16) -> Hcursor;
+    pub fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> Bool;
+    pub fn GetDC(hwnd: Hwnd) -> Hdc;
+    pub fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;
+    pub fn GetKeyState(vk: i32) -> i16;
+    pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
+    pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+}
+
+/// `MAKEINTRESOURCE`: a small integer smuggled through a string pointer.
+pub fn int_resource(id: usize) -> *const u16 {
+    id as *const u16
+}
+
+type SetDpiAwarenessContextFn = unsafe extern "system" fn(isize) -> Bool;
+type GetDpiForWindowFn = unsafe extern "system" fn(Hwnd) -> u32;
+type AdjustWindowRectExForDpiFn = unsafe extern "system" fn(*mut Rect, u32, Bool, u32, u32) -> Bool;
+
+/// Per-monitor DPI entry points of user32 (Windows 10 1607+), resolved at run time so the
+/// program still starts where they are missing; every method then falls back gracefully.
+#[derive(Clone, Copy, Default)]
+pub struct DpiApi {
+    set_context: Option<SetDpiAwarenessContextFn>,
+    get_for_window: Option<GetDpiForWindowFn>,
+    adjust_rect: Option<AdjustWindowRectExForDpiFn>,
+}
+
+impl DpiApi {
+    /// Looks the functions up in user32.
+    pub fn load() -> DpiApi {
+        let user32 = super::to_wide("user32.dll");
+        // SAFETY: `user32` is NUL-terminated UTF-16; user32 is linked, so it is already loaded.
+        let module = unsafe { kernel32::GetModuleHandleW(user32.as_ptr()) };
+        if module.is_null() {
+            return DpiApi::default();
+        }
+        let find = |name: &std::ffi::CStr| {
+            // SAFETY: `module` is a valid module handle and `name` is NUL-terminated ASCII.
+            unsafe { kernel32::GetProcAddress(module, name.as_ptr().cast()) }
+        };
+        // SAFETY (all three): each pointer, when non-null, is the export of that name, whose
+        // documented signature matches the function-pointer type it is cast to.
+        unsafe {
+            let set = find(c"SetProcessDpiAwarenessContext");
+            let get = find(c"GetDpiForWindow");
+            let adj = find(c"AdjustWindowRectExForDpi");
+            DpiApi {
+                set_context: (!set.is_null())
+                    .then(|| std::mem::transmute::<*const c_void, SetDpiAwarenessContextFn>(set)),
+                get_for_window: (!get.is_null())
+                    .then(|| std::mem::transmute::<*const c_void, GetDpiForWindowFn>(get)),
+                adjust_rect: (!adj.is_null())
+                    .then(|| std::mem::transmute::<*const c_void, AdjustWindowRectExForDpiFn>(adj)),
+            }
+        }
+    }
+
+    /// Opts the process in to per-monitor v2 DPI awareness; false if unavailable or refused.
+    pub fn enable_per_monitor_v2(&self) -> bool {
+        match self.set_context {
+            // SAFETY: the constant is the documented pseudo-handle value for this context.
+            Some(f) => unsafe { f(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != 0 },
+            None => false,
+        }
+    }
+
+    /// DPI of `hwnd`'s monitor, or `None` when the API is missing (callers use 96 or the
+    /// screen DC's `LOGPIXELSX`).
+    // An invalid window handle makes the call return 0, so it is sound for any `hwnd`.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    pub fn dpi_for_window(&self, hwnd: Hwnd) -> Option<u32> {
+        // SAFETY: `hwnd` is a window handle; the function returns 0 on failure.
+        let dpi = unsafe { self.get_for_window?(hwnd) };
+        (dpi != 0).then_some(dpi)
+    }
+
+    /// Converts a client rectangle into the outer window rectangle for `dpi`.
+    pub fn adjust_window_rect(&self, rect: &mut Rect, style: u32, ex_style: u32, dpi: u32) {
+        match self.adjust_rect {
+            // SAFETY: `rect` is a live RECT.
+            Some(f) => unsafe { f(rect, style, 0, ex_style, dpi) },
+            // SAFETY: `rect` is a live RECT.
+            None => unsafe { AdjustWindowRectEx(rect, style, 0, ex_style) },
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::{align_of, offset_of, size_of};
+
+    #[test]
+    fn struct_layouts_match_win64_abi() {
+        assert_eq!(size_of::<Point>(), 8);
+        assert_eq!(size_of::<Rect>(), 16);
+        assert_eq!(size_of::<WndClassExW>(), 80);
+        assert_eq!(offset_of!(WndClassExW, wnd_proc), 8);
+        assert_eq!(offset_of!(WndClassExW, instance), 24);
+        assert_eq!(offset_of!(WndClassExW, cursor), 40);
+        assert_eq!(offset_of!(WndClassExW, class_name), 64);
+        assert_eq!(size_of::<Msg>(), 48);
+        assert_eq!(offset_of!(Msg, wparam), 16);
+        assert_eq!(offset_of!(Msg, time), 32);
+        assert_eq!(size_of::<PaintStruct>(), 72);
+        assert_eq!(offset_of!(PaintStruct, paint), 12);
+        assert_eq!(align_of::<PaintStruct>(), 8);
+    }
+
+    #[test]
+    fn dpi_api_resolves_or_falls_back() {
+        let api = DpiApi::load();
+        // Whatever is missing must not crash; a null window has no DPI to report.
+        let _ = api.dpi_for_window(std::ptr::null_mut());
+        let mut r = Rect {
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 50,
+        };
+        api.adjust_window_rect(&mut r, WS_OVERLAPPEDWINDOW, 0, 96);
+        assert!(r.width() > 100 && r.height() > 50);
+    }
+}

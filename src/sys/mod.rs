@@ -1,7 +1,9 @@
 //! Hand-written Win32 bindings (`extern "system"`, `#[repr(C)]`).
 //! Only what the terminal actually calls is declared here.
 
+pub mod gdi32;
 pub mod kernel32;
+pub mod user32;
 
 use kernel32::{GetCurrentProcess, Handle};
 use std::io;
