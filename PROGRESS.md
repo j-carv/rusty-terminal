@@ -15,13 +15,15 @@ Aceite: tabela de testes tecla -> bytes cobrindo todas as combinações; vim, le
 programas fica para o Windows real: aqui não é permitido rodar binários de terceiros; ver "Validação" abaixo).
 
 - [x] 1. Núcleo: `Key::KpBegin` (numpad 5 sem NumLock), texto associado do kitty (flag 16) separado do código da tecla, ações de rolagem no config (`scroll_page_up/down`, `scroll_to_top/bottom`, padrões `shift+pageup/pagedown/home/end`).
-- [ ] 2. `platform/keyboard.rs` puro (sem unsafe): VK -> `Key`, VK -> `KeyName` (atalhos), decisão por evento (`decide`: texto via WM_CHAR, tecla especial, AltGr, Alt+char, kitty), montagem de pares substitutos UTF-16, testes de tabela exaustivos (rodam também no Wine).
+- [x] 2. `platform/keyboard.rs` puro (sem unsafe): VK -> `Key`, VK -> `KeyName` (atalhos), decisão por evento (`decide`: texto via WM_CHAR, tecla especial, AltGr, Alt+char, kitty), montagem de pares substitutos UTF-16, testes de tabela exaustivos (rodam também no Wine).
 - [ ] 3. Bindings user32 (PeekMessageW, ToUnicodeEx, MapVirtualKeyExW, GetKeyboardLayout, SetCursor, GetCursorPos, QueryPerformanceCounter) e ligação no `window.rs`: WM_KEYDOWN/UP, WM_SYSKEYDOWN/UP, WM_CHAR, WM_SYSCHAR, WM_DEADCHAR, atalhos (`Config::action_for`) antes do PTY, ações de fonte e de rolagem.
 - [ ] 4. Núcleo VT: pilha do kitty keyboard protocol (`CSI > u`, `CSI < u`, `CSI = u`, `CSI ? u`), uma por tela (principal/alternativa), RIS zera; goldens.
 - [ ] 5. IME: bindings imm32 carregados dinamicamente, janela de composição/candidatos na célula do cursor, resultado via `WM_IME_COMPOSITION` sem envio duplo.
 - [ ] 6. Responsividade: escrita imediata no PTY, rolagem volta ao fim ao digitar, pintura imediata da saída, log de latência (`RTERM_LATENCY_LOG=1`, só debug), ponteiro some ao digitar.
 - [ ] 7. Verificação ponta a ponta no Wine: `scripts/demo/keyecho.rs` (console em modo VT bruto, imprime os bytes) + injetor de teclas; `docs/screenshots/m4-keyecho.png` e `m4-cmd-history.png`.
 - [ ] 8. Fechamento: PROGRESS/BLOCKED/ENVIRONMENT, linha no `BENCHMARKS.md` via `scripts/bench.sh`.
+
+Notas do M4.2: `platform/keyboard.rs` é puro (sem Win32, sem unsafe; o layout entra pelo trait `Layout`); a parte de sistema fica em `platform/keylayout.rs` (M4.3). A decisão é tomada antes do `TranslateMessage` (`process_key`): teclas especiais/atalhos/Alt+char não geram WM_CHAR, teclas de texto (inclusive AltGr e mortas) são traduzidas e enviadas só pelo WM_CHAR, então nunca há envio duplo e não é preciso espiar a fila. Alt sozinho é ignorado (não vai ao `DefWindowProc`, para não abrir o menu do sistema depois de um Alt+tecla engolido); Alt+F4 e Alt+Espaço seguem o padrão do sistema. Atalhos de `Config::keys` vêm antes do PTY; `+`/`-` aceitam Shift a mais. Padrões de rolagem: `shift+pageup/pagedown` e `ctrl+shift+home/end` (Shift+Home/End pertencem aos editores de linha). Correção no núcleo: o encoder kitty re-enviava a sequência legada na liberação de teclas quando só a flag 1 estava ativa (agora só a flag 2 reporta liberações).
 
 ## M0 — Esqueleto e verificação (concluído)
 

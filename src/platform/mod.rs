@@ -1,6 +1,7 @@
 //! Win32 platform layer. Moves bytes and pixels; all logic lives in `core`.
 
 pub mod clipboard;
+pub mod keyboard;
 pub mod pty;
 pub mod render;
 pub mod screenshot;

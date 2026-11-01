@@ -158,6 +158,8 @@ pub enum Key {
     KpAdd,
     KpEnter,
     KpEqual,
+    /// Keypad separator (comma) key, where the keyboard has one.
+    KpSeparator,
     /// Keypad 5 with NumLock off (xterm `KP_Begin`).
     KpBegin,
 }
@@ -237,6 +239,7 @@ fn keypad_info(key: Key) -> Option<(char, u8)> {
         Key::KpSubtract => ('-', b'm'),
         Key::KpAdd => ('+', b'k'),
         Key::KpEqual => ('=', b'X'),
+        Key::KpSeparator => (',', b'l'),
         _ => return None,
     })
 }
@@ -447,6 +450,7 @@ fn kitty_u_code(key: Key) -> Option<u32> {
         Key::KpAdd => 57413,
         Key::KpEnter => 57414,
         Key::KpEqual => 57415,
+        Key::KpSeparator => 57416,
         _ => return None,
     })
 }
@@ -477,6 +481,10 @@ fn encode_kitty(
     let flags = modes.kitty_flags;
     let all = flags & KITTY_ALL_KEYS != 0;
     let disamb = all || flags & KITTY_DISAMBIGUATE != 0;
+    // Without the event-types flag only presses (and repeats, as presses) are reported.
+    if kind == KeyEventKind::Release && flags & KITTY_EVENTS == 0 {
+        return;
+    }
     let kind = if flags & KITTY_EVENTS != 0 {
         kind
     } else {
