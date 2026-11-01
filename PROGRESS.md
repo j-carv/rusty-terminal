@@ -168,3 +168,25 @@ Feito fora da ordem, sem ligar à janela (que vem no M5). Arquivos: `src/core/se
 - `Selection::{start(grid,pos,mode), update(grid,pos), extend(grid,pos), select_all, clear, validate(grid), is_active, is_empty, mode, range, col_range(line), contains(pos), text(grid, LineEnding), set_word_separators}`; modos `Simple/Word/Line/Block`; livres: `word_at`, `line_at`, `url_at`, `hyperlink_at` (OSC 8 -> URI), `hyperlink_span`. `extend` (Shift+clique) move a ponta mais próxima e mantém a outra (em bloco, o canto oposto). `text` junta linhas com soft-wrap sem quebra, apara brancos finais das linhas duras, pula spacers/fillers, mantém clusters; `LineEnding::{Lf, CrLf}`.
 - Sobrevive a rolagem e saída nova (coordenadas absolutas). `validate` limpa quando linhas foram descartadas, quando `resize_epoch` mudou (resize ou `reflow_step`; decisão: limpar em vez de remapear), quando a tela principal/alternativa foi trocada ou quando o texto de uma linha selecionada ainda na tela mudou (estilo sozinho não conta).
 - Lacunas conhecidas: sem regex nem seleção por semântica de shell; `url_at` só reconhece http/https/file/www; linha lógica com mais de 512 linhas de tela é juntada em pedaços; linhas abaixo da janela que não cabem num resize são descartadas (só células em branco coloridas na prática); linhas de histórico ainda pendentes de `reflow_step` aparecem cortadas/completadas na largura nova.
+
+## M12 — parte A (recursos e instalação)
+
+Feito fora da ordem, sem tocar em `src/`. Arquivos: `build.rs`, `build/rsrc.rs`, `res/`, `scripts/icon/`, `tests/resources.rs`,
+`scripts/install.ps1`, `scripts/uninstall.ps1`, `scripts/*.reg`, `docs/INSTALL.md`.
+
+- [x] Compilador de recursos sem crates e sem ferramentas externas (`build/rsrc.rs` -> objeto COFF `.rsrc`, ligado só ao binário)
+- [x] Manifesto: DPI per-monitor v2 (`dpiAwareness` + `dpiAware true/pm`), `activeCodePage` UTF-8, Windows 10/11, `asInvoker`
+- [x] Ícone `res/rterm.ico` (16, 20, 24, 32, 48 e 256 px PNG; 26,5 KB) e gerador reproduzível `scripts/icon/gen_icon.rs`
+- [x] `RT_VERSION` (ProductName "Rusty", FileDescription "Rusty terminal", versão de `CARGO_PKG_VERSION`)
+- [x] `tests/resources.rs` (puros + Wine: `FindResourceW`, `LoadImageW` 16..256, `VerQueryValueW`)
+- [x] `scripts/install.ps1` / `uninstall.ps1` (cópia, menu de contexto nas 3 chaves, atalhos `.lnk` escritos byte a byte sem COM, PATH opcional, idempotentes; só ASCII + modo estrito)
+- [x] `scripts/rusty-context-menu.reg` / `-remove.reg` (`REG_EXPAND_SZ` como `hex(2)`, gerados por `install-check.py --write`; `.gitattributes` mantém CRLF)
+- [x] `scripts/install-check.py`: layout do `.lnk` reconstruído e relido campo a campo, ordem das escritas e CLSID extraídos do `install.ps1`, constantes e `.reg` conferidos (`python3 -I scripts/install-check.py`)
+- [x] `docs/INSTALL.md` (instalação, desinstalação, terminal padrão do Windows 11 / alternativas, lista do que validar no Windows real)
+- [ ] Validar no Windows real: scripts em PS 5.1 e 7, `.lnk` sem `LinkTargetIDList`, MSVC `link.exe`, menu de contexto (ver `docs/INSTALL.md`)
+- [ ] Pendente em `src/` (outro dono): `--cwd` no `main.rs` e `LoadIconW`/`hIcon` no `window.rs`
+
+Notas:
+- `.exe` de release: 480 768 -> 509 952 bytes (+29 184: ícones 26,5 KB + manifesto + versão); limite < 1 MB.
+- GNU ld validado (Wine). MSVC `link.exe` e a janela usando o ícone (`LoadIconW` no `WNDCLASSEXW`, ver relatório) ficam para validar
+  no Windows real / quando `src/platform/window.rs` estiver livre.

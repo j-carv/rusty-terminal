@@ -1,0 +1,2 @@
+# regedit wants CRLF in .reg files (scripts/install-check.py checks the exact bytes).
+*.reg -text

@@ -1,0 +1,116 @@
+# Instalação do Rusty (Windows)
+
+Instalação por usuário: não precisa de administrador e não usa COM. Tudo que o instalador cria fica em `HKCU`, em
+`%LOCALAPPDATA%` e nas pastas do próprio usuário, e o desinstalador remove tudo.
+
+## Instalar
+
+1. Compile (ou use um `rterm.exe` já pronto): `cargo build --release`. O ícone, o manifesto e a versão já vão dentro do `.exe`
+   (ver `docs/ENVIRONMENT.md`).
+2. Na raiz do repositório, num PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+   O `-ExecutionPolicy Bypass` vale só para esse comando (scripts baixados da internet podem pedir `Unblock-File`).
+
+Opções do `install.ps1`:
+
+| Opção | Efeito |
+| --- | --- |
+| `-Source <caminho>` | `rterm.exe` a instalar. Padrão: ao lado do script, depois `target\release`, `target\x86_64-pc-windows-msvc\release`, `target\x86_64-pc-windows-gnu\release`. |
+| `-InstallDir <pasta>` | Destino. Padrão: `%LOCALAPPDATA%\Programs\Rusty`. |
+| `-Shell auto\|pwsh\|powershell\|cmd` | Shell aberto pelo menu de contexto. `auto` escolhe `pwsh`, depois `powershell`, depois `cmd`. |
+| `-Desktop` | Cria também o atalho na Área de Trabalho. |
+| `-AddToPath` | Acrescenta a pasta de instalação ao PATH do usuário (para digitar `rterm` em qualquer terminal ou no Win+R). |
+| `-NoContextMenu`, `-NoStartMenu` | Pulam o menu de contexto / o atalho do Menu Iniciar. |
+
+O script é idempotente: rodar de novo sobrescreve o que a execução anterior criou (use para atualizar o `.exe`; se o Rusty
+estiver aberto o script avisa para fechá-lo).
+
+## O que é criado e onde
+
+| Item | Local |
+| --- | --- |
+| Programa | `%LOCALAPPDATA%\Programs\Rusty\rterm.exe` e `uninstall.ps1` (cópia, para desinstalar sem o repositório) |
+| Menu "Abrir Rusty aqui" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
+| Atalho do Menu Iniciar | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Rusty.lnk` |
+| Atalho da Área de Trabalho (`-Desktop`) | `Rusty.lnk` na pasta Desktop do usuário (respeita OneDrive) |
+| PATH (`-AddToPath`) | valor `Path` em `HKCU\Environment` (mantido como `REG_EXPAND_SZ`) |
+
+Os atalhos `.lnk` são escritos byte a byte seguindo o MS-SHLLINK (cabeçalho + `LinkInfo` com `LocalBasePath` + nome, pasta de
+trabalho e ícone em UTF-16), sem `WScript.Shell`. Não há `LinkTargetIDList`; o Shell a reconstrói a partir do `LinkInfo`.
+O layout é conferido no Linux por `python3 -I scripts/install-check.py`, mas ainda não foi aberto num Windows real (ver abaixo).
+
+No Windows 11 o menu clássico fica em "Mostrar mais opções" (Shift+F10). Não dá para entrar no menu novo sem COM.
+
+### Como o diretório chega ao Rusty
+
+O `rterm` ainda **não tem** `--cwd`/`--dir`. Por isso o comando do menu passa o diretório dentro do `--cmd`:
+
+```text
+"...\rterm.exe" --cmd "pwsh.exe -NoLogo -NoExit -Command Set-Location -LiteralPath '%V'"
+"...\rterm.exe" --cmd "cmd.exe /k cd /d \"%V.\""            (com -Shell cmd)
+```
+
+`%V` é a pasta clicada. Limitações disso: um caminho com apóstrofo (`'`) quebra a forma do PowerShell; e `--cmd` troca o
+shell configurado em `[shell]` por essa linha. Quando existir `--cwd <pasta>` (pedido ao dono de `src/main.rs`), o comando
+passa a ser `rterm.exe --cwd "%V."` e usa o shell do `[shell]`, sem essas limitações.
+
+## Desinstalar
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
+```
+
+(ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
+Menu Iniciar e da Área de Trabalho, a entrada do PATH, `rterm.exe` e `uninstall.ps1` da pasta de instalação (a pasta só se
+ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido se foi usado na instalação (exceto
+ao rodar a cópia instalada). Arquivos de configuração do usuário não são tocados.
+
+## Alternativa com arquivos `.reg`
+
+Para quem prefere não rodar PowerShell: dê duplo clique em `scripts\rusty-context-menu.reg` (cria o menu) e em
+`scripts\rusty-context-menu-remove.reg` (remove). Eles assumem o `.exe` em `%LOCALAPPDATA%\Programs\Rusty\rterm.exe`
+(copie-o para lá antes) e abrem o Windows PowerShell 5.1 (`powershell.exe`).
+
+- Os caminhos usam `%LOCALAPPDATA%`, que só é expandido em valores `REG_EXPAND_SZ`; por isso `Icon` e `command` estão como
+  `hex(2):` (UTF-16 em hexadecimal). Não edite à mão: rode `python3 -I scripts/install-check.py --write` para regenerar
+  (ele também confere que o conteúdo bate com o `install.ps1`).
+- Os `.reg` não criam atalhos, não copiam o `.exe` e não mexem no PATH; para isso use o `install.ps1`.
+- Para outro shell edite o texto de `command` ou use `install.ps1 -Shell`.
+
+## Terminal padrão do Windows 11 (não suportado)
+
+Em Configurações > Sistema > Para desenvolvedores > Terminal, o Windows 11 deixa escolher o "aplicativo de terminal padrão".
+Isso só funciona com programas que implementam a interface COM de handoff do console (`ITerminalHandoff3`, `DelegationConsole`
+registrado em `HKCU\Console\%%Startup`). O projeto proíbe COM, então o Rusty **não** consegue ser o terminal padrão: abrir
+`powershell.exe` ou `cmd.exe` por um atalho, pelo Win+R ou por um programa continua usando a janela do conhost / Windows
+Terminal. Pelo mesmo motivo o Rusty não substitui o atalho do Win+X (esses itens executam o `wt.exe`/`powershell.exe` do
+sistema) nem aparece como "perfil" do Windows Terminal.
+
+Alternativas que funcionam sem COM:
+
+- **Menu Iniciar / pesquisa**: digite "Rusty" e abra; clique com o botão direito e "Fixar na barra de tarefas" (ou "Fixar em
+  Iniciar") para ter o ícone sempre à mão e abrir com Win+<número>.
+- **"Abrir Rusty aqui"** no Explorer (pastas, fundo de pasta e discos), que cobre o uso mais comum do terminal padrão.
+- **`-AddToPath`**: `rterm` no Win+R, no `cmd` ou em qualquer shell (use `start rterm` para abrir uma janela e voltar ao prompt).
+- **Atalho de teclado**: nas propriedades do `Rusty.lnk` do Menu Iniciar, o campo "Tecla de atalho" (ex.: Ctrl+Alt+T).
+- Terminais embutidos de editores (VS Code etc.) continuam usando o próprio painel.
+
+## Checagens feitas e o que falta validar num Windows real
+
+Feito aqui (Linux + Wine): `tests/resources.rs` (objeto COFF e recursos do `.exe` carregados pelo Windows loader do Wine:
+manifesto, ícones 16 a 256 px, versão) e `scripts/install-check.py` (layout do `.lnk` lido de volta campo a campo, constantes
+e `.reg` conferidos contra o `install.ps1`, scripts só ASCII, modo estrito, sem COM).
+
+Falta, num Windows 10/11 real (o container não tem PowerShell nem MSVC):
+
+1. Rodar `install.ps1` e `uninstall.ps1` duas vezes cada, em Windows PowerShell 5.1 e em PowerShell 7.
+2. Abrir o `Rusty.lnk` do Menu Iniciar (confere se o Shell aceita o `.lnk` sem `LinkTargetIDList`), fixar na barra de tarefas,
+   conferir ícone e destino nas propriedades. Se o Shell reclamar do `.lnk`, a correção é acrescentar o `LinkTargetIDList`.
+3. Testar o menu de contexto numa pasta, no fundo de uma pasta, num disco (`C:\`), com espaços no caminho e com `%` ou acentos.
+4. Compilar com `x86_64-pc-windows-msvc` (`link.exe`) e conferir o ícone no Explorer, o manifesto (DPI per-monitor v2, página de
+   código UTF-8) e a versão em Propriedades > Detalhes.
+5. `-AddToPath`: nova sessão enxerga `rterm`; o desinstalador remove só a entrada do Rusty.
