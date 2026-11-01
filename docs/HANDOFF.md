@@ -61,6 +61,8 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
   one-shot, focus events, print `m5-selection.png`. Display 106.
+- **M11 parte A** (Sonnet `high`): vazão do núcleo (parser + grid + scrollback): benchmarks `tests/throughput.rs`,
+  otimizações sem mudar comportamento, decisão de `opt-level` (tamanho < 1 MB vs vazão). Display 108.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
