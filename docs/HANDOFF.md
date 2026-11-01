@@ -35,15 +35,24 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 | M1 ConPTY headless | concluído (Wine 9: filho escreve no stdout herdado; `ResizePseudoConsole` = E_NOTIMPL — ver BLOCKED.md) |
 | M2 parser VT + grid | concluído (96 goldens, fuzz, Cell = 8 bytes) |
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
-| M3–M11 | pendentes |
+| M3 janela + GDI | em andamento na branch `agent` (M3.1 `--headless` com grid e M3.2 bindings user32/gdi32 commitados; janela, render, `--screenshot` e prints em curso) |
+| M6 núcleo (scrollback compacto + busca) | em andamento num worktree separado (merge pendente) |
+| M4, M5, M7–M12 | pendentes |
+
+**Última atualização:** 2026-11-01 — orquestrador.
+
+### Em voo agora (se a sessão cair, retomar assim)
+- M3: ver checklist do M3 em `PROGRESS.md`; arquivos não commitados na `agent` são trabalho em curso —
+  rodar `scripts/verify.sh`; se verde, commitar por tarefa; se não, terminar a tarefa correspondente.
+- M6 núcleo: branch `worktree-agent-*` local (não enviada); se perdida, refazer a partir do
+  prompt: armazenamento compacto (100k linhas < 8 MB), `display_offset`, busca através de linhas quebradas.
 
 ## Próximos passos
-1. Merge do M2; ligar o parser ao `--headless` (despejar grid em texto).
-2. M3: janela Win32 + GDI, DPI v2, double buffer, linhas sujas, cursor piscando só com foco; prints via `screenshot.sh`.
-3. M4/M5: ligar `core::input` às mensagens Win32 (VK → Key, mouse, seleção, clipboard, OSC 52).
-4. M6 scrollback compacto + busca; M7/M8 ligar `core::layout` (abas desenhadas em GDI, splits); M9 config + hot reload;
+1. M3: janela Win32 + GDI, DPI v2, double buffer, linhas sujas, cursor piscando só com foco; prints via `screenshot.sh`.
+2. M4/M5: ligar `core::input` às mensagens Win32 (VK → Key, mouse, seleção, clipboard, OSC 52).
+3. M6 scrollback compacto + busca; M7/M8 ligar `core::layout` (abas desenhadas em GDI, splits); M9 config + hot reload;
    M10 polimento de TUI; M11 performance + BENCHMARKS.md.
-5. M12 (pedido do usuário): pronto para substituir o terminal do PowerShell no dia a dia (ver abaixo).
+4. M12 (pedido do usuário): pronto para substituir o terminal do PowerShell no dia a dia (ver abaixo).
 
 ## M12 — Uso diário no lugar da janela do PowerShell (pedido do usuário)
 Objetivo do usuário: "sem bugs, responsividade incrível, fluidez surreal", dar para trocar a janela do
