@@ -31,6 +31,21 @@ Notas do M4.5: `sys/imm32.rs` carrega imm32 com `LoadLibraryW`/`GetProcAddress` 
 
 Notas do M4.6: a tecla é escrita no PTY dentro do laço de mensagens, assim que decidida, e a saída do programa é pintada por `UpdateWindow` logo depois de alimentar o terminal (caminho que já existia). `RTERM_LATENCY_LOG=1` (lida uma vez na abertura; sem a variável o custo é um `if`) liga `platform/latency.rs`: timestamp (`QueryPerformanceCounter`) no WM_KEYDOWN e linha `rterm: latency key-to-pixel N us` no stderr ao fim do BitBlt do WM_PAINT que mostra a próxima saída do PTY (um paint anterior à saída não conta; com várias teclas antes do eco vale a última); testado de ponta a ponta em `tests/window.rs`. O ponteiro some ao digitar (`SetCursor(NULL)` + `WM_SETCURSOR` na área cliente) e volta num `WM_MOUSEMOVE` com posição diferente da de quando sumiu (o sistema manda `WM_MOUSEMOVE` espúrio) ou ao perder o foco; sem teste automático (precisa de ponteiro real): validar no Windows. Cliques ainda não trazem o ponteiro de volta (mouse é do M5).
 
+## M5 — Mouse, seleção e clipboard na janela (em andamento)
+
+Aceite: arrastar seleciona e destaca; duplo/triplo clique = palavra/linha; Alt+arrastar = bloco; Shift+clique estende; copiar/colar
+pelos atalhos, Ctrl+C/Ctrl+V inteligentes e botão direito; programas com rastreio de mouse recebem os eventos (Shift força seleção local);
+roda do mouse rola a viewport, vira setas na tela alternativa ou botões 64-67 com rastreio; OSC 52 (escrita liberada, leitura negada);
+reflow preguiçoso depois do resize. Validação com mouse de verdade, DPI e clipboard do Windows fica para o Windows real.
+
+- [ ] 1. `platform/mouse.rs` puro: pixel -> célula, contagem de cliques (duplo/triplo), acumulador da roda (WHEEL_DELTA = 120), velocidade do auto-scroll; testes.
+- [ ] 2. Relatório de mouse (`encode_mouse`) nas mensagens WM_*BUTTON*/MOUSEMOVE/MOUSEWHEEL/MOUSEHWHEEL com SetCapture; roda: rastreio, setas na tela alternativa, viewport; ponteiro volta nos cliques.
+- [ ] 3. Seleção na janela (arrastar, palavra, linha, bloco, Shift+clique, auto-scroll por timer só durante o arrasto), destaque no renderizador, `validate` após o PTY, digitar limpa.
+- [ ] 4. Clipboard (`platform/clipboard.rs`, CF_UNICODETEXT): ações copy/paste, Ctrl+C/Ctrl+V inteligentes e botão direito configuráveis, paste por `encode_paste`, OSC 52 (escrita sim, leitura não, com limite de tamanho).
+- [ ] 5. Reflow depois do resize: `reflow_step(4096)` de um timer de um disparo de ~16 ms, sem timer quando nada pendente.
+- [ ] 6. Eventos de foco (`encode_focus` em WM_SETFOCUS/WM_KILLFOCUS com o modo 1004).
+- [ ] 7. Testes de janela (`tests/window.rs`) e print `docs/screenshots/m5-selection.png`.
+
 ## M0 — Esqueleto e verificação (concluído)
 
 - [x] Cargo.toml (`rterm`, deps vazias, release otimizado para tamanho, lib + bin)
