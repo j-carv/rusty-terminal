@@ -1,0 +1,3 @@
+# Erasing the right half of a wide character leaves no orphan lead.
+# size 6x3
+中文\e[1;2H\e[X

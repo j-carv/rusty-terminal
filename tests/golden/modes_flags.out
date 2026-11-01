@@ -1,0 +1,7 @@
+size 10x2
+cursor 0,0
+modes cursor-hidden cursor-steady app-cursor app-keypad bracketed-paste sync-output focus-events reverse-video alt-scroll mouse=normal mouse-enc=sgr
+--- text
+
+
+--- attrs

@@ -1,0 +1,3 @@
+# A wide character over two halves of two wide characters.
+# size 6x3
+中文\e[1;2H国

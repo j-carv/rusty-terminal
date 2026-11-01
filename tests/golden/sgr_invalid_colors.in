@@ -1,0 +1,3 @@
+# Out-of-range and truncated color forms are ignored without eating later codes.
+# size 20x2
+\e[38;5;300mA\e[1mB\e[38;5mC\e[99mD\e[0m

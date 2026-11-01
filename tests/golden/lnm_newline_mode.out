@@ -1,0 +1,8 @@
+size 10x3
+cursor 1,3
+modes newline
+--- text
+abc
+def
+
+--- attrs

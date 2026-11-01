@@ -1,0 +1,3 @@
+# Positions are relative to the region and clamped to it; CPR is relative too.
+# size 10x6
+\e[2;5r\e[?6hA\e[3;4HB\e[99;1HC\e[1;1HD\e[6n\e[?6l\e[6n

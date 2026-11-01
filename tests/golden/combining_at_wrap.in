@@ -1,0 +1,3 @@
+# A combining mark at pending wrap joins the last cell; the next char wraps.
+# size 5x2
+abcde\xcc\x81f

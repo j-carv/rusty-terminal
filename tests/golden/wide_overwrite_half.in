@@ -1,0 +1,3 @@
+# Overwriting half of a wide character blanks the other half.
+# size 6x3
+中文\e[1;2Hx\e[1;3Hy

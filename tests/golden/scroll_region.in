@@ -1,0 +1,3 @@
+# LF at the bottom margin scrolls only the region; nothing reaches the scrollback.
+# size 6x6
+\e[2;4rR0\r\nR1\r\nR2\r\nR3\r\nR4\r\nR5

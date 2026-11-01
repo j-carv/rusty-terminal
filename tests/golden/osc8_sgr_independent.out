@@ -1,0 +1,8 @@
+size 20x2
+cursor 0,3
+--- text
+abc
+
+--- attrs
+r0 c0 bold link=u
+r0 c1 link=u

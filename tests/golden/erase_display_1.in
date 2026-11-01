@@ -1,0 +1,3 @@
+# ED 1 erases from the start of the screen to the cursor, inclusive.
+# size 10x4
+AAAAAAAAAA\r\nBBBBBBBBBB\r\nCCCCCCCCCC\r\nDDDDDDDDDD\e[3;5H\e[1J

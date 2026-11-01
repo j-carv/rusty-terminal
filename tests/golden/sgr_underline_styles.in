@@ -1,0 +1,3 @@
+# Underline styles, SGR 21 and underline color (58/59).
+# size 20x2
+\e[4mA\e[21mB\e[4:3mC\e[4:0mD\e[4:4mE\e[4:5mF\e[4:2mG\e[24mH\e[58;5;9mI\e[4mJ\e[59mK\e[58:2::1:2:3mL

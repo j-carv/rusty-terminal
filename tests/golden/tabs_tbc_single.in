@@ -1,0 +1,3 @@
+# TBC 0 clears the stop at the cursor.
+# size 30x2
+\e[1;9H\e[g\r\tA

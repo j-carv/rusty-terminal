@@ -1,0 +1,8 @@
+size 20x2
+cursor 0,14
+--- text
+link plain two
+
+--- attrs
+r0 c0-3 link=http://a.b
+r0 c11-13 link=http://c.d linkid=x

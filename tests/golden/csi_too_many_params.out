@@ -1,0 +1,6 @@
+size 20x2
+cursor 1,19 pending-wrap
+--- text
+ab
+                   c
+--- attrs

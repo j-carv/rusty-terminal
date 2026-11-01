@@ -1,9 +1,17 @@
 //! Golden tests: `tests/golden/*.in` (escaped input bytes) against `*.out` (grid snapshot).
-//! See `tests/golden/README.md` for the file formats. The grid comparison is completed in M2;
-//! until then this harness validates that every case parses and has its `.out` file.
+//! See `tests/golden/README.md` for the file formats.
+//!
+//! Every case is run twice, fed whole and fed one byte at a time, and both snapshots must
+//! match the `.out` file; the grid invariants are checked as well.
+//! `UPDATE_GOLDEN=1 cargo test --test golden` rewrites the `.out` files: review the diff
+//! by hand, since the files must encode the correct (xterm) behavior.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use rterm::core::vt::Terminal;
+
+const DEFAULT_SIZE: (usize, usize) = (80, 24);
 
 /// Decodes the `.in` escape notation into raw bytes.
 /// Lines starting with `#` are comments; real newlines in the file are not input.
@@ -39,6 +47,132 @@ fn unescape(text: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Settings taken from `# key value` comment lines of an `.in` file.
+struct Directives {
+    size: (usize, usize),
+    scrollback: Option<usize>,
+    resize_after: Option<(usize, usize)>,
+}
+
+fn parse_size(text: &str) -> Result<(usize, usize), String> {
+    let (c, r) = text
+        .split_once('x')
+        .ok_or_else(|| format!("bad size {text:?}"))?;
+    let num = |s: &str| s.trim().parse::<usize>().map_err(|e| format!("{s:?}: {e}"));
+    Ok((num(c)?, num(r)?))
+}
+
+fn directives(text: &str) -> Result<Directives, String> {
+    let mut d = Directives {
+        size: DEFAULT_SIZE,
+        scrollback: None,
+        resize_after: None,
+    };
+    for line in text.lines().filter_map(|l| l.strip_prefix('#')) {
+        let mut words = line.split_whitespace();
+        match (words.next(), words.next()) {
+            (Some("size"), Some(v)) => d.size = parse_size(v)?,
+            (Some("scrollback"), Some(v)) => {
+                d.scrollback = Some(v.parse().map_err(|_| "bad scrollback")?)
+            }
+            (Some("resize"), Some(v)) => d.resize_after = Some(parse_size(v)?),
+            _ => {}
+        }
+    }
+    Ok(d)
+}
+
+/// Runs a case; `chunk` is the number of bytes fed per call.
+fn render(bytes: &[u8], d: &Directives, chunk: usize) -> Result<String, String> {
+    let mut term = Terminal::new(d.size.0, d.size.1);
+    if let Some(limit) = d.scrollback {
+        term.grid.set_scrollback_limit(limit);
+    }
+    for part in bytes.chunks(chunk.max(1)) {
+        term.feed(part);
+    }
+    if let Some((c, r)) = d.resize_after {
+        term.resize(c, r);
+    }
+    term.grid.check_invariants()?;
+    Ok(term.grid.snapshot())
+}
+
+fn run_case(input: &Path, update: bool) -> Result<(), String> {
+    let text = fs::read_to_string(input).map_err(|e| e.to_string())?;
+    let bytes = unescape(&text)?;
+    let d = directives(&text)?;
+    let whole = render(&bytes, &d, usize::MAX)?;
+    let split = render(&bytes, &d, 1)?;
+    if whole != split {
+        return Err(format!(
+            "output depends on chunking\n--- whole\n{whole}--- byte by byte\n{split}"
+        ));
+    }
+    let expected_path = input.with_extension("out");
+    if update {
+        fs::write(&expected_path, &whole).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let expected = fs::read_to_string(&expected_path).map_err(|e| {
+        format!(
+            "{}: {e} (run with UPDATE_GOLDEN=1 to create it)",
+            expected_path.display()
+        )
+    })?;
+    if expected != whole {
+        return Err(format!("--- expected\n{expected}--- actual\n{whole}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn golden_cases() {
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some_and(|v| v != "0");
+    let inputs = input_files();
+    assert!(!inputs.is_empty(), "no golden cases found");
+    let failures: Vec<String> = inputs
+        .iter()
+        .filter_map(|input| {
+            let name = input.file_name().unwrap().to_string_lossy().into_owned();
+            run_case(input, update)
+                .err()
+                .map(|e| format!("== {name}\n{e}"))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} golden case(s) failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn every_out_file_has_an_input() {
+    let dir = golden_dir();
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "out") {
+            assert!(
+                path.with_extension("in").exists(),
+                "orphan {}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn directive_parsing() {
+    let d = directives("# size 10x4\n# scrollback 5\n# resize 3x2\n# just a note\nabc").unwrap();
+    assert_eq!(d.size, (10, 4));
+    assert_eq!(d.scrollback, Some(5));
+    assert_eq!(d.resize_after, Some((3, 2)));
+    assert_eq!(directives("abc").unwrap().size, DEFAULT_SIZE);
+    assert!(directives("# size bogus").is_err());
+}
+
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -53,19 +187,6 @@ fn input_files() -> Vec<PathBuf> {
         .collect();
     files.sort();
     files
-}
-
-#[test]
-fn golden_cases() {
-    for input in input_files() {
-        let name = input.display();
-        let text = fs::read_to_string(&input).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let bytes = unescape(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let expected = input.with_extension("out");
-        assert!(expected.exists(), "{name}: missing {}", expected.display());
-        // M2: feed `bytes` to the parser + handler and compare the grid snapshot.
-        let _ = bytes;
-    }
 }
 
 #[test]

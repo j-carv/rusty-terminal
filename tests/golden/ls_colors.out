@@ -1,0 +1,10 @@
+size 20x3
+cursor 1,10
+--- text
+dir  file
+exec  link
+
+--- attrs
+r0 c0-2 fg=4 bold
+r1 c0-3 fg=2
+r1 c6-9 underline

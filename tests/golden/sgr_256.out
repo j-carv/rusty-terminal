@@ -1,0 +1,9 @@
+size 20x2
+cursor 0,4
+--- text
+ABCD
+
+--- attrs
+r0 c0 fg=196
+r0 c1 fg=196 bg=21
+r0 c2 fg=0 bg=255

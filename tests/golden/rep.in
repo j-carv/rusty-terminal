@@ -1,0 +1,3 @@
+# REP repeats the preceding character.
+# size 10x2
+x\e[4bY\e[b

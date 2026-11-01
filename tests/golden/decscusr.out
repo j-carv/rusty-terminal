@@ -1,0 +1,7 @@
+size 10x2
+cursor 0,0
+modes cursor-steady cursor=bar
+--- text
+
+
+--- attrs

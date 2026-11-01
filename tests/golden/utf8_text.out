@@ -1,0 +1,6 @@
+size 12x2
+cursor 0,11 pending-wrap
+--- text
+héllo 日本語
+
+--- attrs

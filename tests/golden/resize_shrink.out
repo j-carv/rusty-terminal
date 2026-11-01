@@ -1,0 +1,9 @@
+size 6x2
+cursor 1,4
+--- text
+row3
+row4
+--- attrs
+--- scrollback
+abcdef
+row2

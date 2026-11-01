@@ -1,0 +1,3 @@
+# OSC 8 links, with and without id.
+# size 20x2
+\e]8;;http://a.b\x07link\e]8;;\x07 plain \e]8;id=x;http://c.d\e\\two\e]8;;\e\\

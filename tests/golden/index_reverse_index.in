@@ -1,0 +1,3 @@
+# IND, RI and NEL against the margins.
+# size 6x4
+1\r\n2\r\n3\r\n4\e[2;3r\e[3;1H\eD\e[2;1H\eM\eM\e[1;1H\eM\e[4;1H\eEx

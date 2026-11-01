@@ -1,0 +1,7 @@
+size 5x3
+cursor 0,4 pending-wrap
+--- text
+abcde
+
+
+--- attrs

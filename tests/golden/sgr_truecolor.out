@@ -1,0 +1,13 @@
+size 20x2
+cursor 0,7
+--- text
+ABCDEFG
+
+--- attrs
+r0 c0 fg=#ff8000
+r0 c1 bg=#010203
+r0 c2 fg=#0a141e
+r0 c3 fg=#28323c
+r0 c4 bg=#070809
+r0 c5 fg=99
+r0 c6 fg=#010203 bold

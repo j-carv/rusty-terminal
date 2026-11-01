@@ -1,0 +1,3 @@
+# CSI > ... m and CSI ? ... m are not SGR.
+# size 20x2
+a\e[>4;1mb\e[?1mc

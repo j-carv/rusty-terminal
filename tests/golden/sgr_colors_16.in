@@ -1,0 +1,3 @@
+# Normal and bright colors, foreground and background.
+# size 20x2
+\e[30mA\e[31mB\e[37mC\e[90mD\e[97mE\e[39mF\e[40ma\e[41mb\e[47mc\e[100md\e[107me\e[49mf

@@ -1,0 +1,7 @@
+size 5x2
+cursor 0,4
+modes no-autowrap
+--- text
+abcdh
+
+--- attrs

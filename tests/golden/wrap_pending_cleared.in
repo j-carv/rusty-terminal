@@ -1,0 +1,3 @@
+# CUB and CR clear the pending wrap, so the next char overwrites instead of wrapping.
+# size 5x4
+abcde\e[Dx\r\nabcde\rY

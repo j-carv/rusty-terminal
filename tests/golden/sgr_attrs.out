@@ -1,0 +1,15 @@
+size 20x2
+cursor 0,10
+--- text
+BDIUKRHSOn
+
+--- attrs
+r0 c0 bold
+r0 c1 bold dim
+r0 c2 bold dim italic
+r0 c3 bold dim italic underline
+r0 c4 bold dim italic blink underline
+r0 c5 bold dim italic blink inverse underline
+r0 c6 bold dim italic blink inverse hidden underline
+r0 c7 bold dim italic blink inverse hidden strike underline
+r0 c8 bold dim italic blink inverse hidden strike overline underline

@@ -1,0 +1,3 @@
+# Scrolling on the alternate screen does not touch the scrollback.
+# size 5x2
+\e[?1049ha\r\nb\r\nc

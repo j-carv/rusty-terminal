@@ -1,0 +1,13 @@
+size 10x6
+cursor 0,0
+region 1-4
+--- text
+
+D
+
+   B
+C
+
+--- attrs
+--- responses
+\e[1;2R\e[1;1R

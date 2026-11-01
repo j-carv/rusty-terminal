@@ -1,0 +1,3 @@
+# Mode flags stored for the host.
+# size 10x2
+\e[?1h\e[?25l\e[?2004h\e[?2026h\e[?1004h\e[?1000h\e[?1006h\e=\e[?5h\e[?1007h\e[?12l
