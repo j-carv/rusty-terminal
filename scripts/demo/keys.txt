@@ -1,0 +1,122 @@
+# Key cases for scripts/demo/keyecho.sh (format: see keyinject.rs). The expected bytes live in
+# tests/keyboard_e2e.rs; this file is the list of what gets pressed.
+# Layout of the test X server: US. Ctrl+\ / Ctrl+^ are keyecho's own toggles (DECCKM / keypad).
+
+# --- text ---
+a | a
+shift-a | shift+a
+digit-1 | 1
+space | space
+two-letters | h i
+e-acute | text:é
+c-cedilla-tilde | text:ç text:ã
+# --- named keys ---
+enter | enter
+backspace | bs
+tab | tab
+shift-tab | shift+tab
+escape | esc
+up | up
+down | down
+right | right
+left | left
+home | home
+end | end
+insert | ins
+delete | del
+pageup | pgup
+pagedown | pgdn
+f1 | f1
+f2 | f2
+f3 | f3
+f4 | f4
+f5 | f5
+f6 | f6
+f7 | f7
+f8 | f8
+f9 | f9
+f10 | f10
+f11 | f11
+f12 | f12
+shift-f1 | shift+f1
+ctrl-f5 | ctrl+f5
+alt-f3 | alt+f3
+# --- Ctrl ---
+ctrl-a | ctrl+a
+ctrl-z | ctrl+z
+ctrl-space | ctrl+space
+ctrl-lbracket | ctrl+lbracket
+ctrl-shift-a | ctrl+shift+a
+ctrl-enter | ctrl+enter
+ctrl-bs | ctrl+bs
+ctrl-tab | ctrl+tab
+ctrl-minus | ctrl+minus
+ctrl-shift-minus | ctrl+shift+minus
+ctrl-2 | ctrl+2
+ctrl-shift-2 | ctrl+shift+2
+ctrl-8 | ctrl+8
+ctrl-1 | ctrl+1
+ctrl-comma | ctrl+comma
+ctrl-shift-tab | ctrl+shift+tab
+shift-enter | shift+enter
+shift-bs | shift+bs
+shift-space | shift+space
+shift-left | shift+left
+ctrl-insert | ctrl+ins
+# --- Alt ---
+alt-a | alt+a
+alt-shift-a | alt+shift+a
+alt-1 | alt+1
+alt-enter | alt+enter
+alt-bs | alt+bs
+alt-esc | alt+esc
+alt-alone | alt
+ctrl-alt-a | ctrl+alt+a
+# --- modified cursor keys ---
+ctrl-up | ctrl+up
+ctrl-left | ctrl+left
+ctrl-right | ctrl+right
+shift-up | shift+up
+alt-up | alt+up
+ctrl-shift-right | ctrl+shift+right
+ctrl-alt-down | ctrl+alt+down
+shift-home | shift+home
+ctrl-home | ctrl+home
+ctrl-end | ctrl+end
+ctrl-delete | ctrl+del
+alt-pageup | alt+pgup
+# --- numpad (NumLock on: the numpad sends VK_NUMPAD0..9) ---
+numlock-on | numlock
+kp0 | kp0
+kp5 | kp5
+kp9 | kp9
+kp-add | kpadd
+kp-sub | kpsub
+kp-mul | kpmul
+kp-div | kpdiv
+kp-dec | kpdec
+kp-enter | kpenter
+numlock-off | numlock
+# --- application cursor keys (DECCKM) ---
+decckm-on | ctrl+bslash wait:800
+up-app | up
+down-app | down
+right-app | right
+left-app | left
+home-app | home
+end-app | end
+ctrl-up-app | ctrl+up
+f1-app | f1
+decckm-off | ctrl+bslash wait:800
+up-normal-again | up
+# --- application keypad (DECKPAM) ---
+keypad-on | ctrl+shift+6 wait:800
+kp0-app | kp0
+kp5-app | kp5
+kp-add-app | kpadd
+kp-enter-app | kpenter
+kp-dec-app | kpdec
+keypad-off | ctrl+shift+6 wait:800
+kp0-normal-again | kp0
+# Wine 9 ends the console program (and the window) on 0x03: keep this case last.
+ctrl-c | ctrl+c

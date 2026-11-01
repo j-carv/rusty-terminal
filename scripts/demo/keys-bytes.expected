@@ -1,0 +1,25 @@
+a	61	61
+shift-a	41	41
+digit-1	31	31
+space	20	20
+two-letters	68 69	68 ; 69
+e-acute	C3 A9	C3 ; A9
+c-cedilla-tilde	C3 A7 C3 A3	C3 ; A7 ; C3 ; A3
+enter	0D	0D
+backspace	7F	08
+tab	09	09
+escape	1B	
+up	1B 5B 41	
+f1	1B 4F 50	
+ctrl-a	01	01
+ctrl-z	1A	1A
+ctrl-space	00	
+ctrl-bs	08	08
+alt-a	1B 61	61
+alt-1	1B 31	31
+ctrl-alt-a	1B 01	01
+ctrl-up	1B 5B 31 3B 35 41	
+decckm-on	1C	1C
+up-app	1B 4F 41	
+decckm-off	1C	1C
+up-normal-again	1B 5B 41	

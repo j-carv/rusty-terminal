@@ -53,3 +53,40 @@ Modelo:
   `working_set do rterm - working_set da janela vazia medida na hora`; o valor absoluto continua impresso. Em Windows real o
   `scripts/check-ram.ps1` segue comparando o valor absoluto com 10 MB e precisa ser validado la. **Decisao humana pendente**: aceitar
   o gate relativo sob Wine ou definir outro criterio.
+
+## [M4] Verificacao de teclado ponta a ponta sob Wine 9: o que o console host do Wine nao deixa ver (limitacoes do Wine, nao bloqueiam)
+- Data: 2026-11-01
+- O que foi tentado: `scripts/demo/check-keys.sh` roda o rterm real sob Wine+Xvfb com `keyecho.exe` dentro (programa de console que liga
+  `ENABLE_VIRTUAL_TERMINAL_INPUT` e lista o que le) e injeta teclas com `SendInput` (`keyinject.rs`: caminho de teclado de verdade, passa pelo
+  laco de mensagens, `route_key` e `TranslateMessage`; `PostMessage` nao serve porque nao muda o estado de `GetKeyState`, que o rterm usa para
+  Ctrl/Alt/Shift). Os bytes que o rterm escreve no PTY sao conferidos exatamente pelo log `RTERM_INPUT_LOG=1` (uma linha `rterm: input HH HH`
+  por escrita do usuario) e comparados com `scripts/demo/keys.expected` (109 casos); o que o programa de console enxerga fica em duas rodadas.
+- Erro (saida relevante), por limitacao:
+  1. **ESC e teclas sem caractere nao chegam por `ReadFile`.** O conhost do Wine 9 decodifica a entrada VT do pseudo console em registros de
+     tecla (`ESC [ A` vira `vk=26 ch=00`, `ESC O P` vira `vk=70`, `ESC` sozinho vira `vk=1B ch=00`) e, com `ENABLE_VIRTUAL_TERMINAL_INPUT`, o
+     `ReadFile` devolve so os caracteres desses registros. Em `scripts/demo/keys-bytes.expected`: `up`, `f1`, `ctrl-up`, `escape` e
+     `ctrl-space` (NUL) leem **nada**; `alt-a` (rterm enviou `1B 61`) le so `61`; `ctrl-alt-a` (`1B 01`) le `01`; `backspace` (`7F`) le `08`.
+     A resposta do terminal a `ESC [ 5 n` (`ESC [ 0 n`) chega como `5B 30 6E` (sem o ESC) em modo bytes e some em modo registros. Por isso a
+     rodada principal le **registros** (`ReadConsoleInputW`, `keys.expected`): lá `vk`, caractere e estado de Ctrl/Alt/Shift de cada tecla
+     batem com o que o rterm enviou (ex.: `ctrl-up` = `ESC [ 1 ; 5 A` aparece como `vk=26 ctl=08`), exceto que `ESC O A` e `ESC [ A` (modo
+     de cursor normal x aplicacao) sao o mesmo registro; essa diferenca so aparece no log de bytes do rterm, que a confere.
+  2. **Ctrl+C (`0x03`) mata o programa de console e a janela**, mesmo com `ENABLE_PROCESSED_INPUT` desligado (no Windows real, sem entrada
+     processada, o `0x03` e so um caractere). Depois do `03` o keyecho nao escreve mais nada (nem `DONE`) e o rterm sai com status 0 porque o
+     filho terminou; um `SetConsoleCtrlHandler` no filho nao evita. Por isso o caso `ctrl-c` e o ultimo de `keys.txt` e o esperado e
+     `03` enviado + `TIMEOUT` (o rterm enviou o byte certo; o resto nao e observavel).
+  3. **Pares substitutos injetados como `VK_PACKET` (emoji) nao viram `WM_CHAR`.** `SendInput` com `KEYEVENTF_UNICODE` de `U+1F600` (os dois
+     `u16`, no mesmo `SendInput` ou separados) nao produz nenhum `WM_CHAR` na janela (log de depuracao em `on_char` no teste; zero chamadas);
+     `U+00E9` e `U+00E7 U+00E3` funcionam (`C3 A9`, `C3 A7 C3 A3`). O tratamento de pares substitutos no rterm (`Utf16Assembler`) continua
+     coberto pelos testes unitarios e por `tests/window.rs` (que posta os dois `WM_CHAR` direto).
+  4. **`VK_NUMPAD0..9` nao geram texto com NumLock desligado** (estado inicial sob Xvfb): `ToUnicodeEx` devolve nada e o rterm nao envia
+     nada. O Windows real so envia `VK_NUMPAD0..9` com NumLock ligado (desligado manda `VK_INSERT`, ...), entao o injetor liga o NumLock
+     (`numlock`) antes de apertar o teclado numerico; `kp0` `kp5` `kp9` entao saem `30` `35` `39`.
+- Funciona e e verificado (assercoes que passam sob Wine): texto ASCII e acentuado (UTF-8: `é` = `C3 A9`), Shift+letra, Enter `0D`, Backspace `7F`,
+  Tab `09`, Shift+Tab `1B 5B 5A`, Esc `1B`, setas/Home/End/Insert/Delete/PgUp/PgDn, F1-F12, Shift/Ctrl/Alt+F, Ctrl+letra e pontuacao
+  (`ctrl+2` = `00`, `ctrl+8` = `7F`), Alt+tecla (`ESC` + tecla), Ctrl+Alt+letra, Ctrl/Shift/Alt+setas e Home/End/Delete/PgUp, teclado
+  numerico (NumLock ligado), modo de cursor de aplicacao (DECCKM: `ESC [ ? 1 h` escrito pelo filho **chega ao rterm** pelo conhost do
+  Wine e as setas passam a sair `ESC O A`; `ESC [ ? 1 l` volta ao normal) e teclado numerico de aplicacao (`ESC =`: `ESC O p` ...).
+  Ctrl+`-` e Ctrl+Shift+`-` nao enviam nada porque sao a acao `font_decrease` do config padrao (atalho consumido).
+- Hipotese: lacunas do conhost do Wine 9 (decodificacao VT de entrada incompleta em modo `ENABLE_VIRTUAL_TERMINAL_INPUT`, sinal de Ctrl+C
+  ignorando o modo, `NtUserSendInput` sem pares substitutos). Revalidar `keyecho.exe` no Windows real: la o modo bytes mostra `1B 5B 41` para a
+  seta (o `scripts/demo/keyecho.rs` ja serve, `keyecho.exe relatorio.txt`).
