@@ -50,7 +50,7 @@ Decisões do M1:
 
 Aceite: `dir`, `git log` e um TUI simples renderizam certo; RAM ociosa < 10 MB; CPU ociosa ~0%.
 
-- [ ] 1. `--headless` alimenta `vt::Terminal`, devolve `pending_responses` ao PTY (conhost envia DSR/DA no início e espera resposta) e imprime `grid.snapshot()` no fim; `tests/pty_headless.rs` atualizado.
+- [x] 1. `--headless` alimenta `vt::Terminal`, devolve `pending_responses` ao PTY (conhost envia DSR/DA no início e espera resposta) e imprime `grid.snapshot()` no fim; `tests/pty_headless.rs` atualizado.
 - [ ] 2. `src/sys/`: bindings user32/gdi32 (janela, mensagens, timers, DC/bitmap/DIB, fontes, texto, pincéis), DPI carregado dinamicamente (`GetProcAddress`) com fallback; testes de layout das structs.
 - [ ] 3. `platform/render.rs`: renderizador GDI (back-buffer persistente, linhas sujas, runs de mesmo estilo com um `ExtTextOutW` e `lpDx`, largas/clusters/negrito/itálico/sublinhado/tachado/inverso/dim/oculto, paleta 16+256+truecolor, cursor block/bar/underline/oco, fonte Cascadia→Consolas→Courier New com escala de DPI).
 - [ ] 4. `platform/window.rs`: janela + loop de mensagens (sem busy loop), notificador do PTY via `PostMessageW` com coalescência, `Terminal::feed` + respostas, invalidação só das linhas sujas (+ cursor antigo/novo), modo 2026 com timeout de 150 ms, título OSC, WM_SIZE → resize do grid + PTY, `WM_DPICHANGED`, saída do filho fecha a janela, teclado mínimo via `core::input`, cursor piscante com timer só com foco.

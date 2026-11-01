@@ -32,7 +32,33 @@ fn headless_dumps_child_output_and_exits_zero() {
     };
     let (out, _) = headless(cmd, 20_000);
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("marker123"), "stdout was {text:?}");
+    assert!(text.starts_with("size 80x25\n"), "stdout was {text:?}");
+    assert!(text.contains("--- text\n"), "stdout was {text:?}");
+    assert!(
+        text.lines().any(|l| l.trim_end() == "marker123"),
+        "stdout was {text:?}"
+    );
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn headless_snapshot_reflects_escape_sequences() {
+    // A file with raw escape bytes avoids cmd quoting trouble (`>CON` on Wine, see above).
+    let dir = std::env::temp_dir().join(format!("rterm-headless-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("seq.txt");
+    std::fs::write(
+        &file,
+        b"\x1b[2J\x1b[3;5H\x1b[1;31mred\x1b[0m ok\x1b]0;my title\x07",
+    )
+    .unwrap();
+    let redirect = if rterm::sys::is_wine() { " >CON" } else { "" };
+    let cmd = format!("cmd.exe /c type \"{}\"{redirect}", file.display());
+    let (out, _) = headless(&cmd, 20_000);
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("title \"my title\""), "stdout was {text:?}");
+    assert!(text.contains("r2 c4-6 fg=1 bold"), "stdout was {text:?}");
     assert_eq!(out.status.code(), Some(0));
 }
 

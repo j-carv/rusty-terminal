@@ -6,7 +6,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[cfg(windows)]
-use rterm::platform::pty::Pty;
+use rterm::platform::session::Session;
 #[cfg(windows)]
 use std::io::Write;
 use std::path::PathBuf;
@@ -23,7 +23,7 @@ const POLL: Duration = Duration::from_millis(20);
 enum Mode {
     /// Normal interactive window (default).
     Window,
-    /// ConPTY + parser without a window; dumps the grid as text.
+    /// ConPTY + parser without a window; prints the grid snapshot.
     Headless,
     /// Render the grid off-screen and save it as a BMP.
     Screenshot(PathBuf),
@@ -118,54 +118,58 @@ const EXIT_TIMEOUT: i32 = 124;
 #[cfg(windows)]
 const DRAIN_QUIET: Duration = Duration::from_millis(300);
 
-/// Runs `cmd` on a PTY and writes its raw output bytes to stdout until the child exits or
-/// `timeout` elapses. Returns the process exit status: 0 if the child exited, 124 on
-/// timeout, 1 if the PTY could not be started.
-///
-/// TODO(M2 merge): feed the bytes to the VT parser and dump the grid as text instead of
-/// (or next to) the raw bytes.
+/// Columns and rows of the headless terminal.
+#[cfg(windows)]
+const HEADLESS_SIZE: (u16, u16) = (80, 25);
+
+/// Runs `cmd` on a PTY, feeds its output to the VT terminal (answering the queries the child
+/// or conhost send) and prints the final grid snapshot to stdout once the child has exited
+/// and its output went quiet, or after `timeout`. Returns the process exit status: 0 if the
+/// child exited, 124 on timeout (the snapshot is still printed), 1 if the PTY could not be
+/// started or written to.
 #[cfg(windows)]
 fn headless(cmd: &str, timeout: Duration) -> i32 {
-    let pty = match Pty::spawn(cmd, 80, 25) {
-        Ok(p) => p,
+    let (cols, rows) = HEADLESS_SIZE;
+    let mut session = match Session::spawn(cmd, cols, rows, None) {
+        Ok(s) => s,
         Err(e) => {
             eprintln!("rterm: cannot start {cmd:?}: {e}");
             return 1;
         }
     };
     let deadline = Instant::now() + timeout;
-    let mut out = std::io::stdout().lock();
     let mut exited = false;
     let mut quiet_until = None;
-    loop {
-        let wait = match quiet_until {
-            Some(t) => t,
-            None => deadline,
-        };
+    let status = loop {
+        let wait = quiet_until.unwrap_or(deadline);
         let step = wait.saturating_duration_since(Instant::now()).min(POLL);
-        match pty.output().recv_timeout(step) {
+        match session.pty.output().recv_timeout(step) {
             Ok(chunk) => {
-                if out.write_all(&chunk).and_then(|()| out.flush()).is_err() {
-                    return 1;
+                if let Err(e) = session.feed(&chunk) {
+                    eprintln!("rterm: cannot write to the child: {e}");
+                    break 1;
                 }
                 if exited {
                     quiet_until = Some(Instant::now() + DRAIN_QUIET);
                 }
             }
-            Err(RecvTimeoutError::Disconnected) => return 0,
+            Err(RecvTimeoutError::Disconnected) => break 0,
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if !exited && pty.wait_exit(Duration::ZERO) {
+        if !exited && session.pty.wait_exit(Duration::ZERO) {
             exited = true;
             quiet_until = Some(Instant::now() + DRAIN_QUIET);
         }
         if exited && Instant::now() >= quiet_until.unwrap_or(deadline) {
-            return 0;
+            break 0;
         }
         if !exited && Instant::now() >= deadline {
-            return EXIT_TIMEOUT;
+            break EXIT_TIMEOUT;
         }
-    }
+    };
+    let snapshot = session.term.grid.snapshot();
+    let _ = std::io::stdout().write_all(snapshot.as_bytes());
+    status
 }
 
 /// Sleeps `ms` to let startup settle, then prints one parseable line.
