@@ -50,3 +50,14 @@ Decisões do M1:
 
 - Falha do `verify` por regressão de RAM > 10% em relação ao `BENCHMARKS.md` (PLAN.md, Testes): não implementado no M0 para não prender o baseline; fazer no M11 junto do passe de performance.
 - Os `.ps1` nunca foram executados (sem pwsh aqui): validar na primeira oportunidade em Windows.
+
+
+## Núcleo antecipado (input)
+
+`src/core/input.rs` (+ `src/core/input/tests.rs`) implementa a parte pura de M4/M5, sem Win32 e sem unsafe:
+- Tipos: `InputModes`, `Mods`, `Key`, `KeyEventKind`, `MouseTracking`, `MouseEncoding`, `Button`, `MouseKind`, `MouseEvent`.
+- Teclado: `encode_key`, `encode_key_event` (xterm legado + kitty flags 1/2/8/16), `kitty_query_response`. F13-F24 seguem a convenção xterm (Shift+F1-F12); com kitty usam 57376+. AltGr: a camada de plataforma deve passar o texto já resolvido como `Key::Char` sem ctrl/alt.
+- Colar/foco: `encode_paste` (CRLF/LF -> CR; bracketed remove `ESC[201~` repetidamente), `encode_focus`.
+- Mouse: `encode_mouse` (X10/1000/1002/1003; Default/UTF-8/SGR/SGR-pixels; dedupe de movimento por célula/pixel), `should_app_receive_mouse`.
+- Testes: tabela literal (~80 casos), modelo de referência independente (todas as teclas nomeadas x 16 modificadores x DECCKM x DECKPAM), kitty, paste, mouse com limites de coordenada.
+- Pendente na camada de plataforma: traduzir VK -> `Key`/`Mods`, pixels em `MouseEvent::pixel`, push/pop de flags kitty (`CSI > u`, `CSI < u`, `CSI = u`) no parser VT.
