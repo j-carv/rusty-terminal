@@ -6,3 +6,4 @@
 *.log
 # Prefixos do Wine criados por scripts de teste
 /.wine/
+.claude/
