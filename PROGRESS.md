@@ -38,7 +38,7 @@ pelos atalhos, Ctrl+C/Ctrl+V inteligentes e botão direito; programas com rastre
 roda do mouse rola a viewport, vira setas na tela alternativa ou botões 64-67 com rastreio; OSC 52 (escrita liberada, leitura negada);
 reflow preguiçoso depois do resize. Validação com mouse de verdade, DPI e clipboard do Windows fica para o Windows real.
 
-- [ ] 1. `platform/mouse.rs` puro: pixel -> célula, contagem de cliques (duplo/triplo), acumulador da roda (WHEEL_DELTA = 120), velocidade do auto-scroll; testes.
+- [x] 1. `platform/mouse.rs` puro: pixel -> célula, contagem de cliques (duplo/triplo), acumulador da roda (WHEEL_DELTA = 120), velocidade do auto-scroll; testes.
 - [ ] 2. Relatório de mouse (`encode_mouse`) nas mensagens WM_*BUTTON*/MOUSEMOVE/MOUSEWHEEL/MOUSEHWHEEL com SetCapture; roda: rastreio, setas na tela alternativa, viewport; ponteiro volta nos cliques.
 - [ ] 3. Seleção na janela (arrastar, palavra, linha, bloco, Shift+clique, auto-scroll por timer só durante o arrasto), destaque no renderizador, `validate` após o PTY, digitar limpa.
 - [ ] 4. Clipboard (`platform/clipboard.rs`, CF_UNICODETEXT): ações copy/paste, Ctrl+C/Ctrl+V inteligentes e botão direito configuráveis, paste por `encode_paste`, OSC 52 (escrita sim, leitura não, com limite de tamanho).
