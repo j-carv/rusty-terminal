@@ -1,0 +1,3 @@
+# Writing the last column does not wrap yet: the cursor shows pending-wrap.
+# size 5x3
+abcde

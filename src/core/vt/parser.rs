@@ -1,1 +1,921 @@
-//! VT state machine, Paul Williams style (M2).
+//! VT state machine, Paul Williams style (<https://vt100.net/emu/dec_ansi_parser>).
+//!
+//! The parser is byte oriented and keeps all its state between calls, so input can be
+//! split anywhere (inside UTF-8 sequences and inside escape sequences). In the ground
+//! state it decodes UTF-8 (invalid input yields U+FFFD, one per maximal invalid prefix,
+//! like `String::from_utf8_lossy`). Decoded C1 controls (U+0080..U+009F) act as 8-bit
+//! controls; raw 0x80..0x9F bytes are never controls because they are UTF-8 continuation bytes.
+
+/// Most parameter values (including subparameters) kept for one sequence; extras are dropped.
+pub const MAX_PARAMS: usize = 32;
+/// Most intermediate bytes (including a private marker) kept; more makes the sequence ignored.
+pub const MAX_INTERMEDIATES: usize = 3;
+/// Longest OSC payload kept, in bytes; the rest is dropped.
+pub const MAX_OSC_LEN: usize = 1 << 20;
+
+/// CSI / DCS parameters: groups separated by `;`, each holding one or more values
+/// separated by `:` (subparameters). Missing values read as 0. Values saturate at 65535.
+#[derive(Clone, Debug)]
+pub struct Params {
+    values: [u16; MAX_PARAMS],
+    starts: [u8; MAX_PARAMS],
+    used: usize,
+    groups: usize,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Params {
+    pub const fn new() -> Self {
+        Params {
+            values: [0; MAX_PARAMS],
+            starts: [0; MAX_PARAMS],
+            used: 0,
+            groups: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.used = 0;
+        self.groups = 0;
+    }
+
+    fn push_group(&mut self, v: u16) {
+        if self.used < MAX_PARAMS {
+            self.values[self.used] = v;
+            self.starts[self.groups] = self.used as u8;
+            self.used += 1;
+            self.groups += 1;
+        }
+    }
+
+    fn push_sub(&mut self, v: u16) {
+        if self.groups == 0 {
+            self.push_group(v);
+        } else if self.used < MAX_PARAMS {
+            self.values[self.used] = v;
+            self.used += 1;
+        }
+    }
+
+    /// Number of `;`-separated groups.
+    pub fn len(&self) -> usize {
+        self.groups
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups == 0
+    }
+
+    /// Values of group `i` (first value, then subparameters); empty if there is no such group.
+    pub fn group(&self, i: usize) -> &[u16] {
+        if i >= self.groups {
+            return &[];
+        }
+        let start = self.starts[i] as usize;
+        let end = if i + 1 < self.groups {
+            self.starts[i + 1] as usize
+        } else {
+            self.used
+        };
+        &self.values[start..end]
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &[u16]> {
+        (0..self.groups).map(|i| self.group(i))
+    }
+
+    /// First value of group `i`, 0 when missing.
+    pub fn raw(&self, i: usize) -> u16 {
+        self.group(i).first().copied().unwrap_or(0)
+    }
+
+    /// First value of group `i`, or `default` when missing or 0 (the usual VT convention).
+    pub fn arg(&self, i: usize, default: usize) -> usize {
+        match self.raw(i) {
+            0 => default,
+            v => v as usize,
+        }
+    }
+}
+
+/// Receiver of parser actions.
+pub trait Perform {
+    /// A printable character (already UTF-8 decoded).
+    fn print(&mut self, c: char);
+    /// A C0 control (or a decoded C1 control is routed through `esc_dispatch`).
+    fn execute(&mut self, byte: u8);
+    /// A complete CSI sequence. A private marker (`<=>?`) is the first intermediate.
+    fn csi_dispatch(&mut self, params: &Params, intermediates: &[u8], action: u8);
+    fn esc_dispatch(&mut self, intermediates: &[u8], byte: u8);
+    /// `params` is the OSC payload split on `;`.
+    fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool);
+    fn dcs_hook(&mut self, _params: &Params, _intermediates: &[u8], _action: u8) {}
+    fn dcs_put(&mut self, _byte: u8) {}
+    fn dcs_unhook(&mut self) {}
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Ground,
+    Escape,
+    EscapeIntermediate,
+    CsiEntry,
+    CsiParam,
+    CsiIntermediate,
+    CsiIgnore,
+    DcsEntry,
+    DcsParam,
+    DcsIntermediate,
+    DcsPassthrough,
+    DcsIgnore,
+    OscString,
+    SosPmApcString,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sep {
+    Group,
+    Sub,
+}
+
+pub struct Parser {
+    state: State,
+    params: Params,
+    /// Value being accumulated and whether any digit / separator was seen for this sequence.
+    acc: u32,
+    started: bool,
+    next_sep: Sep,
+    inter: [u8; MAX_INTERMEDIATES],
+    n_inter: usize,
+    /// Set when the sequence must not be dispatched (too many intermediates).
+    ignore: bool,
+    osc: Vec<u8>,
+    // UTF-8 decoder (WHATWG algorithm).
+    needed: u8,
+    seen: u8,
+    cp: u32,
+    lower: u8,
+    upper: u8,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Parser {
+    pub fn new() -> Self {
+        Parser {
+            state: State::Ground,
+            params: Params::new(),
+            acc: 0,
+            started: false,
+            next_sep: Sep::Group,
+            inter: [0; MAX_INTERMEDIATES],
+            n_inter: 0,
+            ignore: false,
+            osc: Vec::new(),
+            needed: 0,
+            seen: 0,
+            cp: 0,
+            lower: 0x80,
+            upper: 0xBF,
+        }
+    }
+
+    pub fn state(&self) -> State {
+        self.state
+    }
+
+    /// Feeds bytes; actions go to `p`. State persists across calls.
+    pub fn advance<P: Perform>(&mut self, bytes: &[u8], p: &mut P) {
+        for &b in bytes {
+            self.byte(b, p);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.params.clear();
+        self.acc = 0;
+        self.started = false;
+        self.next_sep = Sep::Group;
+        self.n_inter = 0;
+        self.ignore = false;
+    }
+
+    fn collect(&mut self, b: u8) {
+        if self.n_inter < MAX_INTERMEDIATES {
+            self.inter[self.n_inter] = b;
+            self.n_inter += 1;
+        } else {
+            self.ignore = true;
+        }
+    }
+
+    fn commit_param(&mut self) {
+        let v = self.acc.min(u16::MAX as u32) as u16;
+        match self.next_sep {
+            Sep::Group => self.params.push_group(v),
+            Sep::Sub => self.params.push_sub(v),
+        }
+        self.acc = 0;
+    }
+
+    /// Handles `0-9 ; :` in a parameter state.
+    fn param(&mut self, b: u8) {
+        self.started = true;
+        match b {
+            b'0'..=b'9' => self.acc = (self.acc * 10 + (b - b'0') as u32).min(u16::MAX as u32),
+            b';' => {
+                self.commit_param();
+                self.next_sep = Sep::Group;
+            }
+            _ => {
+                self.commit_param();
+                self.next_sep = Sep::Sub;
+            }
+        }
+    }
+
+    /// Finishes the parameter list before a dispatch.
+    fn finish_params(&mut self) {
+        if self.started {
+            self.commit_param();
+        }
+    }
+
+    fn byte<P: Perform>(&mut self, b: u8, p: &mut P) {
+        if self.state == State::Ground {
+            self.ground(b, p);
+            return;
+        }
+        match b {
+            0x18 | 0x1A => {
+                self.leave_string(p, false);
+                self.state = State::Ground;
+            }
+            0x1B => {
+                self.leave_string(p, true);
+                self.clear();
+                self.state = State::Escape;
+            }
+            _ => self.in_sequence(b, p),
+        }
+    }
+
+    /// Exit actions of the string states. `finish` dispatches the OSC (ESC \ terminator);
+    /// CAN / SUB abandon it.
+    fn leave_string<P: Perform>(&mut self, p: &mut P, finish: bool) {
+        match self.state {
+            State::OscString => {
+                if finish {
+                    self.dispatch_osc(p, false);
+                } else {
+                    self.reset_osc();
+                }
+            }
+            State::DcsPassthrough => p.dcs_unhook(),
+            _ => {}
+        }
+    }
+
+    fn reset_osc(&mut self) {
+        if self.osc.capacity() > 1 << 16 {
+            self.osc = Vec::new();
+        } else {
+            self.osc.clear();
+        }
+    }
+
+    fn dispatch_osc<P: Perform>(&mut self, p: &mut P, bell: bool) {
+        let parts: Vec<&[u8]> = self.osc.split(|&b| b == b';').collect();
+        p.osc_dispatch(&parts, bell);
+        drop(parts);
+        self.reset_osc();
+    }
+
+    // ----- ground state and UTF-8 -----
+
+    fn ground<P: Perform>(&mut self, b: u8, p: &mut P) {
+        if self.needed == 0 {
+            match b {
+                0x00..=0x7F => self.ascii(b, p),
+                0xC2..=0xDF => self.start_utf8(1, b & 0x1F),
+                0xE0..=0xEF => {
+                    if b == 0xE0 {
+                        self.lower = 0xA0;
+                    } else if b == 0xED {
+                        self.upper = 0x9F;
+                    }
+                    self.start_utf8(2, b & 0x0F);
+                }
+                0xF0..=0xF4 => {
+                    if b == 0xF0 {
+                        self.lower = 0x90;
+                    } else if b == 0xF4 {
+                        self.upper = 0x8F;
+                    }
+                    self.start_utf8(3, b & 0x07);
+                }
+                _ => p.print('\u{FFFD}'),
+            }
+            return;
+        }
+        if b < self.lower || b > self.upper {
+            self.reset_utf8();
+            p.print('\u{FFFD}');
+            self.ground(b, p);
+            return;
+        }
+        self.lower = 0x80;
+        self.upper = 0xBF;
+        self.cp = (self.cp << 6) | (b & 0x3F) as u32;
+        self.seen += 1;
+        if self.seen == self.needed {
+            let cp = self.cp;
+            self.reset_utf8();
+            // The ranges checked above guarantee a valid scalar value.
+            let c = char::from_u32(cp).unwrap_or('\u{FFFD}');
+            if (0x80..=0x9F).contains(&cp) {
+                self.c1(cp as u8, p);
+            } else {
+                p.print(c);
+            }
+        }
+    }
+
+    fn start_utf8(&mut self, needed: u8, cp: u8) {
+        self.needed = needed;
+        self.seen = 0;
+        self.cp = cp as u32;
+    }
+
+    fn reset_utf8(&mut self) {
+        self.needed = 0;
+        self.seen = 0;
+        self.cp = 0;
+        self.lower = 0x80;
+        self.upper = 0xBF;
+    }
+
+    fn ascii<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x1B => {
+                self.clear();
+                self.state = State::Escape;
+            }
+            0x20..=0x7E => p.print(b as char),
+            0x7F | 0x18 | 0x1A => {}
+            _ => p.execute(b),
+        }
+    }
+
+    /// A decoded C1 control (U+0080..U+009F) in the ground state.
+    fn c1<P: Perform>(&mut self, c: u8, p: &mut P) {
+        match c {
+            0x90 => {
+                self.clear();
+                self.state = State::DcsEntry;
+            }
+            0x9B => {
+                self.clear();
+                self.state = State::CsiEntry;
+            }
+            0x9D => {
+                self.reset_osc();
+                self.state = State::OscString;
+            }
+            0x98 | 0x9E | 0x9F => self.state = State::SosPmApcString,
+            0x84 => p.esc_dispatch(&[], b'D'),
+            0x85 => p.esc_dispatch(&[], b'E'),
+            0x88 => p.esc_dispatch(&[], b'H'),
+            0x8D => p.esc_dispatch(&[], b'M'),
+            _ => {}
+        }
+    }
+
+    // ----- escape sequences -----
+
+    fn in_sequence<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match self.state {
+            State::Escape => self.escape(b, p),
+            State::EscapeIntermediate => self.escape_intermediate(b, p),
+            State::CsiEntry => self.csi_entry(b, p),
+            State::CsiParam => self.csi_param(b, p),
+            State::CsiIntermediate => self.csi_intermediate(b, p),
+            State::CsiIgnore => match b {
+                0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+                0x40..=0x7E => self.state = State::Ground,
+                _ => {}
+            },
+            State::DcsEntry | State::DcsParam | State::DcsIntermediate => self.dcs_setup(b, p),
+            State::DcsPassthrough => {
+                if b != 0x7F {
+                    p.dcs_put(b);
+                }
+            }
+            State::DcsIgnore | State::SosPmApcString => {}
+            State::OscString => self.osc_byte(b, p),
+            State::Ground => {}
+        }
+    }
+
+    fn escape<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+            0x20..=0x2F => {
+                self.collect(b);
+                self.state = State::EscapeIntermediate;
+            }
+            0x50 => self.state = State::DcsEntry,
+            0x58 | 0x5E | 0x5F => self.state = State::SosPmApcString,
+            0x5B => self.state = State::CsiEntry,
+            0x5D => {
+                self.reset_osc();
+                self.state = State::OscString;
+            }
+            0x30..=0x7E => self.esc_dispatch(b, p),
+            0x7F => {}
+            _ => {
+                // A stray non-ASCII byte: drop the escape and treat it as text.
+                self.state = State::Ground;
+                self.ground(b, p);
+            }
+        }
+    }
+
+    fn escape_intermediate<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+            0x20..=0x2F => self.collect(b),
+            0x30..=0x7E => self.esc_dispatch(b, p),
+            0x7F => {}
+            _ => {
+                self.state = State::Ground;
+                self.ground(b, p);
+            }
+        }
+    }
+
+    fn esc_dispatch<P: Perform>(&mut self, b: u8, p: &mut P) {
+        if !self.ignore {
+            p.esc_dispatch(&self.inter[..self.n_inter], b);
+        }
+        self.state = State::Ground;
+    }
+
+    // ----- CSI -----
+
+    fn csi_dispatch<P: Perform>(&mut self, b: u8, p: &mut P) {
+        self.finish_params();
+        if !self.ignore {
+            p.csi_dispatch(&self.params, &self.inter[..self.n_inter], b);
+        }
+        self.state = State::Ground;
+    }
+
+    fn csi_entry<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+            0x20..=0x2F => {
+                self.collect(b);
+                self.state = State::CsiIntermediate;
+            }
+            0x30..=0x3B => {
+                self.param(b);
+                self.state = State::CsiParam;
+            }
+            0x3C..=0x3F => {
+                self.collect(b);
+                self.state = State::CsiParam;
+            }
+            0x40..=0x7E => self.csi_dispatch(b, p),
+            0x7F => {}
+            _ => self.state = State::CsiIgnore,
+        }
+    }
+
+    fn csi_param<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+            0x20..=0x2F => {
+                self.collect(b);
+                self.state = State::CsiIntermediate;
+            }
+            0x30..=0x3B => self.param(b),
+            0x3C..=0x3F => self.state = State::CsiIgnore,
+            0x40..=0x7E => self.csi_dispatch(b, p),
+            0x7F => {}
+            _ => self.state = State::CsiIgnore,
+        }
+    }
+
+    fn csi_intermediate<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x00..=0x17 | 0x19 | 0x1C..=0x1F => p.execute(b),
+            0x20..=0x2F => self.collect(b),
+            0x30..=0x3F => self.state = State::CsiIgnore,
+            0x40..=0x7E => self.csi_dispatch(b, p),
+            0x7F => {}
+            _ => self.state = State::CsiIgnore,
+        }
+    }
+
+    // ----- DCS (passed to the handler, which ignores it) -----
+
+    fn dcs_setup<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match (self.state, b) {
+            (_, 0x00..=0x17 | 0x19 | 0x1C..=0x1F | 0x7F) => {}
+            (State::DcsEntry | State::DcsParam, 0x30..=0x3B) => {
+                self.param(b);
+                self.state = State::DcsParam;
+            }
+            (State::DcsEntry, 0x3C..=0x3F) => {
+                self.collect(b);
+                self.state = State::DcsParam;
+            }
+            (State::DcsParam | State::DcsIntermediate, 0x3C..=0x3F)
+            | (State::DcsIntermediate, 0x30..=0x3B) => self.state = State::DcsIgnore,
+            (_, 0x20..=0x2F) => {
+                self.collect(b);
+                self.state = State::DcsIntermediate;
+            }
+            (_, 0x40..=0x7E) => {
+                self.finish_params();
+                if self.ignore {
+                    self.state = State::DcsIgnore;
+                } else {
+                    p.dcs_hook(&self.params, &self.inter[..self.n_inter], b);
+                    self.state = State::DcsPassthrough;
+                }
+            }
+            _ => self.state = State::DcsIgnore,
+        }
+    }
+
+    // ----- OSC -----
+
+    fn osc_byte<P: Perform>(&mut self, b: u8, p: &mut P) {
+        match b {
+            0x07 => {
+                self.dispatch_osc(p, true);
+                self.state = State::Ground;
+            }
+            0x00..=0x1F | 0x7F => {}
+            _ => {
+                if self.osc.len() < MAX_OSC_LEN {
+                    self.osc.push(b);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq, Clone)]
+    enum Ev {
+        Print(char),
+        Exec(u8),
+        Csi(Vec<Vec<u16>>, Vec<u8>, u8),
+        Esc(Vec<u8>, u8),
+        Osc(Vec<Vec<u8>>, bool),
+        Hook(Vec<Vec<u16>>, Vec<u8>, u8),
+        Put(u8),
+        Unhook,
+    }
+
+    #[derive(Default)]
+    struct Rec(Vec<Ev>);
+
+    impl Perform for Rec {
+        fn print(&mut self, c: char) {
+            self.0.push(Ev::Print(c));
+        }
+        fn execute(&mut self, b: u8) {
+            self.0.push(Ev::Exec(b));
+        }
+        fn csi_dispatch(&mut self, p: &Params, i: &[u8], a: u8) {
+            let groups = p.iter().map(|g| g.to_vec()).collect();
+            self.0.push(Ev::Csi(groups, i.to_vec(), a));
+        }
+        fn esc_dispatch(&mut self, i: &[u8], b: u8) {
+            self.0.push(Ev::Esc(i.to_vec(), b));
+        }
+        fn osc_dispatch(&mut self, p: &[&[u8]], bell: bool) {
+            self.0
+                .push(Ev::Osc(p.iter().map(|s| s.to_vec()).collect(), bell));
+        }
+        fn dcs_hook(&mut self, p: &Params, i: &[u8], a: u8) {
+            let groups = p.iter().map(|g| g.to_vec()).collect();
+            self.0.push(Ev::Hook(groups, i.to_vec(), a));
+        }
+        fn dcs_put(&mut self, b: u8) {
+            self.0.push(Ev::Put(b));
+        }
+        fn dcs_unhook(&mut self) {
+            self.0.push(Ev::Unhook);
+        }
+    }
+
+    fn run(bytes: &[u8]) -> (Vec<Ev>, State) {
+        let mut parser = Parser::new();
+        let mut rec = Rec::default();
+        parser.advance(bytes, &mut rec);
+        (rec.0, parser.state())
+    }
+
+    fn run_split(bytes: &[u8], at: usize) -> Vec<Ev> {
+        let mut parser = Parser::new();
+        let mut rec = Rec::default();
+        parser.advance(&bytes[..at], &mut rec);
+        parser.advance(&bytes[at..], &mut rec);
+        rec.0
+    }
+
+    fn csi(params: &[&[u16]], inter: &[u8], a: u8) -> Ev {
+        Ev::Csi(
+            params.iter().map(|g| g.to_vec()).collect(),
+            inter.to_vec(),
+            a,
+        )
+    }
+
+    #[test]
+    fn plain_text_and_controls() {
+        let (ev, st) = run(b"a\x07b\r\n");
+        assert_eq!(
+            ev,
+            [
+                Ev::Print('a'),
+                Ev::Exec(7),
+                Ev::Print('b'),
+                Ev::Exec(13),
+                Ev::Exec(10)
+            ]
+        );
+        assert_eq!(st, State::Ground);
+    }
+
+    #[test]
+    fn csi_basic_and_defaults() {
+        assert_eq!(run(b"\x1b[5A").0, [csi(&[&[5]], b"", b'A')]);
+        assert_eq!(run(b"\x1b[m").0, [csi(&[], b"", b'm')]);
+        // Trailing and leading empty parameters count as 0.
+        assert_eq!(run(b"\x1b[;5H").0, [csi(&[&[0], &[5]], b"", b'H')]);
+        assert_eq!(run(b"\x1b[1;H").0, [csi(&[&[1], &[0]], b"", b'H')]);
+    }
+
+    #[test]
+    fn csi_subparams() {
+        assert_eq!(
+            run(b"\x1b[38:2::1:2:3;4m").0,
+            [csi(&[&[38, 2, 0, 1, 2, 3], &[4]], b"", b'm')]
+        );
+        assert_eq!(run(b"\x1b[4:3m").0, [csi(&[&[4, 3]], b"", b'm')]);
+    }
+
+    #[test]
+    fn csi_private_and_intermediates() {
+        assert_eq!(run(b"\x1b[?25h").0, [csi(&[&[25]], b"?", b'h')]);
+        assert_eq!(run(b"\x1b[2 q").0, [csi(&[&[2]], b" ", b'q')]);
+        assert_eq!(run(b"\x1b[?2026$p").0, [csi(&[&[2026]], b"?$", b'p')]);
+        assert_eq!(run(b"\x1b[!p").0, [csi(&[], b"!", b'p')]);
+    }
+
+    #[test]
+    fn too_many_intermediates_is_ignored() {
+        let (ev, st) = run(b"\x1b[ !\"#m");
+        assert!(ev.is_empty());
+        assert_eq!(st, State::Ground);
+    }
+
+    #[test]
+    fn param_overflow_saturates() {
+        assert_eq!(run(b"\x1b[99999999999H").0, [csi(&[&[65535]], b"", b'H')]);
+    }
+
+    #[test]
+    fn too_many_params_are_clamped() {
+        let mut input = b"\x1b[".to_vec();
+        for _ in 0..100 {
+            input.extend_from_slice(b"1;");
+        }
+        input.push(b'm');
+        let (ev, _) = run(&input);
+        match &ev[0] {
+            Ev::Csi(groups, _, b'm') => assert_eq!(groups.len(), MAX_PARAMS),
+            other => panic!("unexpected {other:?}"),
+        }
+        // Subparameters count against the same limit.
+        let mut input = b"\x1b[1".to_vec();
+        for _ in 0..100 {
+            input.extend_from_slice(b":2");
+        }
+        input.push(b'm');
+        match &run(&input).0[0] {
+            Ev::Csi(groups, _, b'm') => assert_eq!(groups[0].len(), MAX_PARAMS),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn private_marker_after_params_is_ignored_sequence() {
+        let (ev, st) = run(b"\x1b[1?2hX");
+        assert_eq!(ev, [Ev::Print('X')]);
+        assert_eq!(st, State::Ground);
+    }
+
+    #[test]
+    fn controls_inside_csi_execute() {
+        let (ev, _) = run(b"\x1b[1\n;2H");
+        assert_eq!(ev, [Ev::Exec(10), csi(&[&[1], &[2]], b"", b'H')]);
+    }
+
+    #[test]
+    fn can_and_sub_abort_sequences() {
+        let (ev, st) = run(b"\x1b[12\x18A");
+        assert_eq!(ev, [Ev::Print('A')]);
+        assert_eq!(st, State::Ground);
+        let (ev, _) = run(b"\x1b]0;title\x1aB");
+        assert_eq!(ev, [Ev::Print('B')]);
+    }
+
+    #[test]
+    fn esc_restarts_a_sequence() {
+        let (ev, _) = run(b"\x1b[1\x1b[2J");
+        assert_eq!(ev, [csi(&[&[2]], b"", b'J')]);
+    }
+
+    #[test]
+    fn esc_dispatch_forms() {
+        assert_eq!(run(b"\x1b7").0, [Ev::Esc(vec![], b'7')]);
+        assert_eq!(run(b"\x1b(0").0, [Ev::Esc(vec![b'('], b'0')]);
+        assert_eq!(run(b"\x1b#8").0, [Ev::Esc(vec![b'#'], b'8')]);
+        assert_eq!(run(b"\x1bc").0, [Ev::Esc(vec![], b'c')]);
+    }
+
+    #[test]
+    fn osc_terminators() {
+        let osc = |s: &[&[u8]], bell| Ev::Osc(s.iter().map(|x| x.to_vec()).collect(), bell);
+        assert_eq!(run(b"\x1b]0;hi\x07").0, [osc(&[b"0", b"hi"], true)]);
+        assert_eq!(
+            run(b"\x1b]2;hi\x1b\\").0,
+            [osc(&[b"2", b"hi"], false), Ev::Esc(vec![], b'\\')]
+        );
+        // UTF-8 payload passes through untouched.
+        assert_eq!(
+            run("\x1b]0;h\u{e9}\x07".as_bytes()).0,
+            [osc(&[b"0", "h\u{e9}".as_bytes()], true)]
+        );
+    }
+
+    #[test]
+    fn osc_is_capped() {
+        let mut input = b"\x1b]52;c;".to_vec();
+        input.resize(input.len() + MAX_OSC_LEN + 1000, b'A');
+        input.push(0x07);
+        match &run(&input).0[0] {
+            Ev::Osc(parts, true) => assert_eq!(parts[2].len(), MAX_OSC_LEN - 5),
+            other => panic!("unexpected {:?}", other.clone()),
+        }
+    }
+
+    #[test]
+    fn dcs_is_passed_through_until_st() {
+        let (ev, st) = run(b"\x1bP1;2$qdata\x1b\\Z");
+        assert_eq!(
+            ev,
+            [
+                Ev::Hook(vec![vec![1], vec![2]], vec![b'$'], b'q'),
+                Ev::Put(b'd'),
+                Ev::Put(b'a'),
+                Ev::Put(b't'),
+                Ev::Put(b'a'),
+                Ev::Unhook,
+                Ev::Esc(vec![], b'\\'),
+                Ev::Print('Z')
+            ]
+        );
+        assert_eq!(st, State::Ground);
+    }
+
+    #[test]
+    fn sos_pm_apc_are_swallowed() {
+        let (ev, _) = run(b"\x1b_Gsomething\x07 more\x1b\\ok");
+        assert_eq!(ev, [Ev::Esc(vec![], b'\\'), Ev::Print('o'), Ev::Print('k')]);
+        assert_eq!(run(b"\x1bXjunk\x1b\\").0, [Ev::Esc(vec![], b'\\')]);
+    }
+
+    #[test]
+    fn c1_controls_from_utf8() {
+        // U+009B (C2 9B) is CSI; U+0085 is NEL.
+        assert_eq!(run(b"\xc2\x9b5A").0, [csi(&[&[5]], b"", b'A')]);
+        assert_eq!(run(b"\xc2\x85").0, [Ev::Esc(vec![], b'E')]);
+        // Raw 0x9B is an invalid UTF-8 byte, not CSI.
+        assert_eq!(
+            run(b"\x9b5A").0,
+            [Ev::Print('\u{FFFD}'), Ev::Print('5'), Ev::Print('A')]
+        );
+    }
+
+    fn printed(ev: &[Ev]) -> String {
+        ev.iter()
+            .map(|e| match e {
+                Ev::Print(c) => *c,
+                other => panic!("not a print: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn utf8_split_at_every_boundary() {
+        let text = "a\u{e9}\u{4e2d}\u{1F600}z\u{10FFFF}";
+        let bytes = text.as_bytes();
+        for at in 0..=bytes.len() {
+            assert_eq!(printed(&run_split(bytes, at)), text, "split at {at}");
+        }
+        // Byte by byte, too.
+        let mut parser = Parser::new();
+        let mut rec = Rec::default();
+        for b in bytes {
+            parser.advance(&[*b], &mut rec);
+        }
+        assert_eq!(printed(&rec.0), text);
+    }
+
+    #[test]
+    fn csi_split_at_every_boundary() {
+        let seq = b"x\x1b[38:2::10:20:30;1m\x1b]0;t\x07y";
+        let whole = run(seq).0;
+        for at in 0..=seq.len() {
+            assert_eq!(run_split(seq, at), whole, "split at {at}");
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_matches_lossy_decoding() {
+        // Keep away from C0, DEL and C2 (C1 controls): only the decoding is under test.
+        let mut rng = 0x2545F4914F6CDD1Du64;
+        let mut next = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        let pool: Vec<u8> = (0x20u8..0x7F)
+            .chain(0x80..=0xFF)
+            .filter(|&b| b != 0xC2)
+            .collect();
+        for _ in 0..2000 {
+            let len = (next() % 12) as usize + 1;
+            let mut bytes: Vec<u8> = (0..len)
+                .map(|_| pool[(next() % pool.len() as u64) as usize])
+                .collect();
+            // A trailing ASCII byte flushes an incomplete sequence, like end of input for lossy.
+            bytes.push(b'Z');
+            let expect: String = String::from_utf8_lossy(&bytes).into_owned();
+            let (ev, _) = run(&bytes);
+            assert_eq!(printed(&ev), expect, "input {bytes:02x?}");
+        }
+    }
+
+    #[test]
+    fn specific_invalid_utf8() {
+        let (ev, _) = run(b"\xc3(");
+        assert_eq!(ev, [Ev::Print('\u{FFFD}'), Ev::Print('(')]);
+        let (ev, _) = run(b"\xe2\x82");
+        assert_eq!(ev, []); // incomplete at the end: still waiting for more input
+        let (ev, _) = run(b"\xe2\x82\x1b[A");
+        assert_eq!(ev, [Ev::Print('\u{FFFD}'), csi(&[], b"", b'A')]);
+        // Overlong, surrogate and out-of-range encodings.
+        assert_eq!(printed(&run(b"\xc0\x80").0), "\u{FFFD}\u{FFFD}");
+        assert_eq!(printed(&run(b"\xed\xa0\x80").0), "\u{FFFD}\u{FFFD}\u{FFFD}");
+        assert_eq!(
+            printed(&run(b"\xf4\x90\x80\x80").0),
+            "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}"
+        );
+    }
+
+    #[test]
+    fn esc_in_ground_interrupts_utf8() {
+        let (ev, _) = run(b"\xe4\xb8\x1b[A");
+        assert_eq!(ev[0], Ev::Print('\u{FFFD}'));
+        assert_eq!(ev[1], csi(&[], b"", b'A'));
+    }
+
+    #[test]
+    fn non_ascii_in_csi_discards_the_sequence() {
+        let (ev, st) = run("\x1b[1\u{e9}mX".as_bytes());
+        assert_eq!(ev, [Ev::Print('X')]);
+        assert_eq!(st, State::Ground);
+    }
+}

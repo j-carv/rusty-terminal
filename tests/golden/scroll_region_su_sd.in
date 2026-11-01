@@ -1,0 +1,3 @@
+# SU/SD inside a region.
+# size 6x5
+A\r\nB\r\nC\r\nD\r\nE\e[2;4r\e[S\e[2T

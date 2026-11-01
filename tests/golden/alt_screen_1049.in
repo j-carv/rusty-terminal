@@ -1,0 +1,3 @@
+# 1049: save cursor, clear the alternate screen, restore on exit.
+# size 10x4
+main1\r\nmain2\e[?1049h\e[Halt\e[?1049l

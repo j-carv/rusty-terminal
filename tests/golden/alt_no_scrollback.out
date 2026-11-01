@@ -1,0 +1,7 @@
+size 5x2
+cursor 1,1
+modes alt-screen
+--- text
+b
+c
+--- attrs

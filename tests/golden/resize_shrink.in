@@ -1,0 +1,4 @@
+# Shrinking with the cursor on the last row pushes top lines to the scrollback.
+# size 10x4
+# resize 6x2
+abcdefghij\r\nrow2\r\nrow3\r\nrow4

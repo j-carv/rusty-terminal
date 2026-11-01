@@ -1,0 +1,3 @@
+# Huge counts are clamped to the screen.
+# size 8x3
+abc\r\ndef\r\nghi\e[2;1H\e[999L\e[999M\e[1;3H\e[999X

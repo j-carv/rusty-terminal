@@ -1,0 +1,3 @@
+# Setting and resetting returns to the defaults.
+# size 10x2
+\e[?1h\e[?1l\e[?25l\e[?25h\e[?2004h\e[?2004l\e[?1000h\e[?1002h\e[?1002l\e[?1000l\e[?1006h\e[?1006l\e=\e>\e[?2026h\e[?2026l\e[?1004h\e[?1004l

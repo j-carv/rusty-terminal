@@ -1,0 +1,3 @@
+# DECSCUSR 0 restores the default style.
+# size 10x2
+\e[5 q\e[0 q

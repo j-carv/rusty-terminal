@@ -1,0 +1,8 @@
+size 10x2
+cursor 0,0
+--- text
+
+
+--- attrs
+--- responses
+\e[?62;22c\e[?62;22c\e[>0;10;1c

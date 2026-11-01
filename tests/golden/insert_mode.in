@@ -1,0 +1,3 @@
+# IRM: typed characters push the rest of the line right.
+# size 10x2
+abcdef\e[1;3H\e[4hXY\e[4l

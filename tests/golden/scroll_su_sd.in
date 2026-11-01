@@ -1,0 +1,3 @@
+# SU/SD scroll the full-screen region; SU feeds the scrollback.
+# size 6x4
+1\r\n2\r\n3\r\n4\e[2S\e[1T

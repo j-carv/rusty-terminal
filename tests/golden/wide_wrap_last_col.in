@@ -1,0 +1,3 @@
+# A wide character that does not fit wraps to the next line.
+# size 5x3
+abcd中x

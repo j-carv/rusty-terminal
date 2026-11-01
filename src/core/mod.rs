@@ -7,5 +7,7 @@ pub mod grid;
 pub mod input;
 pub mod layout;
 pub mod scrollback;
+pub mod snapshot;
+pub mod style;
 pub mod vt;
 pub mod width;

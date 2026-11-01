@@ -1,0 +1,3 @@
+# OSC 0 / 2 set the title (BEL or ST), OSC 1 is ignored, ';' is kept.
+# size 20x2
+\e]1;icon\x07\e]0;first\x07\e]2;a;b é\e\\ok

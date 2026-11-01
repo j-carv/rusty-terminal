@@ -1,0 +1,3 @@
+# Unknown OSC codes are swallowed.
+# size 20x2
+a\e]4;1;rgb:ff/00/00\x07\e]10;?\x07\e]104\x07\e]777;notify;x\x07b

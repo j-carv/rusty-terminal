@@ -1,1 +1,1247 @@
-//! Cell grid, cursor and terminal modes; cells are at most 8 bytes (M2).
+//! Cell grid, cursor and terminal modes; cells are at most 8 bytes.
+//!
+//! `Grid` holds the whole visible state of a terminal session: the main and
+//! alternate screens, the cursor, modes, the style and cluster tables and the
+//! scrollback. The VT handler (`vt::handler`) drives it; the renderer only reads it.
+//!
+//! Cell layout: `ch` keeps the code point in the low 21 bits (or a cluster id when
+//! `CLUSTER` is set) and flag bits above; `style` indexes the [`StyleTable`].
+//! Wide characters occupy two cells: a lead with `WIDE` and a `SPACER` after it.
+//! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
+//! stays 8 bytes.
+
+use std::collections::HashMap;
+
+use crate::core::scrollback::Scrollback;
+use crate::core::style::{Color, Style, StyleTable};
+use crate::core::width::char_width;
+
+pub const CELL_WIDE: u32 = 1 << 21;
+pub const CELL_SPACER: u32 = 1 << 22;
+pub const CELL_CLUSTER: u32 = 1 << 23;
+const CP_MASK: u32 = (1 << 21) - 1;
+const ZWJ: char = '\u{200D}';
+/// Longest cluster (base plus combining marks) kept for one cell.
+const MAX_CLUSTER_CHARS: usize = 16;
+const MAX_LINKS: usize = 4096;
+const GC_MIN_TABLE: usize = 8192;
+pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Cell {
+    pub ch: u32,
+    pub style: u32,
+}
+
+impl Cell {
+    pub const fn new(c: char, style: u32) -> Cell {
+        Cell {
+            ch: c as u32,
+            style,
+        }
+    }
+
+    pub const fn blank(style: u32) -> Cell {
+        Cell::new(' ', style)
+    }
+
+    const fn spacer(style: u32) -> Cell {
+        Cell {
+            ch: CELL_SPACER | ' ' as u32,
+            style,
+        }
+    }
+
+    pub const fn is_wide(self) -> bool {
+        self.ch & CELL_WIDE != 0
+    }
+
+    pub const fn is_spacer(self) -> bool {
+        self.ch & CELL_SPACER != 0
+    }
+
+    pub const fn is_cluster(self) -> bool {
+        self.ch & CELL_CLUSTER != 0
+    }
+
+    /// Code point, or the cluster id when `is_cluster()`.
+    pub const fn payload(self) -> u32 {
+        self.ch & CP_MASK
+    }
+
+    /// A plain space in the default style.
+    pub const fn is_default_blank(self) -> bool {
+        self.ch == ' ' as u32 && self.style == 0
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub cells: Vec<Cell>,
+    /// The line continues on the next row (it was soft-wrapped, not ended by a newline).
+    pub wrapped: bool,
+}
+
+impl Row {
+    fn blank(cols: usize, style: u32) -> Row {
+        Row {
+            cells: vec![Cell::blank(style); cols],
+            wrapped: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Cursor {
+    pub row: usize,
+    pub col: usize,
+    /// The last column was written and the next printable wraps first (DECAWM "last column flag").
+    pub pending_wrap: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CursorShape {
+    #[default]
+    Block,
+    Underline,
+    Bar,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum MouseMode {
+    #[default]
+    Off,
+    /// `?9`: press only.
+    X10,
+    /// `?1000`: press and release.
+    Normal,
+    /// `?1002`: plus drag.
+    Button,
+    /// `?1003`: all motion.
+    Any,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum MouseEncoding {
+    #[default]
+    X10,
+    /// `?1005`
+    Utf8,
+    /// `?1006`
+    Sgr,
+    /// `?1015`
+    Urxvt,
+}
+
+/// Terminal modes the host needs to know about.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Modes {
+    /// DECAWM (`?7`), on by default.
+    pub autowrap: bool,
+    /// DECOM (`?6`).
+    pub origin: bool,
+    /// IRM (`CSI 4 h`).
+    pub insert: bool,
+    /// LNM (`CSI 20 h`): LF also returns the carriage.
+    pub newline: bool,
+    /// DECTCEM (`?25`), on by default.
+    pub cursor_visible: bool,
+    pub cursor_blink: bool,
+    pub cursor_shape: CursorShape,
+    /// DECCKM (`?1`).
+    pub app_cursor_keys: bool,
+    /// DECKPAM / DECKPNM.
+    pub app_keypad: bool,
+    pub mouse: MouseMode,
+    pub mouse_encoding: MouseEncoding,
+    pub bracketed_paste: bool,
+    /// Synchronized output (`?2026`).
+    pub sync_output: bool,
+    pub focus_events: bool,
+    /// DECSCNM (`?5`).
+    pub reverse_video: bool,
+    /// `?1007`: wheel scrolls the alt screen as arrow keys.
+    pub alt_scroll: bool,
+}
+
+impl Default for Modes {
+    fn default() -> Self {
+        Modes {
+            autowrap: true,
+            origin: false,
+            insert: false,
+            newline: false,
+            cursor_visible: true,
+            cursor_blink: true,
+            cursor_shape: CursorShape::Block,
+            app_cursor_keys: false,
+            app_keypad: false,
+            mouse: MouseMode::Off,
+            mouse_encoding: MouseEncoding::X10,
+            bracketed_paste: false,
+            sync_output: false,
+            focus_events: false,
+            reverse_video: false,
+            alt_scroll: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Charset {
+    #[default]
+    Ascii,
+    /// DEC Special Graphics (line drawing).
+    Graphics,
+}
+
+/// DEC Special Graphics glyphs for 0x5F..=0x7E.
+const GRAPHICS: [char; 32] = [
+    '\u{A0}', '\u{25C6}', '\u{2592}', '\u{2409}', '\u{240C}', '\u{240D}', '\u{240A}', '\u{B0}',
+    '\u{B1}', '\u{2424}', '\u{240B}', '\u{2518}', '\u{2510}', '\u{250C}', '\u{2514}', '\u{253C}',
+    '\u{23BA}', '\u{23BB}', '\u{2500}', '\u{23BC}', '\u{23BD}', '\u{251C}', '\u{2524}', '\u{2534}',
+    '\u{252C}', '\u{2502}', '\u{2264}', '\u{2265}', '\u{3C0}', '\u{2260}', '\u{A3}', '\u{B7}',
+];
+
+/// State saved by DECSC / `CSI s` and restored by DECRC / `CSI u`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SavedCursor {
+    row: usize,
+    col: usize,
+    pending_wrap: bool,
+    pen: Style,
+    origin: bool,
+    charsets: [Charset; 2],
+    gl: usize,
+}
+
+/// OSC 8 hyperlink target.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Link {
+    pub id: String,
+    pub uri: String,
+}
+
+/// An OSC 52 request for the platform layer. `data` is the base64 payload,
+/// or `"?"` for a query.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ClipboardRequest {
+    pub selection: String,
+    pub data: String,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ClusterTable {
+    items: Vec<String>,
+    map: HashMap<String, u32>,
+}
+
+impl ClusterTable {
+    fn intern(&mut self, s: &str) -> Option<u32> {
+        if let Some(&id) = self.map.get(s) {
+            return Some(id);
+        }
+        let id = self.items.len() as u32;
+        if id >= CP_MASK {
+            return None;
+        }
+        self.items.push(s.to_string());
+        self.map.insert(s.to_string(), id);
+        Some(id)
+    }
+}
+
+pub struct Grid {
+    pub(crate) cols: usize,
+    pub(crate) rows: usize,
+    pub(crate) main: Vec<Row>,
+    pub(crate) alt: Vec<Row>,
+    pub(crate) alt_active: bool,
+    pub(crate) cur: Cursor,
+    /// DECSC slots, one per screen (main, alternate).
+    pub(crate) saved: [Option<SavedCursor>; 2],
+    /// Scroll region, inclusive row indices.
+    pub(crate) top: usize,
+    pub(crate) bottom: usize,
+    tabs: Vec<bool>,
+    pub(crate) pen: Style,
+    pen_id: u32,
+    erase_id: u32,
+    pub(crate) styles: StyleTable,
+    clusters: ClusterTable,
+    pub(crate) links: Vec<Link>,
+    pub(crate) charsets: [Charset; 2],
+    pub(crate) gl: usize,
+    pub modes: Modes,
+    pub(crate) scrollback: Scrollback,
+    dirty: Vec<u64>,
+    pub(crate) last_char: Option<char>,
+    gc_limit: usize,
+    /// Bytes the platform must write back to the PTY (DSR, DA, ...).
+    pub pending_responses: Vec<u8>,
+    pub title: String,
+    pub title_changed: bool,
+    /// Number of BEL characters received since the host last reset it.
+    pub bell_count: u32,
+    pub clipboard_requests: Vec<ClipboardRequest>,
+}
+
+fn default_tabs(cols: usize) -> Vec<bool> {
+    (0..cols).map(|i| i % 8 == 0).collect()
+}
+
+/// Restores the wide-character invariant: every lead is followed by its spacer and
+/// every spacer follows a lead; leftover halves become blanks (keeping their style).
+pub(crate) fn fix_wide(cells: &mut [Cell]) {
+    for i in 0..cells.len() {
+        let c = cells[i];
+        let ok = if c.is_spacer() {
+            i > 0 && cells[i - 1].is_wide() && !cells[i - 1].is_spacer()
+        } else if c.is_wide() {
+            i + 1 < cells.len() && cells[i + 1].is_spacer()
+        } else {
+            true
+        };
+        if !ok {
+            cells[i] = Cell::blank(c.style);
+        }
+    }
+}
+
+/// Blanks the partner half of a wide character before cell `i` is overwritten.
+fn clear_fragment(cells: &mut [Cell], i: usize) {
+    let c = cells[i];
+    if c.is_spacer() {
+        if i > 0 {
+            cells[i - 1] = Cell::blank(cells[i - 1].style);
+        }
+    } else if c.is_wide() && i + 1 < cells.len() {
+        cells[i + 1] = Cell::blank(cells[i + 1].style);
+    }
+}
+
+impl Grid {
+    pub fn new(cols: usize, rows: usize) -> Grid {
+        let cols = cols.max(1);
+        let rows = rows.max(1);
+        let blank = |_| Row::blank(cols, 0);
+        let mut grid = Grid {
+            cols,
+            rows,
+            main: (0..rows).map(blank).collect(),
+            alt: (0..rows).map(blank).collect(),
+            alt_active: false,
+            cur: Cursor::default(),
+            saved: [None, None],
+            top: 0,
+            bottom: rows - 1,
+            tabs: default_tabs(cols),
+            pen: Style::default(),
+            pen_id: 0,
+            erase_id: 0,
+            styles: StyleTable::new(),
+            clusters: ClusterTable::default(),
+            links: Vec::new(),
+            charsets: [Charset::Ascii; 2],
+            gl: 0,
+            modes: Modes::default(),
+            scrollback: Scrollback::new(DEFAULT_SCROLLBACK_LINES),
+            dirty: Vec::new(),
+            last_char: None,
+            gc_limit: GC_MIN_TABLE,
+            pending_responses: Vec::new(),
+            title: String::new(),
+            title_changed: false,
+            bell_count: 0,
+            clipboard_requests: Vec::new(),
+        };
+        grid.mark_all_dirty();
+        grid
+    }
+
+    // ----- read access -----
+
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    pub fn cursor(&self) -> Cursor {
+        self.cur
+    }
+
+    pub fn is_alt_screen(&self) -> bool {
+        self.alt_active
+    }
+
+    /// Scroll region as inclusive `(top, bottom)` row indices.
+    pub fn scroll_region(&self) -> (usize, usize) {
+        (self.top, self.bottom)
+    }
+
+    pub fn row(&self, r: usize) -> &Row {
+        &self.screen()[r]
+    }
+
+    pub fn cell(&self, row: usize, col: usize) -> Cell {
+        self.screen()[row].cells[col]
+    }
+
+    pub fn style(&self, id: u32) -> &Style {
+        self.styles.get(id)
+    }
+
+    /// Hyperlink for `Style::link` (1-based).
+    pub fn link(&self, id: u32) -> Option<&Link> {
+        (id as usize).checked_sub(1).and_then(|i| self.links.get(i))
+    }
+
+    pub fn scrollback(&self) -> &Scrollback {
+        &self.scrollback
+    }
+
+    pub fn set_scrollback_limit(&mut self, lines: usize) {
+        self.scrollback.set_limit(lines);
+    }
+
+    /// Appends the text shown in `cell` (base character plus combining marks) to `out`.
+    /// Spacer cells add nothing.
+    pub fn push_cell_text(&self, cell: Cell, out: &mut String) {
+        if cell.is_spacer() {
+            return;
+        }
+        if cell.is_cluster() {
+            if let Some(s) = self.clusters.items.get(cell.payload() as usize) {
+                out.push_str(s);
+            }
+        } else {
+            out.push(char::from_u32(cell.payload()).unwrap_or(' '));
+        }
+    }
+
+    pub fn style_table_len(&self) -> usize {
+        self.styles.len()
+    }
+
+    // ----- dirty tracking -----
+
+    pub fn mark_dirty(&mut self, row: usize) {
+        if let Some(w) = self.dirty.get_mut(row / 64) {
+            *w |= 1 << (row % 64);
+        }
+    }
+
+    pub fn mark_all_dirty(&mut self) {
+        self.dirty = vec![u64::MAX; self.rows.div_ceil(64)];
+    }
+
+    pub fn is_dirty(&self, row: usize) -> bool {
+        self.dirty
+            .get(row / 64)
+            .is_some_and(|w| w & (1 << (row % 64)) != 0)
+    }
+
+    pub fn dirty_rows(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.rows).filter(|&r| self.is_dirty(r))
+    }
+
+    pub fn any_dirty(&self) -> bool {
+        self.dirty_rows().next().is_some()
+    }
+
+    pub fn clear_dirty(&mut self) {
+        self.dirty.iter_mut().for_each(|w| *w = 0);
+    }
+
+    // ----- internals -----
+
+    fn screen(&self) -> &Vec<Row> {
+        if self.alt_active {
+            &self.alt
+        } else {
+            &self.main
+        }
+    }
+
+    fn screen_mut(&mut self) -> &mut Vec<Row> {
+        if self.alt_active {
+            &mut self.alt
+        } else {
+            &mut self.main
+        }
+    }
+
+    fn blank(&self) -> Cell {
+        Cell::blank(self.erase_id)
+    }
+
+    /// Re-interns the pen after an SGR / OSC 8 change. Erased cells get only its background (BCE).
+    pub(crate) fn sync_pen(&mut self) {
+        self.pen_id = self.styles.intern(self.pen);
+        self.erase_id = if self.pen.bg == Color::Default {
+            0
+        } else {
+            self.styles.intern(Style {
+                bg: self.pen.bg,
+                ..Style::default()
+            })
+        };
+    }
+
+    // ----- cursor movement -----
+
+    /// Absolute move in screen coordinates, clamped; clears the pending wrap.
+    pub(crate) fn move_to(&mut self, row: usize, col: usize) {
+        self.cur.row = row.min(self.rows - 1);
+        self.cur.col = col.min(self.cols - 1);
+        self.cur.pending_wrap = false;
+    }
+
+    /// CUP: 0-based `row`/`col`, relative to the scroll region when DECOM is on.
+    pub(crate) fn move_to_origin_relative(&mut self, row: usize, col: usize) {
+        let (base, limit) = if self.modes.origin {
+            (self.top, self.bottom)
+        } else {
+            (0, self.rows - 1)
+        };
+        self.move_to(base.saturating_add(row).min(limit), col);
+    }
+
+    pub(crate) fn home(&mut self) {
+        let row = if self.modes.origin { self.top } else { 0 };
+        self.move_to(row, 0);
+    }
+
+    /// CUU: stops at the top margin when starting inside the scroll region.
+    pub(crate) fn cursor_up(&mut self, n: usize) {
+        let floor = if self.cur.row >= self.top {
+            self.top
+        } else {
+            0
+        };
+        self.cur.row = self.cur.row.saturating_sub(n).max(floor);
+        self.cur.pending_wrap = false;
+    }
+
+    /// CUD: stops at the bottom margin when starting inside the scroll region.
+    pub(crate) fn cursor_down(&mut self, n: usize) {
+        let ceil = if self.cur.row <= self.bottom {
+            self.bottom
+        } else {
+            self.rows - 1
+        };
+        self.cur.row = self.cur.row.saturating_add(n).min(ceil);
+        self.cur.pending_wrap = false;
+    }
+
+    pub(crate) fn cursor_forward(&mut self, n: usize) {
+        self.cur.col = self.cur.col.saturating_add(n).min(self.cols - 1);
+        self.cur.pending_wrap = false;
+    }
+
+    pub(crate) fn cursor_back(&mut self, n: usize) {
+        self.cur.col = self.cur.col.saturating_sub(n);
+        self.cur.pending_wrap = false;
+    }
+
+    pub(crate) fn carriage_return(&mut self) {
+        self.cur.col = 0;
+        self.cur.pending_wrap = false;
+    }
+
+    pub(crate) fn tab_forward(&mut self, n: usize) {
+        let mut col = self.cur.col;
+        for _ in 0..n.min(self.cols) {
+            col = (col + 1..self.cols)
+                .find(|&i| self.tabs[i])
+                .unwrap_or(self.cols - 1);
+        }
+        self.set_col_keep_pending(col);
+    }
+
+    pub(crate) fn tab_back(&mut self, n: usize) {
+        let mut col = self.cur.col;
+        for _ in 0..n.min(self.cols) {
+            col = (0..col).rev().find(|&i| self.tabs[i]).unwrap_or(0);
+        }
+        self.set_col_keep_pending(col);
+    }
+
+    fn set_col_keep_pending(&mut self, col: usize) {
+        if col != self.cur.col {
+            self.cur.col = col;
+            self.cur.pending_wrap = false;
+        }
+    }
+
+    pub(crate) fn set_tab(&mut self) {
+        self.tabs[self.cur.col] = true;
+    }
+
+    pub(crate) fn clear_tab(&mut self) {
+        self.tabs[self.cur.col] = false;
+    }
+
+    pub(crate) fn clear_all_tabs(&mut self) {
+        self.tabs.fill(false);
+    }
+
+    /// IND: down one line, scrolling the region at the bottom margin.
+    pub(crate) fn index(&mut self) {
+        self.cur.pending_wrap = false;
+        if self.cur.row == self.bottom {
+            self.scroll_up(1);
+        } else if self.cur.row + 1 < self.rows {
+            self.cur.row += 1;
+        }
+    }
+
+    /// RI: up one line, scrolling the region down at the top margin.
+    pub(crate) fn reverse_index(&mut self) {
+        self.cur.pending_wrap = false;
+        if self.cur.row == self.top {
+            self.scroll_down(1);
+        } else if self.cur.row > 0 {
+            self.cur.row -= 1;
+        }
+    }
+
+    // ----- scrolling -----
+
+    /// Scrolls the region up; lines leaving a full-screen main region go to the scrollback.
+    pub(crate) fn scroll_up(&mut self, n: usize) {
+        let (top, bottom, cols) = (self.top, self.bottom, self.cols);
+        let n = n.min(bottom - top + 1);
+        if n == 0 {
+            return;
+        }
+        let blank = self.blank();
+        let keep = !self.alt_active && top == 0 && bottom == self.rows - 1;
+        let screen = if self.alt_active {
+            &mut self.alt
+        } else {
+            &mut self.main
+        };
+        screen[top..=bottom].rotate_left(n);
+        for row in &mut screen[bottom + 1 - n..=bottom] {
+            // After the rotation these are the rows that just left the top.
+            if keep {
+                let cells = std::mem::replace(&mut row.cells, vec![blank; cols]);
+                let wrapped = std::mem::replace(&mut row.wrapped, false);
+                self.scrollback.push(Row { cells, wrapped });
+            } else {
+                row.cells.fill(blank);
+                row.wrapped = false;
+            }
+        }
+        (top..=bottom).for_each(|r| self.mark_dirty(r));
+    }
+
+    pub(crate) fn scroll_down(&mut self, n: usize) {
+        let (top, bottom) = (self.top, self.bottom);
+        let n = n.min(bottom - top + 1);
+        if n == 0 {
+            return;
+        }
+        let blank = self.blank();
+        let screen = self.screen_mut();
+        screen[top..=bottom].rotate_right(n);
+        for row in &mut screen[top..top + n] {
+            row.cells.fill(blank);
+            row.wrapped = false;
+        }
+        (top..=bottom).for_each(|r| self.mark_dirty(r));
+    }
+
+    /// IL: only when the cursor is inside the scroll region.
+    pub(crate) fn insert_lines(&mut self, n: usize) {
+        let (row, bottom) = (self.cur.row, self.bottom);
+        if row < self.top || row > bottom {
+            return;
+        }
+        let n = n.min(bottom - row + 1);
+        let blank = self.blank();
+        let screen = self.screen_mut();
+        screen[row..=bottom].rotate_right(n);
+        for r in &mut screen[row..row + n] {
+            r.cells.fill(blank);
+            r.wrapped = false;
+        }
+        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.carriage_return();
+    }
+
+    /// DL: only when the cursor is inside the scroll region.
+    pub(crate) fn delete_lines(&mut self, n: usize) {
+        let (row, bottom) = (self.cur.row, self.bottom);
+        if row < self.top || row > bottom {
+            return;
+        }
+        let n = n.min(bottom - row + 1);
+        let blank = self.blank();
+        let screen = self.screen_mut();
+        screen[row..=bottom].rotate_left(n);
+        for r in &mut screen[bottom + 1 - n..=bottom] {
+            r.cells.fill(blank);
+            r.wrapped = false;
+        }
+        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.carriage_return();
+    }
+
+    /// DECSTBM with 0-based inclusive margins. Invalid ranges are ignored.
+    pub(crate) fn set_scroll_region(&mut self, top: usize, bottom: usize) {
+        if top < bottom && bottom < self.rows {
+            self.top = top;
+            self.bottom = bottom;
+            self.home();
+        }
+    }
+
+    // ----- erasing and editing -----
+
+    fn blank_rows(&mut self, from: usize, to: usize) {
+        let blank = self.blank();
+        for r in from..to.min(self.rows) {
+            let row = &mut self.screen_mut()[r];
+            row.cells.fill(blank);
+            row.wrapped = false;
+            self.mark_dirty(r);
+        }
+    }
+
+    fn erase_cells(&mut self, row: usize, from: usize, to: usize) {
+        let blank = self.blank();
+        let line = &mut self.screen_mut()[row];
+        let to = to.min(line.cells.len());
+        if from >= to {
+            return;
+        }
+        line.cells[from..to].fill(blank);
+        fix_wide(&mut line.cells);
+        if to == line.cells.len() {
+            line.wrapped = false;
+        }
+        self.mark_dirty(row);
+    }
+
+    /// ED. Mode 3 clears the scrollback.
+    pub(crate) fn erase_display(&mut self, mode: usize) {
+        let (row, col) = (self.cur.row, self.cur.col);
+        self.cur.pending_wrap = false;
+        match mode {
+            0 => {
+                self.erase_cells(row, col, self.cols);
+                self.blank_rows(row + 1, self.rows);
+            }
+            1 => {
+                self.blank_rows(0, row);
+                self.erase_cells(row, 0, col + 1);
+            }
+            2 => self.blank_rows(0, self.rows),
+            3 => self.scrollback.clear(),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn erase_line(&mut self, mode: usize) {
+        let (row, col) = (self.cur.row, self.cur.col);
+        self.cur.pending_wrap = false;
+        match mode {
+            0 => self.erase_cells(row, col, self.cols),
+            1 => self.erase_cells(row, 0, col + 1),
+            2 => self.erase_cells(row, 0, self.cols),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn erase_chars(&mut self, n: usize) {
+        let (row, col) = (self.cur.row, self.cur.col);
+        self.cur.pending_wrap = false;
+        self.erase_cells(row, col, col.saturating_add(n));
+    }
+
+    pub(crate) fn insert_chars(&mut self, n: usize) {
+        let (row, col) = (self.cur.row, self.cur.col);
+        self.cur.pending_wrap = false;
+        let blank = self.blank();
+        let cells = &mut self.screen_mut()[row].cells;
+        let n = n.min(cells.len() - col);
+        cells[col..].rotate_right(n);
+        cells[col..col + n].fill(blank);
+        fix_wide(cells);
+        self.mark_dirty(row);
+    }
+
+    pub(crate) fn delete_chars(&mut self, n: usize) {
+        let (row, col) = (self.cur.row, self.cur.col);
+        self.cur.pending_wrap = false;
+        let blank = self.blank();
+        let cells = &mut self.screen_mut()[row].cells;
+        let n = n.min(cells.len() - col);
+        let len = cells.len();
+        cells[col..].rotate_left(n);
+        cells[len - n..].fill(blank);
+        fix_wide(cells);
+        self.mark_dirty(row);
+    }
+
+    /// DECALN: fill the screen with `E`, reset the margins and home the cursor.
+    pub(crate) fn alignment_pattern(&mut self) {
+        let cell = Cell::new('E', 0);
+        for row in self.screen_mut().iter_mut() {
+            row.cells.fill(cell);
+            row.wrapped = false;
+        }
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.cur = Cursor::default();
+        self.mark_all_dirty();
+    }
+
+    // ----- saved cursor and screens -----
+
+    pub(crate) fn save_cursor(&mut self) {
+        self.saved[usize::from(self.alt_active)] = Some(SavedCursor {
+            row: self.cur.row,
+            col: self.cur.col,
+            pending_wrap: self.cur.pending_wrap,
+            pen: self.pen,
+            origin: self.modes.origin,
+            charsets: self.charsets,
+            gl: self.gl,
+        });
+    }
+
+    pub(crate) fn restore_cursor(&mut self) {
+        match self.saved[usize::from(self.alt_active)] {
+            Some(s) => {
+                self.cur.row = s.row.min(self.rows - 1);
+                self.cur.col = s.col.min(self.cols - 1);
+                self.cur.pending_wrap = s.pending_wrap && self.cur.col == self.cols - 1;
+                self.pen = s.pen;
+                self.modes.origin = s.origin;
+                self.charsets = s.charsets;
+                self.gl = s.gl;
+            }
+            None => {
+                self.cur = Cursor::default();
+                self.pen = Style::default();
+                self.modes.origin = false;
+                self.charsets = [Charset::Ascii; 2];
+                self.gl = 0;
+            }
+        }
+        self.sync_pen();
+    }
+
+    /// Switches between main and alternate screen; `clear` blanks the alternate one.
+    pub(crate) fn switch_screen(&mut self, to_alt: bool, clear: bool) {
+        if clear && (to_alt || self.alt_active) {
+            for row in &mut self.alt {
+                row.cells.fill(Cell::blank(0));
+                row.wrapped = false;
+            }
+        }
+        if to_alt != self.alt_active {
+            self.alt_active = to_alt;
+            self.mark_all_dirty();
+        }
+    }
+
+    // ----- printing -----
+
+    fn translate(&self, c: char) -> char {
+        if self.charsets[self.gl] == Charset::Graphics && ('\u{5F}'..='\u{7E}').contains(&c) {
+            GRAPHICS[c as usize - 0x5F]
+        } else {
+            c
+        }
+    }
+
+    /// Column of the last written cell on the cursor row (the lead if it is wide).
+    fn prev_col(&self) -> Option<usize> {
+        let col = if self.cur.pending_wrap {
+            self.cur.col
+        } else {
+            self.cur.col.checked_sub(1)?
+        };
+        let cells = &self.screen()[self.cur.row].cells;
+        Some(if cells[col].is_spacer() && col > 0 {
+            col - 1
+        } else {
+            col
+        })
+    }
+
+    /// After a ZWJ the next character joins the same cluster instead of taking a new cell.
+    fn joins_previous(&self) -> bool {
+        let Some(col) = self.prev_col() else {
+            return false;
+        };
+        let cell = self.screen()[self.cur.row].cells[col];
+        cell.is_cluster()
+            && self
+                .clusters
+                .items
+                .get(cell.payload() as usize)
+                .is_some_and(|s| s.ends_with(ZWJ))
+    }
+
+    /// Appends a combining / joined character to the previous cell.
+    fn attach(&mut self, c: char) {
+        let Some(col) = self.prev_col() else {
+            return;
+        };
+        let row = self.cur.row;
+        let cell = self.screen()[row].cells[col];
+        let mut text = String::new();
+        self.push_cell_text(cell, &mut text);
+        if text.chars().count() >= MAX_CLUSTER_CHARS {
+            return;
+        }
+        text.push(c);
+        if let Some(id) = self.clusters.intern(&text) {
+            self.screen_mut()[row].cells[col].ch = (cell.ch & CELL_WIDE) | CELL_CLUSTER | id;
+            self.mark_dirty(row);
+        }
+    }
+
+    fn wrap(&mut self) {
+        let row = self.cur.row;
+        self.screen_mut()[row].wrapped = true;
+        self.cur.col = 0;
+        self.index();
+    }
+
+    /// Prints one character at the cursor with the current pen.
+    pub(crate) fn put_char(&mut self, c: char) {
+        let c = self.translate(c);
+        let mut w = usize::from(char_width(c));
+        if w == 0 || self.joins_previous() {
+            self.attach(c);
+            return;
+        }
+        self.last_char = Some(c);
+        if self.cols < 2 {
+            w = 1;
+        }
+        if self.cur.pending_wrap {
+            if self.modes.autowrap {
+                self.wrap();
+            }
+            self.cur.pending_wrap = false;
+        }
+        if w == 2 && self.cur.col + 2 > self.cols {
+            if self.modes.autowrap {
+                let (row, col) = (self.cur.row, self.cur.col);
+                let cells = &mut self.screen_mut()[row].cells;
+                clear_fragment(cells, col);
+                if cells[col].is_spacer() {
+                    cells[col] = Cell::blank(cells[col].style);
+                }
+                self.wrap();
+            } else {
+                self.cur.col = self.cols - 2;
+            }
+        }
+        let (row, col) = (self.cur.row, self.cur.col);
+        let (style, insert) = (self.pen_id, self.modes.insert);
+        let cells = &mut self.screen_mut()[row].cells;
+        if insert {
+            let n = w.min(cells.len() - col);
+            cells[col..].rotate_right(n);
+            cells[col..col + n].fill(Cell::blank(0));
+            fix_wide(cells);
+        } else {
+            clear_fragment(cells, col);
+            if w == 2 {
+                clear_fragment(cells, col + 1);
+            }
+        }
+        if w == 2 {
+            cells[col] = Cell {
+                ch: c as u32 | CELL_WIDE,
+                style,
+            };
+            cells[col + 1] = Cell::spacer(style);
+        } else {
+            cells[col] = Cell::new(c, style);
+        }
+        self.mark_dirty(row);
+        if col + w >= self.cols {
+            self.cur.col = self.cols - 1;
+            self.cur.pending_wrap = self.modes.autowrap;
+        } else {
+            self.cur.col = col + w;
+        }
+    }
+
+    // ----- resize and reset -----
+
+    /// Changes the size. Rows keep their content (no reflow: future work); columns are
+    /// cut or padded. Shrinking the main screen pushes top lines to the scrollback when the
+    /// cursor is on the last row. The scroll region is reset and the cursor clamped.
+    pub fn resize(&mut self, cols: usize, rows: usize) {
+        let cols = cols.max(1);
+        let rows = rows.max(1);
+        if cols == self.cols && rows == self.rows {
+            return;
+        }
+        for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
+            row.cells.resize(cols, Cell::blank(0));
+            fix_wide(&mut row.cells);
+        }
+        let old_cols = self.cols;
+        self.tabs.resize(cols, false);
+        for i in old_cols..cols {
+            self.tabs[i] = i % 8 == 0;
+        }
+        if self.alt_active {
+            self.main.truncate(rows);
+        } else {
+            while self.main.len() > rows {
+                if self.cur.row + 1 < self.main.len() {
+                    self.main.pop();
+                } else {
+                    // The cursor is on the last row: scroll the top line into the scrollback.
+                    let row = self.main.remove(0);
+                    self.scrollback.push(row);
+                    self.cur.row = self.cur.row.saturating_sub(1);
+                }
+            }
+        }
+        self.alt.truncate(rows);
+        self.main.resize_with(rows, || Row::blank(cols, 0));
+        self.alt.resize_with(rows, || Row::blank(cols, 0));
+        self.cols = cols;
+        self.rows = rows;
+        self.top = 0;
+        self.bottom = rows - 1;
+        self.cur.row = self.cur.row.min(rows - 1);
+        self.cur.col = self.cur.col.min(cols - 1);
+        self.cur.pending_wrap = false;
+        for s in self.saved.iter_mut().flatten() {
+            s.row = s.row.min(rows - 1);
+            s.col = s.col.min(cols - 1);
+            s.pending_wrap = false;
+        }
+        self.mark_all_dirty();
+    }
+
+    /// RIS: back to the power-on state. Scrollback, title and queued host output are kept.
+    pub fn reset(&mut self) {
+        self.modes = Modes::default();
+        self.pen = Style::default();
+        self.sync_pen();
+        self.charsets = [Charset::Ascii; 2];
+        self.gl = 0;
+        self.saved = [None, None];
+        self.alt_active = false;
+        for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
+            row.cells.fill(Cell::blank(0));
+            row.wrapped = false;
+        }
+        self.cur = Cursor::default();
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.tabs = default_tabs(self.cols);
+        self.last_char = None;
+        self.mark_all_dirty();
+    }
+
+    /// DECSTR: modes, margins, pen, charsets and saved cursor reset; screen and cursor stay.
+    pub(crate) fn soft_reset(&mut self) {
+        let m = &mut self.modes;
+        m.insert = false;
+        m.origin = false;
+        m.autowrap = true;
+        m.cursor_visible = true;
+        m.cursor_blink = true;
+        m.cursor_shape = CursorShape::Block;
+        m.app_cursor_keys = false;
+        m.app_keypad = false;
+        self.pen = Style::default();
+        self.sync_pen();
+        self.top = 0;
+        self.bottom = self.rows - 1;
+        self.saved = [None, None];
+        self.charsets = [Charset::Ascii; 2];
+        self.gl = 0;
+        self.cur.pending_wrap = false;
+    }
+
+    // ----- table garbage collection -----
+
+    /// Drops styles and clusters no cell uses when the tables grew past the limit.
+    /// Called between sequences, never in the middle of one.
+    pub(crate) fn maybe_collect_garbage(&mut self) {
+        if self.styles.len() > self.gc_limit || self.clusters.items.len() > self.gc_limit {
+            self.collect_garbage();
+        }
+    }
+
+    fn collect_garbage(&mut self) {
+        let mut style_used = vec![false; self.styles.len()];
+        let mut cluster_used = vec![false; self.clusters.items.len()];
+        style_used[0] = true;
+        let mut all: Vec<&mut Row> = self
+            .main
+            .iter_mut()
+            .chain(self.alt.iter_mut())
+            .chain(self.scrollback.iter_mut())
+            .collect();
+        for row in &all {
+            for c in &row.cells {
+                if let Some(u) = style_used.get_mut(c.style as usize) {
+                    *u = true;
+                }
+                if c.is_cluster() {
+                    if let Some(u) = cluster_used.get_mut(c.payload() as usize) {
+                        *u = true;
+                    }
+                }
+            }
+        }
+        let mut style_map = vec![0u32; style_used.len()];
+        let mut kept_styles = Vec::new();
+        for (old, used) in style_used.iter().enumerate() {
+            if *used {
+                style_map[old] = kept_styles.len() as u32;
+                kept_styles.push(*self.styles.get(old as u32));
+            }
+        }
+        let mut cluster_map = vec![0u32; cluster_used.len()];
+        let mut kept_clusters = ClusterTable::default();
+        for (old, used) in cluster_used.iter().enumerate() {
+            if *used {
+                let text = std::mem::take(&mut self.clusters.items[old]);
+                cluster_map[old] = kept_clusters.items.len() as u32;
+                kept_clusters.map.insert(text.clone(), cluster_map[old]);
+                kept_clusters.items.push(text);
+            }
+        }
+        for row in &mut all {
+            for c in &mut row.cells {
+                c.style = style_map.get(c.style as usize).copied().unwrap_or(0);
+                if c.is_cluster() {
+                    let new = cluster_map.get(c.payload() as usize).copied().unwrap_or(0);
+                    c.ch = (c.ch & !CP_MASK) | new;
+                }
+            }
+        }
+        let live = kept_styles.len().max(kept_clusters.items.len());
+        self.styles = StyleTable::from_styles(kept_styles);
+        self.clusters = kept_clusters;
+        self.gc_limit = GC_MIN_TABLE.max(live * 2);
+        self.sync_pen();
+    }
+
+    // ----- hyperlinks -----
+
+    /// Interns an OSC 8 target and returns its 1-based id, or 0 when the table is full.
+    pub(crate) fn intern_link(&mut self, id: &str, uri: &str) -> u32 {
+        if let Some(i) = self.links.iter().position(|l| l.id == id && l.uri == uri) {
+            return i as u32 + 1;
+        }
+        if self.links.len() >= MAX_LINKS {
+            return 0;
+        }
+        self.links.push(Link {
+            id: id.to_string(),
+            uri: uri.to_string(),
+        });
+        self.links.len() as u32
+    }
+
+    // ----- invariants (used by tests and the fuzzer) -----
+
+    /// Verifies the structural invariants every operation must preserve.
+    pub fn check_invariants(&self) -> Result<(), String> {
+        let (cols, rows) = (self.cols, self.rows);
+        if self.cur.row >= rows || self.cur.col >= cols {
+            return Err(format!("cursor {:?} outside {cols}x{rows}", self.cur));
+        }
+        if self.cur.pending_wrap && self.cur.col != cols - 1 {
+            return Err("pending wrap away from the last column".into());
+        }
+        if !(self.top <= self.bottom && self.bottom < rows) {
+            return Err(format!("bad region {}..{}", self.top, self.bottom));
+        }
+        if self.tabs.len() != cols {
+            return Err("tab table length".into());
+        }
+        for (name, screen) in [("main", &self.main), ("alt", &self.alt)] {
+            if screen.len() != rows {
+                return Err(format!("{name}: {} rows, expected {rows}", screen.len()));
+            }
+            for (r, row) in screen.iter().enumerate() {
+                self.check_row(name, r, &row.cells, cols)?;
+            }
+        }
+        for (i, row) in self.scrollback.iter().enumerate() {
+            self.check_row("scrollback", i, &row.cells, row.cells.len())?;
+        }
+        Ok(())
+    }
+
+    fn check_row(&self, name: &str, r: usize, cells: &[Cell], want: usize) -> Result<(), String> {
+        if cells.len() != want {
+            return Err(format!(
+                "{name} row {r}: {} cells, expected {want}",
+                cells.len()
+            ));
+        }
+        for (i, c) in cells.iter().enumerate() {
+            if c.style as usize >= self.styles.len() {
+                return Err(format!("{name} {r},{i}: style {} out of range", c.style));
+            }
+            if c.is_cluster() && c.payload() as usize >= self.clusters.items.len() {
+                return Err(format!("{name} {r},{i}: cluster out of range"));
+            }
+            let lead_ok = !c.is_wide() || cells.get(i + 1).is_some_and(|n| n.is_spacer());
+            let spacer_ok = !c.is_spacer() || (i > 0 && cells[i - 1].is_wide());
+            if !lead_ok || !spacer_ok {
+                return Err(format!("{name} {r},{i}: broken wide character"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cell_is_at_most_8_bytes() {
+        assert!(std::mem::size_of::<Cell>() <= 8);
+    }
+
+    #[test]
+    fn print_wraps_and_marks_rows() {
+        let mut g = Grid::new(4, 2);
+        for c in "abcde".chars() {
+            g.put_char(c);
+        }
+        assert_eq!(g.cursor().row, 1);
+        assert_eq!(g.cursor().col, 1);
+        assert!(g.row(0).wrapped);
+        assert_eq!(g.cell(1, 0), Cell::new('e', 0));
+    }
+
+    #[test]
+    fn invariants_hold_after_wide_overwrite() {
+        let mut g = Grid::new(6, 2);
+        g.put_char('\u{4E2D}');
+        g.put_char('\u{6587}');
+        g.move_to(0, 1);
+        g.put_char('x');
+        assert!(g.check_invariants().is_ok());
+        assert_eq!(g.cell(0, 0), Cell::blank(0));
+        assert_eq!(g.cell(0, 1), Cell::new('x', 0));
+    }
+}

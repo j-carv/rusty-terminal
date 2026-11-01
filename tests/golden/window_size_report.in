@@ -1,0 +1,3 @@
+# CSI 18 t reports the size in characters.
+# size 30x12
+\e[18t

@@ -1,0 +1,4 @@
+# The cursor is clamped into the new size.
+# size 10x5
+# resize 4x3
+\e[5;10Hx

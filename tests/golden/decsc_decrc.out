@@ -1,0 +1,10 @@
+size 20x5
+cursor 2,6
+--- text
+B
+
+    AC
+
+
+--- attrs
+r2 c4-5 fg=1 bold

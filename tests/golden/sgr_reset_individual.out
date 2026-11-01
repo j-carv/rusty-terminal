@@ -1,0 +1,14 @@
+size 20x2
+cursor 0,9
+--- text
+ABCDEFGHI
+
+--- attrs
+r0 c0 bold dim italic blink inverse hidden strike overline underline
+r0 c1 italic blink inverse hidden strike overline underline
+r0 c2 blink inverse hidden strike overline underline
+r0 c3 blink inverse hidden strike overline
+r0 c4 inverse hidden strike overline
+r0 c5 hidden strike overline
+r0 c6 strike overline
+r0 c7 overline

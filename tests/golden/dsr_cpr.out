@@ -1,0 +1,11 @@
+size 20x5
+cursor 2,6
+--- text
+
+
+
+
+
+--- attrs
+--- responses
+\e[3;7R\e[0n\e[?3;7;1R

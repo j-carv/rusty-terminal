@@ -1,0 +1,3 @@
+# DSR 5, CPR and DECXCPR.
+# size 20x5
+\e[3;7H\e[6n\e[5n\e[?6n

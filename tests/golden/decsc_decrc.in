@@ -1,0 +1,3 @@
+# ESC 7 / ESC 8 save and restore position and attributes.
+# size 20x5
+\e[3;5H\e[1;31mA\e7\e[H\e[0mB\e8C

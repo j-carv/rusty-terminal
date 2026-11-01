@@ -1,0 +1,3 @@
+# ED 2 erases the whole screen and keeps the cursor.
+# size 10x4
+AAAAAAAAAA\r\nBBBBBBBBBB\r\nCCCCCCCCCC\r\nDDDDDDDDDD\e[2;3H\e[2J

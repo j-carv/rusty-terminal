@@ -1,0 +1,9 @@
+size 5x3
+cursor 2,2
+--- text
+abcde
+fghij
+12
+--- attrs
+--- wrapped
+0 1

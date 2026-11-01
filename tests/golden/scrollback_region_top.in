@@ -1,0 +1,3 @@
+# A region that does not start at row 0 never feeds the scrollback.
+# size 5x4
+\e[2;4r\e[4;1Ha\r\nb\r\n

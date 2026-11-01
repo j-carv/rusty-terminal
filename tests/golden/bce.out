@@ -1,0 +1,10 @@
+size 6x2
+cursor 1,0
+--- text
+ab
+
+--- attrs
+r0 c0-1 bg=1
+r0 c2-3 bg=3
+r0 c4-5 bg=2
+r1 c0-5 bg=4

@@ -1,0 +1,7 @@
+size 20x2
+cursor 0,4
+--- text
+ABCD
+
+--- attrs
+r0 c1-3 bold

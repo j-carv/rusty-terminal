@@ -1,0 +1,10 @@
+size 5x3
+cursor 2,4
+--- text
+three
+four
+five
+--- attrs
+--- scrollback
+one
+two

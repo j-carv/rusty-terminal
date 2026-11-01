@@ -1,0 +1,4 @@
+# The scrollback keeps only the newest lines up to its limit.
+# size 5x2
+# scrollback 2
+a\r\nb\r\nc\r\nd\r\ne\r\nf

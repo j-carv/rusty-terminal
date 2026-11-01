@@ -1,0 +1,3 @@
+# A typical colored listing.
+# size 20x3
+\e[1;34mdir\e[0m  file\r\n\e[32mexec\e[0m  \e[4mlink\e[24m

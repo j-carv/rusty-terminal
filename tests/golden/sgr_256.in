@@ -1,0 +1,3 @@
+# 38;5 and 48;5, also in the same sequence.
+# size 20x2
+\e[38;5;196mA\e[48;5;21mB\e[38;5;0;48;5;255mC\e[0mD

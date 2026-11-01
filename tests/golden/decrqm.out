@@ -1,0 +1,9 @@
+size 10x2
+cursor 0,0
+modes sync-output
+--- text
+
+
+--- attrs
+--- responses
+\e[?25;1$y\e[?7;1$y\e[?2026;2$y\e[?9999;0$y\e[4;2$y\e[?2026;1$y

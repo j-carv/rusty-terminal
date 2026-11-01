@@ -1,0 +1,3 @@
+# DECRQM for set, reset and unknown modes.
+# size 10x2
+\e[?25$p\e[?7$p\e[?2026$p\e[?9999$p\e[4$p\e[?2026h\e[?2026$p

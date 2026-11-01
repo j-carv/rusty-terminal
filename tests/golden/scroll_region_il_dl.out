@@ -1,0 +1,11 @@
+size 6x6
+cursor 0,0
+region 1-4
+--- text
+A
+
+C
+D
+
+F
+--- attrs

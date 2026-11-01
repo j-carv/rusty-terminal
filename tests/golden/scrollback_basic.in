@@ -1,0 +1,4 @@
+# Lines that scroll off the top of the main screen are kept.
+# size 5x3
+# scrollback 100
+one\r\ntwo\r\nthree\r\nfour\r\nfive

@@ -1,0 +1,9 @@
+size 20x3
+cursor 2,5
+--- text
+red
+still
+plain
+--- attrs
+r0 c0-2 fg=1
+r1 c0-4 fg=1

@@ -1,0 +1,3 @@
+# CSI s / CSI u save and restore the cursor.
+# size 10x5
+\e[2;3H\e[sX\e[5;1H\e[uY

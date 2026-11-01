@@ -1,0 +1,3 @@
+# Each maximal invalid prefix becomes one U+FFFD.
+# size 20x2
+a\x80b\xc3(c\xe2\x82d\xff\xfee\xf0\x9f\x98x

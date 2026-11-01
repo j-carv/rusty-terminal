@@ -1,0 +1,4 @@
+# Growing adds blank rows at the bottom.
+# size 5x2
+# resize 8x4
+ab\r\ncd

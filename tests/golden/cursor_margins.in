@@ -1,0 +1,3 @@
+# CUU stops at the top margin and CUD at the bottom margin when starting inside/above the region.
+# size 6x6
+\e[3;5r\e[4;1H\e[99Ax\e[1;1H\e[99By

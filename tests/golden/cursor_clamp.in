@@ -1,0 +1,3 @@
+# Movements past the edges clamp to the screen.
+# size 10x4
+\e[99;99H*\e[99A^\e[99D<\e[99B>\e[99C+

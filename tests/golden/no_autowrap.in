@@ -1,0 +1,3 @@
+# DECAWM off: the last column keeps being overwritten.
+# size 5x2
+\e[?7labcdefgh
