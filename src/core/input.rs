@@ -158,6 +158,8 @@ pub enum Key {
     KpAdd,
     KpEnter,
     KpEqual,
+    /// Keypad 5 with NumLock off (xterm `KP_Begin`).
+    KpBegin,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -184,10 +186,33 @@ pub fn encode_key_event(
     modes: &InputModes,
     out: &mut Vec<u8>,
 ) {
+    encode_key_event_text(key, mods, kind, None, modes, out);
+}
+
+/// Like [`encode_key_event`] for a `Key::Char` whose text differs from the key itself: `key`
+/// is the unshifted key (`/`) and `text` what the layout produced with the current modifiers
+/// (`?` with Shift). The kitty encodings report `key` as the code (and `text` as the associated
+/// text under flag 16); the legacy encoding, which has no notion of a base key, uses `text`.
+pub fn encode_key_event_text(
+    key: Key,
+    mods: Mods,
+    kind: KeyEventKind,
+    text: Option<char>,
+    modes: &InputModes,
+    out: &mut Vec<u8>,
+) {
     if modes.kitty_flags != 0 {
-        encode_kitty(key, mods, kind, modes, out);
+        encode_kitty(key, mods, kind, text, modes, out);
     } else if kind != KeyEventKind::Release {
-        encode_legacy(key, mods, modes, out);
+        encode_legacy(with_text(key, text), mods, modes, out);
+    }
+}
+
+/// `Key::Char(c)` becomes `Key::Char(text)` when the layout produced a different character.
+fn with_text(key: Key, text: Option<char>) -> Key {
+    match (key, text) {
+        (Key::Char(_), Some(t)) => Key::Char(t),
+        _ => key,
     }
 }
 
@@ -222,6 +247,7 @@ fn cursor_final(key: Key) -> Option<u8> {
         Key::Down => b'B',
         Key::Right => b'C',
         Key::Left => b'D',
+        Key::KpBegin => b'E',
         Key::Home => b'H',
         Key::End => b'F',
         _ => return None,
@@ -440,7 +466,14 @@ fn kitty_csi_form(key: Key) -> Option<(Option<u32>, u8)> {
     })
 }
 
-fn encode_kitty(key: Key, mods: Mods, kind: KeyEventKind, modes: &InputModes, out: &mut Vec<u8>) {
+fn encode_kitty(
+    key: Key,
+    mods: Mods,
+    kind: KeyEventKind,
+    text_override: Option<char>,
+    modes: &InputModes,
+    out: &mut Vec<u8>,
+) {
     let flags = modes.kitty_flags;
     let all = flags & KITTY_ALL_KEYS != 0;
     let disamb = all || flags & KITTY_DISAMBIGUATE != 0;
@@ -471,7 +504,7 @@ fn encode_kitty(key: Key, mods: Mods, kind: KeyEventKind, modes: &InputModes, ou
     };
     if !coded {
         if !released {
-            encode_legacy(key, mods, modes, out);
+            encode_legacy(with_text(key, text_override), mods, modes, out);
         }
         return;
     }
@@ -497,7 +530,8 @@ fn encode_kitty(key: Key, mods: Mods, kind: KeyEventKind, modes: &InputModes, ou
                 (Some(l), None) => l,
                 _ => c,
             };
-            let text = (flags & KITTY_TEXT != 0 && !non_shift && !released).then_some(c);
+            let text = (flags & KITTY_TEXT != 0 && !non_shift && !released)
+                .then_some(text_override.unwrap_or(c));
             (code as u32, text)
         }
         k => match kitty_u_code(k) {

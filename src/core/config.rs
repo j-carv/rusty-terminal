@@ -38,6 +38,10 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("ctrl+plus", "font_increase"),
     ("ctrl+minus", "font_decrease"),
     ("ctrl+0", "font_reset"),
+    ("shift+pageup", "scroll_page_up"),
+    ("shift+pagedown", "scroll_page_down"),
+    ("shift+home", "scroll_to_top"),
+    ("shift+end", "scroll_to_bottom"),
 ];
 
 /// Campbell palette (the classic console default), colours 0 to 15.
@@ -261,6 +265,14 @@ pub enum Action {
     FontDecrease,
     /// Default font size.
     FontReset,
+    /// Scroll the view one page toward older lines.
+    ScrollPageUp,
+    /// Scroll the view one page toward newer lines.
+    ScrollPageDown,
+    /// Scroll the view to the oldest line.
+    ScrollToTop,
+    /// Scroll the view back to the live screen.
+    ScrollToBottom,
 }
 
 /// A fully resolved configuration. Absent keys hold their defaults.
@@ -993,6 +1005,10 @@ fn parse_action(name: &str) -> Result<Action, String> {
         "font_increase" => Action::FontIncrease,
         "font_decrease" => Action::FontDecrease,
         "font_reset" => Action::FontReset,
+        "scroll_page_up" => Action::ScrollPageUp,
+        "scroll_page_down" => Action::ScrollPageDown,
+        "scroll_to_top" => Action::ScrollToTop,
+        "scroll_to_bottom" => Action::ScrollToBottom,
         _ => {
             if let Some(d) = name.strip_prefix("focus_").and_then(parse_direction) {
                 Action::Focus(d)
@@ -1166,6 +1182,22 @@ program = "pwsh.exe"
             Some(Action::FontDecrease)
         );
         assert_eq!(cfg.action_for(&chord("ctrl+0")), Some(Action::FontReset));
+        assert_eq!(
+            cfg.action_for(&chord("shift+pageup")),
+            Some(Action::ScrollPageUp)
+        );
+        assert_eq!(
+            cfg.action_for(&chord("shift+pagedown")),
+            Some(Action::ScrollPageDown)
+        );
+        assert_eq!(
+            cfg.action_for(&chord("shift+home")),
+            Some(Action::ScrollToTop)
+        );
+        assert_eq!(
+            cfg.action_for(&chord("shift+end")),
+            Some(Action::ScrollToBottom)
+        );
         assert_eq!(cfg.action_for(&chord("ctrl+x")), None);
     }
 

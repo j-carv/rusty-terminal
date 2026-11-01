@@ -817,3 +817,57 @@ fn shift_forces_local_selection() {
     assert!(!should_app_receive_mouse(&m, true));
     assert!(!should_app_receive_mouse(&modes(), false));
 }
+
+// -------------------------------------------- base key + produced text (M4) ---
+
+fn enc_text(key: Key, mods: Mods, text: char, flags: u8) -> String {
+    let mut v = Vec::new();
+    encode_key_event_text(
+        key,
+        mods,
+        KeyEventKind::Press,
+        Some(text),
+        &kitty(flags),
+        &mut v,
+    );
+    String::from_utf8_lossy(&v).into_owned()
+}
+
+#[test]
+fn produced_text_is_used_by_legacy_paths_and_kept_as_text_by_kitty() {
+    // Legacy: Alt+Shift+/ is ESC ? and Ctrl+Shift+/ is DEL (xterm), never the unshifted key.
+    assert_eq!(
+        enc_text(Key::Char('/'), Mods::from_bits(3), '?', 0),
+        "\x1b?"
+    );
+    assert_eq!(enc_text(Key::Char('/'), Mods::from_bits(5), '?', 0), "\x7f");
+    // Kitty flags without "all keys": still the legacy bytes for the same chords.
+    assert_eq!(
+        enc_text(Key::Char('/'), Mods::from_bits(3), '?', 2),
+        "\x1b?"
+    );
+    // Kitty all keys: the code is the base key, the text appears with flag 16.
+    assert_eq!(enc_text(Key::Char('/'), Mods::SHIFT, '?', 8), "\x1b[47;2u");
+    assert_eq!(
+        enc_text(Key::Char('/'), Mods::SHIFT, '?', 24),
+        "\x1b[47;2;63u"
+    );
+    assert_eq!(enc_text(Key::Char('/'), Mods::CTRL, '/', 24), "\x1b[47;5u");
+}
+
+#[test]
+fn keypad_begin_follows_the_cursor_keys() {
+    let mut app = modes();
+    assert_eq!(enc(Key::KpBegin, Mods::NONE, &app), b"\x1b[E");
+    assert_eq!(enc(Key::KpBegin, Mods::CTRL, &app), b"\x1b[1;5E");
+    app.cursor_keys_app = true;
+    assert_eq!(enc(Key::KpBegin, Mods::NONE, &app), b"\x1bOE");
+    assert_eq!(
+        enc_ev(Key::KpBegin, Mods::NONE, KeyEventKind::Press, &kitty(1)),
+        b"\x1b[E"
+    );
+    assert_eq!(
+        enc_ev(Key::KpBegin, Mods::NONE, KeyEventKind::Release, &kitty(3)),
+        b"\x1b[1;1:3E"
+    );
+}

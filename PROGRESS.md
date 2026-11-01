@@ -14,7 +14,7 @@ Sob Wine uma janela vazia já passa de 10 MB (~22,7 MB de working set; rterm ~27
 Aceite: tabela de testes tecla -> bytes cobrindo todas as combinações; vim, less e fzf utilizáveis (a validação com esses
 programas fica para o Windows real: aqui não é permitido rodar binários de terceiros; ver "Validação" abaixo).
 
-- [ ] 1. Núcleo: `Key::KpBegin` (numpad 5 sem NumLock), texto associado do kitty (flag 16) separado do código da tecla, ações de rolagem no config (`scroll_page_up/down`, `scroll_to_top/bottom`, padrões `shift+pageup/pagedown/home/end`).
+- [x] 1. Núcleo: `Key::KpBegin` (numpad 5 sem NumLock), texto associado do kitty (flag 16) separado do código da tecla, ações de rolagem no config (`scroll_page_up/down`, `scroll_to_top/bottom`, padrões `shift+pageup/pagedown/home/end`).
 - [ ] 2. `platform/keyboard.rs` puro (sem unsafe): VK -> `Key`, VK -> `KeyName` (atalhos), decisão por evento (`decide`: texto via WM_CHAR, tecla especial, AltGr, Alt+char, kitty), montagem de pares substitutos UTF-16, testes de tabela exaustivos (rodam também no Wine).
 - [ ] 3. Bindings user32 (PeekMessageW, ToUnicodeEx, MapVirtualKeyExW, GetKeyboardLayout, SetCursor, GetCursorPos, QueryPerformanceCounter) e ligação no `window.rs`: WM_KEYDOWN/UP, WM_SYSKEYDOWN/UP, WM_CHAR, WM_SYSCHAR, WM_DEADCHAR, atalhos (`Config::action_for`) antes do PTY, ações de fonte e de rolagem.
 - [ ] 4. Núcleo VT: pilha do kitty keyboard protocol (`CSI > u`, `CSI < u`, `CSI = u`, `CSI ? u`), uma por tela (principal/alternativa), RIS zera; goldens.
