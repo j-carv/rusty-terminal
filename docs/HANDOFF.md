@@ -37,13 +37,23 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
 | M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
-| M4 teclado completo | próximo |
+| M4 teclado completo | em andamento: M4.1 commitado na `agent` (Key::KpBegin, texto associado kitty, ações de rolagem no config); resto do trabalho interrompido salvo na branch `wip/m4-keyboard` (NÃO verificado) |
+| Núcleo: seleção + reflow (parte pura do M5) | interrompido; salvo na branch `wip/selection-reflow` (NÃO verificado) |
 | M5, M7–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
-- Nada em voo além do milestone atual em `PROGRESS.md`; arquivos não commitados na `agent` são trabalho em curso — rodar `scripts/verify.sh`; se verde, commitar por tarefa.
+Sessão interrompida pelo usuário em 2026-11-01 para continuar em outra sessão. Dois trabalhos ficaram pela metade:
+- **`wip/m4-keyboard`** (a partir da `agent`): `src/platform/keyboard.rs` (VK → Key, AltGr, numpad, dead keys),
+  bindings de IME em `src/sys/`, ajustes em `core/input.rs` e `core/config.rs`. Retomar: `git checkout agent &&
+  git merge --squash wip/m4-keyboard` (ou cherry-pick), rodar `scripts/verify.sh`, terminar as tarefas do M4 listadas
+  em `PROGRESS.md` (kitty push/pop no handler, IME, latência com `RTERM_LATENCY_LOG=1`, teste ponta a ponta com um
+  programa próprio `scripts/demo/keyecho.rs` + prints `m4-keyecho.png`/`m4-cmd-history.png`).
+- **`wip/selection-reflow`** (base: commit 28f6767 da `agent`): `src/core/selection.rs` (modos simples/palavra/linha/bloco,
+  extração de texto, `url_at`, `hyperlink_at`) e reflow de colunas no resize em `src/core/grid*` (+2 goldens de resize
+  alterados). Retomar num worktree, terminar testes (inclusive property test de reflow), `scripts/verify.sh`, merge na `agent`.
+- Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
 
 ## Decisões do orquestrador
 - Gate de RAM sob Wine: `check-ram.sh` mede working set do rterm menos o de uma janela vazia do Wine (~22,7 MB), limite de 10 MB inalterado; no Windows real `check-ram.ps1` mede o valor absoluto.
