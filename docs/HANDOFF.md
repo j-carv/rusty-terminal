@@ -33,7 +33,7 @@ Atualizado pelo orquestrador a cada milestone. Branch: `agent` (no GitHub `j-car
 | --- | --- |
 | M0 esqueleto + verify | concluído |
 | M1 ConPTY headless | concluído (Wine 9: filho escreve no stdout herdado; `ResizePseudoConsole` = E_NOTIMPL — ver BLOCKED.md) |
-| M2 parser VT + grid | em andamento (worktree separado) |
+| M2 parser VT + grid | concluído (96 goldens, fuzz, Cell = 8 bytes) |
 | Núcleo antecipado: `input.rs` (teclado/mouse/kitty/paste), `layout.rs` (abas/splits), `config.rs` | concluídos, ainda não ligados à janela |
 | M3–M11 | pendentes |
 
