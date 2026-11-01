@@ -1,0 +1,12 @@
+size 10x6
+cursor 4,4
+--- text
+The quick
+brown fox
+jumps
+ok
+$ ls
+
+--- attrs
+--- wrapped
+0 1

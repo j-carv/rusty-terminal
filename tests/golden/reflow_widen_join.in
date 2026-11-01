@@ -1,0 +1,4 @@
+# Widening joins soft-wrapped rows and the cursor stays after the last character.
+# size 10x4
+# resize 40x4
+abcdefghijklmnopqrstuvwxyz\r\nprompt> 

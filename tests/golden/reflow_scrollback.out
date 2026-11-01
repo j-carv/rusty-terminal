@@ -1,0 +1,16 @@
+size 6x3
+cursor 2,3
+--- text
+four
+five
+six
+--- attrs
+--- scrollback
+line o
+ne is
+long
+line t
+wo is
+also l
+ong
+three

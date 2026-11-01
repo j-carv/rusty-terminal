@@ -1,0 +1,10 @@
+size 5x4
+cursor 3,2
+--- text
+abcd
+中ef
+中g
+xy
+--- attrs
+--- wrapped
+0 1

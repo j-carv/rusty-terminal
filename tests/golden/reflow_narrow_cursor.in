@@ -1,0 +1,4 @@
+# Narrowing wraps long lines; the cursor follows its position in the logical line.
+# size 20x4
+# resize 7x6
+echo hello world\r\nPS> cmd

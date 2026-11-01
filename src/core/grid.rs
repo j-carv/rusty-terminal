@@ -19,6 +19,9 @@ use crate::core::width::char_width;
 pub const CELL_WIDE: u32 = 1 << 21;
 pub const CELL_SPACER: u32 = 1 << 22;
 pub const CELL_CLUSTER: u32 = 1 << 23;
+/// A blank left at the end of a soft-wrapped row because the wide character that follows
+/// did not fit. It shows nothing and is not part of the text of the line.
+pub const CELL_PAD: u32 = 1 << 24;
 const CP_MASK: u32 = (1 << 21) - 1;
 const ZWJ: char = '\u{200D}';
 /// Longest cluster (base plus combining marks) kept for one cell.
@@ -26,6 +29,8 @@ const MAX_CLUSTER_CHARS: usize = 16;
 const MAX_LINKS: usize = 4096;
 const GC_MIN_TABLE: usize = 8192;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
+
+mod reflow;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cell {
@@ -62,6 +67,18 @@ impl Cell {
 
     pub const fn is_cluster(self) -> bool {
         self.ch & CELL_CLUSTER != 0
+    }
+
+    /// The filler of a wide character moved to the next row (see [`CELL_PAD`]).
+    pub const fn is_pad(self) -> bool {
+        self.ch & CELL_PAD != 0
+    }
+
+    const fn pad(style: u32) -> Cell {
+        Cell {
+            ch: CELL_PAD | ' ' as u32,
+            style,
+        }
     }
 
     /// Code point, or the cluster id when `is_cluster()`.
@@ -277,6 +294,12 @@ pub struct Grid {
     /// Lines the view is scrolled back from the live screen (main screen only).
     display_offset: usize,
     dirty: Vec<u64>,
+    resize_epoch: u64,
+    /// Absolute number of the first scrollback line that is already laid out for the
+    /// current width; older lines wait for `reflow_step` (see `reflow.rs`).
+    reflow_end: u64,
+    /// Scrollback rows a resize rewraps right away (see `reflow.rs`).
+    eager_rows: usize,
     pub(crate) last_char: Option<char>,
     gc_limit: usize,
     /// Bytes the platform must write back to the PTY (DSR, DA, ...).
@@ -350,6 +373,9 @@ impl Grid {
             scrollback: Scrollback::new(DEFAULT_SCROLLBACK_LINES),
             display_offset: 0,
             dirty: Vec::new(),
+            resize_epoch: 0,
+            reflow_end: 0,
+            eager_rows: reflow::DEFAULT_EAGER_ROWS,
             last_char: None,
             gc_limit: GC_MIN_TABLE,
             pending_responses: Vec::new(),
@@ -400,6 +426,12 @@ impl Grid {
     /// Hyperlink for `Style::link` (1-based).
     pub fn link(&self, id: u32) -> Option<&Link> {
         (id as usize).checked_sub(1).and_then(|i| self.links.get(i))
+    }
+
+    /// Counts size changes. Absolute line numbers and cell positions saved before a change
+    /// of the screen size mean something else afterwards (rows are rewrapped).
+    pub fn resize_epoch(&self) -> u64 {
+        self.resize_epoch
     }
 
     pub fn scrollback(&self) -> &Scrollback {
@@ -528,9 +560,9 @@ impl Grid {
     }
 
     /// Appends the text shown in `cell` (base character plus combining marks) to `out`.
-    /// Spacer cells add nothing.
+    /// Spacer and wrap-filler cells add nothing.
     pub fn push_cell_text(&self, cell: Cell, out: &mut String) {
-        if cell.is_spacer() {
+        if cell.is_spacer() || cell.is_pad() {
             return;
         }
         if cell.is_cluster() {
@@ -1071,6 +1103,9 @@ impl Grid {
                 if cells[col].is_spacer() {
                     cells[col] = Cell::blank(cells[col].style);
                 }
+                if cells[col].ch & !CELL_PAD == ' ' as u32 {
+                    cells[col] = Cell::pad(cells[col].style);
+                }
                 self.wrap();
             } else {
                 self.cur.col = self.cols - 2;
@@ -1110,16 +1145,26 @@ impl Grid {
 
     // ----- resize and reset -----
 
-    /// Changes the size. Rows keep their content (no reflow: future work); columns are
-    /// cut or padded. Shrinking the main screen pushes top lines to the scrollback when the
-    /// cursor is on the last row. The scroll region is reset and the cursor clamped.
+    /// Changes the size. When the width changes the main screen and the scrollback are
+    /// rewrapped (`reflow.rs`), keeping the cursor and the saved cursor at their logical
+    /// position; the alternate screen is cut or padded (not reflowed) and the tab stops of
+    /// the columns that remain are kept (new columns get stops every 8). When only the
+    /// height changes rows keep their content: shrinking the main screen with the cursor on
+    /// the last row pushes top lines to the scrollback. The scroll region is reset, every
+    /// cursor is clamped and every row is marked dirty.
     pub fn resize(&mut self, cols: usize, rows: usize) {
         let cols = cols.max(1);
         let rows = rows.max(1);
         if cols == self.cols && rows == self.rows {
             return;
         }
-        for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
+        let reflowed = cols != self.cols;
+        if reflowed {
+            self.reflow_main(cols, rows);
+        } else {
+            self.shrink_main_rows(rows);
+        }
+        for row in self.alt.iter_mut() {
             row.cells.resize(cols, Cell::blank(0));
             fix_wide(&mut row.cells);
         }
@@ -1128,37 +1173,48 @@ impl Grid {
         for i in old_cols..cols {
             self.tabs[i] = i % 8 == 0;
         }
-        if self.alt_active {
-            self.main.truncate(rows);
-        } else {
-            while self.main.len() > rows {
-                if self.cur.row + 1 < self.main.len() {
-                    self.main.pop();
-                } else {
-                    // The cursor is on the last row: scroll the top line into the scrollback.
-                    let row = self.main.remove(0);
-                    self.scrollback.push(&row.cells, row.wrapped);
-                    self.anchor_view(1);
-                    self.cur.row = self.cur.row.saturating_sub(1);
-                }
-            }
-        }
         self.alt.truncate(rows);
         self.main.resize_with(rows, || Row::blank(cols, 0));
         self.alt.resize_with(rows, || Row::blank(cols, 0));
         self.cols = cols;
         self.rows = rows;
+        self.resize_epoch += 1;
         self.top = 0;
         self.bottom = rows - 1;
+        // A height-only change keeps the column, hence a pending wrap; so does the reflowed
+        // cursor of the main screen (already placed). Cutting or padding the alternate
+        // screen clears it.
+        let keep_cursor = !reflowed || !self.alt_active;
         self.cur.row = self.cur.row.min(rows - 1);
         self.cur.col = self.cur.col.min(cols - 1);
-        self.cur.pending_wrap = false;
-        for s in self.saved.iter_mut().flatten() {
+        self.cur.pending_wrap &= keep_cursor;
+        for (k, saved) in self.saved.iter_mut().enumerate() {
+            let Some(s) = saved else { continue };
             s.row = s.row.min(rows - 1);
             s.col = s.col.min(cols - 1);
-            s.pending_wrap = false;
+            s.pending_wrap &= !reflowed || k == 0;
         }
         self.mark_all_dirty();
+    }
+
+    /// Height-only change: the main screen loses rows from the bottom, or from the top
+    /// (into the scrollback) when the cursor is on the last row.
+    fn shrink_main_rows(&mut self, rows: usize) {
+        if self.alt_active {
+            self.main.truncate(rows);
+            return;
+        }
+        while self.main.len() > rows {
+            if self.cur.row + 1 < self.main.len() {
+                self.main.pop();
+            } else {
+                // The cursor is on the last row: scroll the top line into the scrollback.
+                let row = self.main.remove(0);
+                self.scrollback.push(&row.cells, row.wrapped);
+                self.anchor_view(1);
+                self.cur.row = self.cur.row.saturating_sub(1);
+            }
+        }
     }
 
     /// RIS: back to the power-on state. Scrollback, title and queued host output are kept.

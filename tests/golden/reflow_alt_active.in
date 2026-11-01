@@ -1,0 +1,4 @@
+# Resizing while the alternate screen is active still rewraps the main screen behind it.
+# size 8x3
+# resize 4x3
+main text here\e[?1049h\e[Halt text

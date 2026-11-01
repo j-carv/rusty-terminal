@@ -1,0 +1,4 @@
+# Pending wrap at the last column survives a width change.
+# size 5x3
+# resize 10x3
+12345

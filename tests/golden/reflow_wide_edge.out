@@ -1,0 +1,10 @@
+size 5x4
+cursor 2,0
+--- text
+ab中
+文cd
+
+
+--- attrs
+--- wrapped
+0

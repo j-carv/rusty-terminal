@@ -1,0 +1,5 @@
+# A filler left by a wide character is dropped when the rows are joined; a real space is not.
+# size 5x5
+# resize 20x5
+# resize 5x5
+abc 中d\r\nabcd 中e

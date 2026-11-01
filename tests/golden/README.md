@@ -45,7 +45,7 @@ Linhas `# chave valor` configuram o caso (qualquer outra linha `#` é só coment
 | --- | --- |
 | `# size 80x24` | tamanho inicial (padrão 80x24) |
 | `# scrollback N` | limite de linhas do scrollback (padrão 10000) |
-| `# resize CxL` | redimensiona o terminal depois de processar toda a entrada |
+| `# resize CxL` | redimensiona o terminal depois de processar toda a entrada; pode aparecer várias vezes (aplicado em ordem). Mudar as colunas faz reflow da tela principal e do scrollback |
 
 Não há escape `\b`/`\a`: use `\x08` e `\x07`.
 
