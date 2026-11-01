@@ -616,19 +616,25 @@ impl Renderer {
                 continue;
             }
             let advance = if cell.is_wide() { 2 } else { 1 } * self.cell_w;
-            let start = self.text.len();
             self.scratch.clear();
             grid.push_cell_text(cell, &mut self.scratch);
             if hidden || self.scratch.is_empty() {
                 self.text.push(b' ' as u16);
-            } else {
-                visible |= self.scratch.chars().any(|c| c != ' ');
-                self.text.extend(self.scratch.encode_utf16());
+                self.dx.push(advance);
+                continue;
             }
-            // The first UTF-16 unit of a cell advances the whole cell, the rest none.
-            self.dx.push(advance);
-            self.dx
-                .resize(self.dx.len() + self.text.len() - start - 1, 0);
+            visible |= self.scratch.chars().any(|c| c != ' ');
+            // GDI takes dx[i] as the distance from the origin of unit i to the next one, so the
+            // whole cell advance goes on the last character: combining marks then overlap their
+            // base. A surrogate pair is one character and its second unit gets 0.
+            let last = self.scratch.chars().count() - 1;
+            for (i, ch) in self.scratch.chars().enumerate() {
+                let mut units = [0u16; 2];
+                let units = ch.encode_utf16(&mut units);
+                self.text.extend_from_slice(units);
+                self.dx.push(if i == last { advance } else { 0 });
+                self.dx.extend(std::iter::repeat_n(0, units.len() - 1));
+            }
         }
         visible
     }

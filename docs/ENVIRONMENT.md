@@ -33,6 +33,11 @@ e ficam em `data/`. O `build.rs` só lê `data/`; nenhum download em tempo de bu
 - **Gate: `WorkingSetSize`.** É a métrica do PLAN.md e a mais conservadora: sob Wine ela inclui as
   páginas das DLLs do Wine e do runtime, então é um limite superior do que o Windows real mostraria.
   Se ela passa sob Wine, passa no Windows.
+- **Desde o M3 o `--measure-ram` abre a janela real** (`cmd.exe`, 120x30, ocioso). Sob Wine, user32/gdi32/winex11 elevam o
+  piso: um processo com uma janela vazia já dá ~22,7 MB de working set (~8,0 MB private) e o rterm com janela ~27,0 MB (~10,0 MB
+  private), ou seja, o absoluto nunca passa de 10 MB sob Wine. Por isso `scripts/check-ram.sh` usa como gate
+  `working_set(rterm) - working_set(janela vazia)` (`scripts/ram-baseline/empty_window.rs`, compilado na hora com `rustc`); hoje
+  ~4,3 MB. O limite em `ram-limits.txt` continua 10240 KB e `check-ram.ps1` (Windows real) continua absoluto. Ver `BLOCKED.md`.
 - `PrivateUsage` é só diagnóstico (isola o que é do nosso processo); mostrada em todo run e gravada em `BENCHMARKS.md`.
 - Se um milestone futuro (por exemplo M3, que carrega user32/gdi32 sob Wine) estourar o limite
   **apenas** por overhead do Wine, o limite em `scripts/ram-limits.txt` não sobe: registrar em
@@ -52,3 +57,21 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
 `target/`) e roda também `cargo fmt --check`. Logs por passo em `target/verify-logs/`.
+
+## Decisões tomadas no M3
+
+### Janelas sob Wine (Xvfb)
+- Programas com janela precisam de `$DISPLAY`: `scripts/lib.sh` tem `ensure_display` (sobe Xvfb se preciso) e `check-ram.sh`,
+  `bench.sh` e `screenshot.sh` o usam. `--headless` e `--screenshot` não criam janela e funcionam sem display (GDI em memória).
+- Wine 9 repassa ao filho do pseudo console os handles padrão do pai (ver `BLOCKED.md`): sem um stdin aberto o `cmd.exe` lê EOF e sai,
+  e a janela fecha junto. Os scripts rodam o `.exe` com stdin ligado a um FIFO que nunca fecha (`wine_with_open_stdin`).
+- O `conhost` do Wine 9 trata sequências de escape como texto comum ao quebrar linhas: uma linha escrita pelo filho com mais
+  bytes que colunas (contando os bytes de escape) é quebrada no meio da sequência. Os arquivos de demonstração em
+  `scripts/demo/` respeitam esse limite (ver os comentários de `scripts/demo/gen.sh` e `shots.sh`). Mesmo assim o conhost do Wine
+  reemite o próprio buffer e, se recebe um arquivo inteiro de uma vez (`type`), o resultado varia entre execuções: as demos
+  escrevem no `CONOUT$` linha por linha com uma pausa (`scripts/demo/play.rs`).
+- **Capturas de tela (`scripts/demo/shots.sh` → `docs/screenshots/m3-*.png`).** O filho de um pseudo console só escreve no
+  terminal se receber os handles do console: `cmd.exe /k "..." <CON >CON 2>CON` (`dir.cmd`) ou `CONOUT$` direto (`play.rs`).
+  Isso existe só nas demos, nunca no código do terminal. Entrada digitada chega ao `cmd` (testado postando `WM_CHAR` na janela),
+  mas o conhost do Wine decodifica mal UTF-8 vindo do pipe de entrada (texto não ASCII digitado sai errado).
+- Sem fontes CJK/emoji o GDI do Wine desenha caixas vazias; fallback de fonte sob demanda é do M10.

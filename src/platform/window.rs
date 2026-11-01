@@ -97,6 +97,8 @@ struct State {
     force_paint: bool,
     /// The cursor as drawn in the back buffer.
     drawn_cursor: Option<CursorView>,
+    /// The cell metrics changed (DPI): the next `WM_SIZE` must redraw everything.
+    relayout: bool,
     /// First half of a UTF-16 surrogate pair received in `WM_CHAR`.
     high_surrogate: Option<u16>,
 }
@@ -442,13 +444,21 @@ impl State {
         if width <= 0 || height <= 0 {
             return;
         }
-        self.renderer.resize(width, height);
+        // Showing the window repeats the size it already has: reallocating the back buffer
+        // (megabytes) for nothing would only add churn.
+        let same_size = self.renderer.surface_size() == (width, height) && !self.relayout;
+        self.relayout = false;
+        if !same_size {
+            self.renderer.resize(width, height);
+        }
         let (cols, rows) = self.renderer.grid_size_for(width, height);
         let grid = &self.session.term.grid;
         if (cols, rows) != (grid.cols(), grid.rows()) {
             self.session.term.resize(cols, rows);
             // Failure is not fatal: the child just keeps the old size.
             let _ = self.session.pty.resize(cols as u16, rows as u16);
+        } else if same_size {
+            return;
         }
         self.session.term.grid.mark_all_dirty();
         self.drawn_cursor = None;
@@ -461,6 +471,8 @@ impl State {
         // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call.
         let suggested = unsafe { *(lparam as *const Rect) };
         self.renderer.set_dpi(dpi);
+        // The new cell size invalidates the back buffer contents even if its size stays.
+        self.relayout = true;
         Outcome {
             reposition: Some(suggested),
             ..Outcome::handled()
@@ -737,6 +749,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         sync_timer: false,
         force_paint: false,
         drawn_cursor: None,
+        relayout: false,
         high_surrogate: None,
     };
     let mut client = Rect::default();
