@@ -1,11 +1,21 @@
 //! rterm entry point: hand-rolled argument parsing and mode dispatch.
 //!
 //! Release builds on Windows use the GUI subsystem so no console window
-//! flashes. Headless and screenshot modes will call
-//! `AttachConsole(ATTACH_PARENT_PROCESS)` to print to the parent console (M1).
+//! flashes. Headless and screenshot modes call `AttachConsole(ATTACH_PARENT_PROCESS)`
+//! so their output reaches the parent console (redirected handles are left alone).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+use rterm::platform::pty::Pty;
+#[cfg(windows)]
+use std::io::Write;
 use std::path::PathBuf;
+#[cfg(windows)]
+use std::sync::mpsc::RecvTimeoutError;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
+#[cfg(windows)]
+const POLL: Duration = Duration::from_millis(20);
 
 /// What the process was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -26,12 +36,18 @@ enum Mode {
 struct Args {
     mode: Mode,
     config: Option<PathBuf>,
+    /// `--cmd`: command line the headless PTY runs (default `cmd.exe`).
+    cmd: Option<String>,
+    /// `--timeout-ms`: how long headless mode waits for the child to exit.
+    timeout_ms: Option<u64>,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
     let mut mode = Mode::Window;
     let mut config = None;
+    let mut cmd = None;
+    let mut timeout_ms = None;
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--headless" => mode = Mode::Headless,
@@ -43,6 +59,11 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
                 let path = it.next().ok_or("--config needs a path")?;
                 config = Some(PathBuf::from(path));
             }
+            "--cmd" => cmd = Some(it.next().ok_or("--cmd needs a command line")?),
+            "--timeout-ms" => {
+                let ms = it.next().ok_or("--timeout-ms needs a duration in ms")?;
+                timeout_ms = Some(ms.parse().map_err(|_| format!("invalid duration: {ms}"))?);
+            }
             "--measure-ram" => {
                 let ms = it.next().ok_or("--measure-ram needs a duration in ms")?;
                 let ms = ms.parse().map_err(|_| format!("invalid duration: {ms}"))?;
@@ -51,7 +72,12 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}")),
         }
     }
-    Ok(Args { mode, config })
+    Ok(Args {
+        mode,
+        config,
+        cmd,
+        timeout_ms,
+    })
 }
 
 #[cfg(windows)]
@@ -65,9 +91,79 @@ fn main() {
     };
     match args.mode {
         Mode::MeasureRam(ms) => measure_ram(ms),
+        Mode::Headless => {
+            rterm::sys::attach_parent_console();
+            let cmd = args.cmd.as_deref().unwrap_or(DEFAULT_SHELL);
+            let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
+            std::process::exit(headless(cmd, timeout));
+        }
         mode => {
+            if matches!(mode, Mode::Screenshot(_)) {
+                rterm::sys::attach_parent_console();
+            }
             let config = args.config.as_deref();
             eprintln!("rterm: {mode:?} (config: {config:?}) not yet implemented");
+        }
+    }
+}
+
+#[cfg(windows)]
+const DEFAULT_SHELL: &str = "cmd.exe";
+#[cfg(windows)]
+const DEFAULT_TIMEOUT_MS: u64 = 5000;
+/// Exit status of `--headless` when the timeout elapsed before the child exited (as `timeout(1)`).
+#[cfg(windows)]
+const EXIT_TIMEOUT: i32 = 124;
+/// After the child exits, output is drained until the pipe is quiet this long.
+#[cfg(windows)]
+const DRAIN_QUIET: Duration = Duration::from_millis(300);
+
+/// Runs `cmd` on a PTY and writes its raw output bytes to stdout until the child exits or
+/// `timeout` elapses. Returns the process exit status: 0 if the child exited, 124 on
+/// timeout, 1 if the PTY could not be started.
+///
+/// TODO(M2 merge): feed the bytes to the VT parser and dump the grid as text instead of
+/// (or next to) the raw bytes.
+#[cfg(windows)]
+fn headless(cmd: &str, timeout: Duration) -> i32 {
+    let pty = match Pty::spawn(cmd, 80, 25) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("rterm: cannot start {cmd:?}: {e}");
+            return 1;
+        }
+    };
+    let deadline = Instant::now() + timeout;
+    let mut out = std::io::stdout().lock();
+    let mut exited = false;
+    let mut quiet_until = None;
+    loop {
+        let wait = match quiet_until {
+            Some(t) => t,
+            None => deadline,
+        };
+        let step = wait.saturating_duration_since(Instant::now()).min(POLL);
+        match pty.output().recv_timeout(step) {
+            Ok(chunk) => {
+                if out.write_all(&chunk).and_then(|()| out.flush()).is_err() {
+                    return 1;
+                }
+                if exited {
+                    quiet_until = Some(Instant::now() + DRAIN_QUIET);
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => return 0,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if !exited && pty.wait_exit(Duration::ZERO) {
+            exited = true;
+            quiet_until = Some(Instant::now() + DRAIN_QUIET);
+        }
+        if exited && Instant::now() >= quiet_until.unwrap_or(deadline) {
+            return 0;
+        }
+        if !exited && Instant::now() >= deadline {
+            return EXIT_TIMEOUT;
         }
     }
 }
@@ -107,6 +203,8 @@ mod tests {
         let a = parse(&[]).unwrap();
         assert_eq!(a.mode, Mode::Window);
         assert_eq!(a.config, None);
+        assert_eq!(a.cmd, None);
+        assert_eq!(a.timeout_ms, None);
     }
 
     #[test]
@@ -120,6 +218,10 @@ mod tests {
             parse(&["--measure-ram", "2000"]).unwrap().mode,
             Mode::MeasureRam(2000)
         );
+        let a = parse(&["--headless", "--cmd", "cmd /c dir", "--timeout-ms", "250"]).unwrap();
+        assert_eq!(a.mode, Mode::Headless);
+        assert_eq!(a.cmd.as_deref(), Some("cmd /c dir"));
+        assert_eq!(a.timeout_ms, Some(250));
         let a = parse(&["--config", "c.conf", "--headless"]).unwrap();
         assert_eq!(a.config, Some("c.conf".into()));
         assert_eq!(a.mode, Mode::Headless);
@@ -130,5 +232,7 @@ mod tests {
         assert!(parse(&["--bogus"]).is_err());
         assert!(parse(&["--screenshot"]).is_err());
         assert!(parse(&["--measure-ram", "abc"]).is_err());
+        assert!(parse(&["--cmd"]).is_err());
+        assert!(parse(&["--timeout-ms", "x"]).is_err());
     }
 }
