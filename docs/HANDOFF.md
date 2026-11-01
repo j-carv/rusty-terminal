@@ -41,21 +41,24 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M3 janela + GDI | concluído (prints em `docs/screenshots/m3-*.png`; RAM sob Wine = working set − janela vazia do Wine: ~4,2 MB líquidos; .exe 456 KB) |
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
 | M4 teclado completo | em andamento: itens 1, 2, 3, 5 e 6 concluídos (sessão 2); faltam 4 (pilha kitty), 7 (ponta a ponta) e 8 (fechamento) |
-| Núcleo: seleção + reflow (parte pura do M5) | interrompido; salvo na branch `wip/selection-reflow` (NÃO verificado) |
+| Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
 | M5, M7–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
-Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração: M4 itens 2, 3, 5 e 6 (teclado na janela,
-atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`, ponteiro some ao digitar).
+Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
+- M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
+- Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
+  do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **Núcleo seleção + reflow** (Sonnet `high`): parte de `wip/selection-reflow`, revisa goldens, property test de reflow,
-  mede o custo do reflow com 10k/100k linhas, API de seleção pronta para o M5. Gate com `CHECK_DISPLAY=102`.
-- **M4.7 ponta a ponta** (Sonnet `high`): `scripts/demo/keyecho.rs` + injetor de teclas, checagem automática dos bytes,
-  prints `m4-keyecho.png`/`m4-cmd-history.png`. Gate com `CHECK_DISPLAY=104`.
-Se a sessão cair: a `wip/selection-reflow` continua no GitHub; os worktrees locais se perdem com o container.
-Depois desses: M4.4 (pilha kitty no VT, mexe em `core/vt` e `grid`), M4.8 (fechamento do M4), M5 na janela.
+- **M4.7 ponta a ponta** (Sonnet `high`): `keyecho` + injetor, checagem automática, prints `m4-*`. Display 104.
+- **M4.4 pilha kitty** (Haiku `xhigh`): `CSI = > < ? u` por tela no `core/vt` + `Grid::kitty_flags()` ligado no `input_modes`. Display 105.
+- **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
+  Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
+  one-shot, focus events, print `m5-selection.png`. Display 106.
+Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
+Depois: M4.8 (fechamento do M4), fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
 
 ## Decisões do orquestrador
