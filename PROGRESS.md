@@ -61,3 +61,11 @@ Decisões do M1:
 - Mouse: `encode_mouse` (X10/1000/1002/1003; Default/UTF-8/SGR/SGR-pixels; dedupe de movimento por célula/pixel), `should_app_receive_mouse`.
 - Testes: tabela literal (~80 casos), modelo de referência independente (todas as teclas nomeadas x 16 modificadores x DECCKM x DECKPAM), kitty, paste, mouse com limites de coordenada.
 - Pendente na camada de plataforma: traduzir VK -> `Key`/`Mods`, pixels em `MouseEvent::pixel`, push/pop de flags kitty (`CSI > u`, `CSI < u`, `CSI = u`) no parser VT.
+
+## Núcleo antecipado (layout/config)
+
+Núcleo puro de M7/M8/M9, feito fora da ordem do PLAN (sem Win32, sem `unsafe`). Ainda não está ligado à janela.
+
+- `src/core/layout.rs`: `Tabs` (nova aba, fechar, mover, selecionar, próxima/anterior, renomear), árvore de splits (`Node`, `Dir`, `Direction`) e `PaneId` opaco. Operações: dividir o foco, fechar painel (o irmão assume o lugar; o último painel fecha a aba), foco por direção e por ponto, redimensionar pelo teclado (ajusta o split ancestral mais próximo que tem a borda), divisórias (`divider_at`/`drag_divider`), `layout`/`dividers` em inteiros. Mínimo de painel via `Geometry::min_pane`. `Dir::Vertical` é divisória vertical (lado a lado) e `Dir::Horizontal` é horizontal (empilhado).
+- `src/core/config.rs`: parser `chave = valor` com seções (`parse`, `parse_report`, `reload`), valores tipados com erro por linha, temas (`[themes.<nome>]` sobre o tema embutido `campbell`), atalhos (`KeyChord`, `KeyName`, `Action`) e `none` para desligar um atalho padrão. Erro rejeita o arquivo inteiro e `reload` mantém a configuração anterior. Chave ou seção desconhecida só gera aviso.
+- `config.example.ini` na raiz documenta todas as chaves com os valores padrão. Um teste garante que ele equivale a `Config::default()`.
