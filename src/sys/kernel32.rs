@@ -111,6 +111,9 @@ pub struct JobObjectExtendedLimitInformation {
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetLastError() -> u32;
+    pub fn QueryPerformanceCounter(count: *mut i64) -> Bool;
+    pub fn QueryPerformanceFrequency(freq: *mut i64) -> Bool;
+    pub fn LoadLibraryW(name: *const u16) -> Handle;
     pub fn CloseHandle(object: Handle) -> Bool;
     pub fn CreatePipe(
         read: *mut Handle,

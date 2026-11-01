@@ -12,6 +12,7 @@
 
 use crate::core::config::{Colors, Config};
 use crate::core::grid::{Cell, CursorShape, Grid};
+use crate::core::scrollback::LineBuf;
 use crate::core::style::{attr, Color, Style, Underline};
 use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
 use crate::sys::user32::{self, Hdc, Rect};
@@ -20,6 +21,9 @@ use std::ptr::{null, null_mut};
 
 /// Last-resort family, present on every Windows.
 const LAST_RESORT_FONT: &str = "Courier New";
+/// Font size limits in points (the same range `[font] size` accepts).
+pub const MIN_FONT_PT: f32 = 4.0;
+pub const MAX_FONT_PT: f32 = 100.0;
 
 // ---------------------------------------------------------------------------- colors ---
 
@@ -192,6 +196,8 @@ pub struct Renderer {
     text: Vec<u16>,
     dx: Vec<i32>,
     scratch: String,
+    /// Scratch for decoding scrollback rows (`Grid::view_row`).
+    line_buf: LineBuf,
 }
 
 fn scale(v: u32, dpi: u32) -> i32 {
@@ -234,6 +240,7 @@ impl Renderer {
             text: Vec::new(),
             dx: Vec::new(),
             scratch: String::new(),
+            line_buf: LineBuf::new(),
         };
         r.set_dpi(dpi);
         r
@@ -257,6 +264,23 @@ impl Renderer {
         self.cell_h = tm.height.max(1);
         self.pad = scale(self.padding_cfg, self.dpi);
         self.thick = scale(1, self.dpi).max(1);
+    }
+
+    /// Current font size in points.
+    pub fn font_size(&self) -> f32 {
+        self.plan.size_pt
+    }
+
+    /// Changes the font size (clamped to `MIN_FONT_PT..=MAX_FONT_PT`) and recomputes the cell
+    /// size. False when the size did not change. The caller then re-lays out the grid.
+    pub fn set_font_size(&mut self, pt: f32) -> bool {
+        let pt = pt.clamp(MIN_FONT_PT, MAX_FONT_PT);
+        if pt == self.plan.size_pt {
+            return false;
+        }
+        self.plan.size_pt = pt;
+        self.set_dpi(self.dpi);
+        true
     }
 
     /// Size of one character cell in pixels.
@@ -580,8 +604,12 @@ impl Renderer {
         self.draw_rows(grid, 0..grid.rows(), cursor);
     }
 
+    /// Draws viewport row `row`: the live screen, or scrollback when the view is scrolled back.
     fn draw_row(&mut self, grid: &Grid, row: usize, cursor: Option<CursorView>) {
-        let cells = &grid.row(row).cells;
+        // `view_row` borrows the buffer together with the grid; taking it out of `self` lets
+        // the drawing helpers keep `&mut self`.
+        let mut buf = std::mem::take(&mut self.line_buf);
+        let (cells, _wrapped) = grid.view_row(row, &mut buf);
         let mut col = 0;
         while col < cells.len() {
             let style = cells[col].style;
@@ -589,16 +617,17 @@ impl Renderer {
             while end < cells.len() && cells[end].style == style {
                 end += 1;
             }
-            self.draw_run(grid, row, col, end, style);
+            self.draw_run(grid, row, &cells[col..end], col, style);
             col = end;
         }
         if let Some(c) = cursor {
             self.draw_cursor(grid, c);
         }
+        self.line_buf = buf;
     }
 
-    /// Pixel position of column `col` in `row`.
-    fn origin(&self, row: usize, col: usize) -> (i32, i32) {
+    /// Pixel position (client coordinates) of the top-left corner of column `col` in `row`.
+    pub fn origin(&self, row: usize, col: usize) -> (i32, i32) {
         (
             self.pad + col as i32 * self.cell_w,
             self.pad + row as i32 * self.cell_h,
@@ -639,17 +668,17 @@ impl Renderer {
         visible
     }
 
-    fn draw_run(&mut self, grid: &Grid, row: usize, start: usize, end: usize, style_id: u32) {
+    /// Draws `cells`, a run of one style that starts at column `start` of viewport row `row`.
+    fn draw_run(&mut self, grid: &Grid, row: usize, cells: &[Cell], start: usize, style_id: u32) {
         let style = *grid.style(style_id);
         let (fg, bg) = self.theme.resolve(&style, self.reverse);
         let (x, y) = self.origin(row, start);
         let rect = Rect {
             left: x,
             top: y,
-            right: x + (end - start) as i32 * self.cell_w,
+            right: x + cells.len() as i32 * self.cell_w,
             bottom: y + self.cell_h,
         };
-        let cells = &grid.row(row).cells[start..end];
         let hidden = style.has(attr::HIDDEN);
         let visible = self.layout_text(grid, cells, hidden);
         if !visible {
@@ -906,6 +935,30 @@ mod tests {
         // The filled cursor cell shows the cursor color somewhere.
         let (cx, cy) = r.origin(0, 9);
         assert_eq!(at(cx, cy), cfg_cursor());
+    }
+
+    /// Renders a 20x4 terminal fed with `text` (cursor hidden) and returns its pixels.
+    fn render_text(text: &[u8], scroll_back: usize) -> Vec<u8> {
+        let mut r = Renderer::new(&Config::default(), 96, Surface::Dib);
+        let (w, h) = r.client_size_for(20, 4);
+        r.resize(w, h);
+        let mut term = Terminal::new(20, 4);
+        term.feed(text);
+        term.grid.scroll_display(scroll_back as isize);
+        assert_eq!(term.grid.display_offset(), scroll_back);
+        r.draw_all(&term.grid, None);
+        r.pixels().expect("dib pixels").to_vec()
+    }
+
+    #[test]
+    fn scrolled_back_view_draws_the_scrollback() {
+        // Six lines on four rows: A and B are in the scrollback.
+        let six = b"AAAA\r\nBBBB\r\nCCCC\r\nDDDD\r\nEEEE\r\nFFFF";
+        let live = render_text(six, 0);
+        let back = render_text(six, 2);
+        // Two lines back the screen shows A, B, C, D, exactly what a fresh four-line screen shows.
+        assert_eq!(back, render_text(b"AAAA\r\nBBBB\r\nCCCC\r\nDDDD", 0));
+        assert_ne!(back, live);
     }
 
     fn cfg_cursor() -> Colorref {

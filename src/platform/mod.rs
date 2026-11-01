@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod keyboard;
+pub mod keylayout;
 pub mod pty;
 pub mod render;
 pub mod screenshot;
