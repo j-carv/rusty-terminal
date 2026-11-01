@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 use crate::core::scrollback::{LineBuf, Scrollback};
 use crate::core::style::{Color, Style, StyleTable};
+use crate::core::vt::kitty::{self, KittyFlags};
 use crate::core::width::char_width;
 
 pub const CELL_WIDE: u32 = 1 << 21;
@@ -277,6 +278,8 @@ pub struct Grid {
     pub(crate) cur: Cursor,
     /// DECSC slots, one per screen (main, alternate).
     pub(crate) saved: [Option<SavedCursor>; 2],
+    /// Kitty keyboard flags and their stack, one per screen (main, alternate).
+    pub(crate) kitty: [KittyFlags; 2],
     /// Scroll region, inclusive row indices.
     pub(crate) top: usize,
     pub(crate) bottom: usize,
@@ -358,6 +361,7 @@ impl Grid {
             alt_active: false,
             cur: Cursor::default(),
             saved: [None, None],
+            kitty: Default::default(),
             top: 0,
             bottom: rows - 1,
             tabs: default_tabs(cols),
@@ -404,6 +408,11 @@ impl Grid {
 
     pub fn is_alt_screen(&self) -> bool {
         self.alt_active
+    }
+
+    /// Kitty keyboard protocol flags in effect on the active screen.
+    pub fn kitty_flags(&self) -> u8 {
+        self.kitty[usize::from(self.alt_active)].current()
     }
 
     /// Scroll region as inclusive `(top, bottom)` row indices.
@@ -1225,6 +1234,7 @@ impl Grid {
         self.charsets = [Charset::Ascii; 2];
         self.gl = 0;
         self.saved = [None, None];
+        self.kitty = Default::default();
         self.alt_active = false;
         self.display_offset = 0;
         for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
@@ -1377,6 +1387,9 @@ impl Grid {
         }
         if self.display_offset > self.scrollback.len() {
             return Err("display offset beyond the scrollback".into());
+        }
+        if self.kitty.iter().any(|k| k.depth() > kitty::MAX_DEPTH) {
+            return Err("kitty keyboard stack deeper than its limit".into());
         }
         Ok(())
     }

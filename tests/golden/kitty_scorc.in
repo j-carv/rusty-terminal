@@ -1,0 +1,3 @@
+# CSI u without a private marker is still SCORC (restore cursor) next to kitty flags.
+# size 10x5
+\e[>1u\e[2;3H\e[s\e[=2u\e[5;1H\e[uX\e[?u

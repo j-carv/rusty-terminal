@@ -1,7 +1,9 @@
 //! Applies parser actions to the grid (xterm-compatible semantics).
 
 use crate::core::grid::{Charset, ClipboardRequest, CursorShape, Grid, MouseEncoding, MouseMode};
+use crate::core::input::kitty_query_response;
 use crate::core::style::{attr, Color, Style, Underline};
+use crate::core::vt::kitty::KittyFlags;
 use crate::core::vt::parser::{Params, Perform};
 
 const MAX_TITLE_CHARS: usize = 1024;
@@ -76,6 +78,10 @@ impl Perform for Grid {
             ([b'>'], b'q') => self.pending_responses.extend_from_slice(XTVERSION_REPLY),
             ([b'!'], b'p') => self.soft_reset(),
             ([b' '], b'q') => self.set_cursor_style(params.raw(0)),
+            ([b'='], b'u') => self.kitty_mut().set(params.raw(0), params.arg(1, 1)),
+            ([b'>'], b'u') => self.kitty_mut().push(params.raw(0)),
+            ([b'<'], b'u') => self.kitty_mut().pop(params.arg(0, 1)),
+            ([b'?'], b'u') => self.kitty_query(),
             _ => {}
         }
     }
@@ -169,6 +175,19 @@ impl Grid {
                 self.put_char(c);
             }
         }
+    }
+
+    // ----- kitty keyboard protocol -----
+
+    /// The flags and stack of the active screen.
+    fn kitty_mut(&mut self) -> &mut KittyFlags {
+        &mut self.kitty[usize::from(self.alt_active)]
+    }
+
+    /// `CSI ? u`: reports the flags of the active screen as `CSI ? flags u`.
+    fn kitty_query(&mut self) {
+        let reply = kitty_query_response(self.kitty_flags());
+        self.pending_responses.extend_from_slice(&reply);
     }
 
     // ----- reports -----

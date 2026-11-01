@@ -1,0 +1,2 @@
+# RIS empties both stacks and zeroes both flag sets: a pop afterwards restores nothing.
+\e[>4u\e[>5u\e[?1049h\e[>3u\e[>6u\ec\e[?u\e[<1u\e[?u\e[?1049h\e[?u\e[<1u\e[?u

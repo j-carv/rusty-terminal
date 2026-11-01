@@ -1,0 +1,7 @@
+# The stack keeps 16 entries and a push onto a full stack drops the oldest one.
+# After pushes 1..18 the oldest saved flags (0 and 1) are gone, so popping 17 entries
+# empties the stack and resets the flags to 0 (an unbounded stack would give 1).
+# size 10x5
+\e[>1u\e[>2u\e[>3u\e[>4u\e[>5u\e[>6u\e[>7u\e[>8u\e[>9u
+\e[>10u\e[>11u\e[>12u\e[>13u\e[>14u\e[>15u\e[>16u\e[>17u\e[>18u
+\e[?u\e[<17u\e[?u

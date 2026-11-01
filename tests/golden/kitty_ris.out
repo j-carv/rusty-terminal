@@ -1,0 +1,31 @@
+size 80x24
+cursor 0,0
+modes alt-screen
+--- text
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- attrs
+--- responses
+\e[?0u\e[?0u\e[?0u\e[?0u

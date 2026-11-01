@@ -1,6 +1,7 @@
 //! VT/ANSI escape sequence processing: the parser, and the handler that applies it to a grid.
 
 pub mod handler;
+pub(crate) mod kitty;
 pub mod parser;
 
 use crate::core::grid::Grid;
