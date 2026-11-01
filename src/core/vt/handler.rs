@@ -615,7 +615,9 @@ mod tests {
             t.feed(format!("\x1b[48;2;{r};{g};1mA\r\n").as_bytes());
         }
         t.grid.check_invariants().unwrap();
-        let first = t.grid.scrollback().get(0).unwrap().cells[0];
+        let mut buf = crate::core::scrollback::LineBuf::new();
+        assert!(t.grid.scrollback().get_line(0, &mut buf));
+        let first = buf.cells[0];
         assert_eq!(t.grid.style(first.style).bg, Color::Rgb(0, 0, 1));
     }
 
