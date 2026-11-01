@@ -17,8 +17,9 @@ ram_limit_kb() {
 # subiu um servidor; quem chama deve encerra-lo (kill "$XVFB_PID") no trap de saida.
 ensure_display() {
   XVFB_PID=""
-  if [ -n "${DISPLAY:-}" ] && xdpyinfo >/dev/null 2>&1; then return; fi
+  if [ -n "${DISPLAY:-}" ] && [ -e "/tmp/.X11-unix/X${DISPLAY#:}" ]; then return; fi
   local n=${CHECK_DISPLAY:-97}
+  if [ -e "/tmp/.X11-unix/X$n" ]; then export DISPLAY=":$n"; return; fi
   Xvfb ":$n" -screen 0 1280x800x24 >/dev/null 2>&1 &
   XVFB_PID=$!
   for _ in $(seq 50); do [ -e "/tmp/.X11-unix/X$n" ] && break; sleep 0.1; done
@@ -37,4 +38,16 @@ wine_with_open_stdin() {
   WINEDEBUG=-all timeout 60 wine "$@" <&3 2>/dev/null || rc=$?
   exec 3>&-
   return $rc
+}
+
+# Working set (KB) de um processo Wine com uma janela vazia (scripts/ram-baseline/empty_window.rs):
+# o piso do Wine para qualquer programa com janela. Precisa de $DISPLAY (ensure_display).
+wine_window_baseline_kb() {
+  local root out
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  mkdir -p "$root/target/ram-baseline"
+  rustc --edition 2021 --target x86_64-pc-windows-gnu -C opt-level=z -C panic=abort \
+    "$root/scripts/ram-baseline/empty_window.rs" -o "$root/target/ram-baseline/empty_window.exe" || return 1
+  out=$(WINEDEBUG=-all timeout 60 wine "$root/target/ram-baseline/empty_window.exe" 2>/dev/null | tr -d '\r' | grep working_set_kb= | tail -n1)
+  sed -n 's/.*working_set_kb=\([0-9]*\).*/\1/p' <<<"$out"
 }

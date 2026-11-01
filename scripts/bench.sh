@@ -18,6 +18,12 @@ trap '[ -n "${XVFB_PID:-}" ] && kill "$XVFB_PID" 2>/dev/null || true' EXIT
 out=$(wine_with_open_stdin "$EXE" $RAM_ARGS | tr -d '\r' | grep working_set_kb= | tail -n1)
 ws=$(sed -n 's/.*working_set_kb=\([0-9]*\).*/\1/p' <<<"$out")
 priv=$(sed -n 's/.*private_kb=\([0-9]*\).*/\1/p' <<<"$out")
+base=""
+if [[ "$RAM_ARGS" == --measure-ram* ]] && [ "$(current_milestone)" != M0 ] && [ "$(current_milestone)" != M1 ] && [ "$(current_milestone)" != M2 ]; then
+  base=$(wine_window_baseline_kb || true)
+fi
+env_name="wine"
+[ -n "$base" ] && env_name="wine (janela vazia: ${base} KB)"
 commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "-")
 
 if [ ! -f "$BENCH" ]; then
@@ -32,5 +38,5 @@ linhas do mesmo ambiente.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 HDR
 fi
-echo "| $(date +%F) | $(current_milestone) | $commit | wine | $size | ${ws:-n/a} | ${priv:-n/a} | n/a | n/a | n/a |" >>"$BENCH"
+echo "| $(date +%F) | $(current_milestone) | $commit | $env_name | $size | ${ws:-n/a} | ${priv:-n/a} | n/a | n/a | n/a |" >>"$BENCH"
 tail -n1 "$BENCH"

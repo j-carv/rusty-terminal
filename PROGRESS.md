@@ -6,9 +6,8 @@
 
 ## Última sessão
 
-M1 concluído (ConPTY headless): bindings em `src/sys/`, `Pty` em `src/platform/pty.rs` (thread de leitura com notificador opcional, `write_input`, `resize`, `Drop` com Job Object KILL_ON_JOB_CLOSE e `ClosePseudoConsole` com a leitura ainda drenando) e `--headless [--cmd ..] [--timeout-ms N]` despejando a saída crua.
-Sob Wine 9 o ConPTY funciona de ponta a ponta, mas o filho mantém os std handles do pai e `ResizePseudoConsole` é `E_NOTIMPL`; os testes só toleram isso quando Wine é detectado (ver `BLOCKED.md`). Falta validar no Windows real (`verify.ps1`).
-Medidas: `.exe` release 292 KB; RAM (working set sob Wine) dentro do limite de 10 MB.
+M3 concluído (janela Win32 + GDI): `--headless` alimenta `vt::Terminal` e imprime o snapshot; `sys/{user32,gdi32}.rs`; `platform/{render,window,session,screenshot}.rs` (back buffer persistente, só linhas sujas, cursor piscante só com foco e sem timers ociosos, modo 2026 com timeout de 150 ms, DPI per-monitor v2 dinâmico, `--screenshot` em BMP sem janela, `--measure-ram` com a janela real). Capturas em `docs/screenshots/m3-*.png` (`scripts/demo/shots.sh`).
+Sob Wine uma janela vazia já passa de 10 MB (~22,7 MB de working set; rterm ~27,0 MB, ~4,3 MB acima do piso): `check-ram.sh` agora mede relativo a esse piso, limite intacto (ver `BLOCKED.md`, decisão humana pendente). `.exe` release 453 KB. Falta validar no Windows real (`verify.ps1`, DPI, fontes, ConPTY).
 
 ## M0 — Esqueleto e verificação (concluído)
 
@@ -46,7 +45,7 @@ Decisões do M1:
 - Limitações do Wine 9 e como os testes as tratam: `BLOCKED.md`.
 
 
-## M3 — Janela + render GDI (em andamento)
+## M3 — Janela + render GDI (concluído; revalidar em Windows real)
 
 Aceite: `dir`, `git log` e um TUI simples renderizam certo; RAM ociosa < 10 MB; CPU ociosa ~0%.
 
@@ -57,7 +56,15 @@ Aceite: `dir`, `git log` e um TUI simples renderizam certo; RAM ociosa < 10 MB; 
 - [x] 5. `--screenshot out.bmp`: PTY + Terminal, espera ociosidade (500 ms) ou timeout, renderiza o grid inteiro num DIB fora da tela e grava BMP 24-bit; teste de integração sob Wine (dimensões + imagem não uniforme).
 - [x] 6. `--measure-ram` mede a janela real com `cmd.exe` (abre, espera, imprime working set/private, fecha limpo); `check-ram.sh` verde (se estourar só por overhead user32/gdi32 do Wine: baseline de janela vazia em `BLOCKED.md`/`ENVIRONMENT.md`, limite intocado).
 - [x] 7. Capturas (`docs/screenshots/m3-*.png`): `dir`+`echo`, teste de cores/estilos/CJK/emoji, TUI com tela alternativa; contorno do limite do Wine (stdout do filho) só no `screenshot.sh`/demos; corrigir bugs de render vistos.
-- [ ] 8. RAM/CPU: confirmar zero timers com a janela ociosa e sem foco (log de SetTimer/KillTimer em debug); exe < 1 MB; `bench.sh`; fechar o milestone.
+- [x] 8. RAM/CPU: confirmar zero timers com a janela ociosa e sem foco (log de SetTimer/KillTimer em debug; `tests/window.rs`); exe < 1 MB; `bench.sh`; fechar o milestone.
+
+Decisões e lacunas do M3 (para os próximos milestones):
+- Fluxo: a thread de leitura do PTY e uma thread que espera a saída do filho (no Windows o pipe não dá EOF no exit) chamam o notificador, que posta `WM_APP+1` só se um `AtomicBool` estiver limpo. O tratador esvazia o canal (até 256 KiB por mensagem), alimenta o terminal, escreve as respostas no PTY, marca as linhas do cursor antigo/novo como sujas e invalida só os retângulos sujos; `UpdateWindow` pinta logo (WM_PAINT tem prioridade baixa e passaria fome num fluxo contínuo). O estado fica num `thread_local RefCell`; chamadas que enviam mensagens síncronas (`UpdateWindow`, `SetWindowPos`, `DestroyWindow`) são feitas depois de soltar o empréstimo.
+- Cursor: o estilo configurado entra como um DECSCUSR inicial (`ESC[n q`); um DECSCUSR 0 do programa volta ao bloco piscante, não ao valor do config (lacuna). Bloco redesenha o glifo invertido; sem foco vira bloco oco. SGR 5 (blink) não pisca, para não criar timers. Negrito = fonte negrito (sem "bright"); fraco = 2/3 fg + 1/3 bg; DECSCNM troca fg/bg padrão e suja tudo.
+- Combinantes: um cluster (base + marcas) vai num único `ExtTextOutW`, com avanço 0 nas unidades UTF-16 anteriores e o avanço da célula na última, então a marca sobrepõe a base. Emoji/CJK dependem do GDI/fontes do sistema; o Wine daqui não tem fonte de emoji (caixas). Fallback de fonte sob demanda é do M10. Hiperlinks OSC 8 ainda não têm destaque.
+- Teclado mínimo: WM_CHAR (UTF-16 → UTF-8, Ctrl+letra como controle) e VK de edição/navegação/F1-F12 via `core::input::encode_key`; Enter/Tab/Backspace/Esc saem do WM_KEYDOWN. AltGr/Alt/IME/numpad: M4.
+- Limitações do Wine 9 para quem rodar capturas/testes aqui: ver `docs/ENVIRONMENT.md` ("Decisões tomadas no M3") e `BLOCKED.md`.
+- `--measure-ram` abre a janela real; `--screenshot` e `--headless` não precisam de display.
 
 ## M2 — Parser VT + grid (núcleo puro)
 

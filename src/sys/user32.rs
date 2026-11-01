@@ -155,6 +155,7 @@ extern "system" {
     ) -> Hwnd;
     pub fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
     pub fn DestroyWindow(hwnd: Hwnd) -> Bool;
+    pub fn FindWindowW(class_name: *const u16, window_name: *const u16) -> Hwnd;
     pub fn UpdateWindow(hwnd: Hwnd) -> Bool;
     pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;

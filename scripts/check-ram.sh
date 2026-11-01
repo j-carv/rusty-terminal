@@ -37,12 +37,8 @@ priv=$(field private_kb "$out")
 # Baseline: janela vazia (so se o rterm abriu janela, isto e, nao em milestones antigos).
 base_ws=0
 if [[ "$RAM_ARGS" == --measure-ram* ]] && [ "$ms" != M0 ] && [ "$ms" != M1 ] && [ "$ms" != M2 ]; then
-  mkdir -p "$ROOT/target/ram-baseline"
-  rustc --edition 2021 --target x86_64-pc-windows-gnu -C opt-level=z -C panic=abort \
-    "$ROOT/scripts/ram-baseline/empty_window.rs" -o "$ROOT/target/ram-baseline/empty_window.exe"
-  base_out=$(WINEDEBUG=-all timeout 60 wine "$ROOT/target/ram-baseline/empty_window.exe" 2>/dev/null | tr -d '\r' | grep working_set_kb= | tail -n1)
-  base_ws=$(field working_set_kb "$base_out")
-  [ -n "$base_ws" ] || { echo "check-ram: baseline sem medicao: '$base_out'" >&2; exit 1; }
+  base_ws=$(wine_window_baseline_kb)
+  [ -n "$base_ws" ] || { echo "check-ram: baseline sem medicao" >&2; exit 1; }
 fi
 net=$((ws - base_ws))
 [ "$net" -ge 0 ] || net=0

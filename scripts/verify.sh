@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# shellcheck source=lib.sh
+. "$ROOT/scripts/lib.sh"
+
 WIN=x86_64-pc-windows-gnu
 LOGDIR="$ROOT/target/verify-logs"
 mkdir -p "$LOGDIR"
@@ -12,6 +15,10 @@ mkdir -p "$LOGDIR"
 export RUSTFLAGS="-D warnings"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine
 export WINEDEBUG=-all
+
+# Os testes com janela (tests/window.rs) rodam sob Wine e precisam de um display.
+ensure_display
+trap '[ -n "${XVFB_PID:-}" ] && kill "$XVFB_PID" 2>/dev/null || true' EXIT
 
 failed=()
 step() {
