@@ -1,1 +1,393 @@
-//! ConPTY pseudo console and reader thread (M1).
+//! ConPTY pseudo console, child process and continuous reader thread.
+//!
+//! # Shutdown order (the ClosePseudoConsole deadlock)
+//!
+//! On Windows versions before 11 24H2, `ClosePseudoConsole` blocks until conhost has flushed
+//! its final output into the output pipe, which only completes if somebody is reading that
+//! pipe. Calling it from the only thread that reads (or from a thread that is waiting for the
+//! reader) therefore hangs. `Drop` avoids this: the reader thread keeps draining the pipe the
+//! whole time, and the order is
+//!
+//! 1. close the Job Object: `KILL_ON_JOB_CLOSE` kills the child and its descendants;
+//! 2. `ClosePseudoConsole` while the reader is still draining (and discarding) output;
+//! 3. wait for the reader to see EOF (conhost closed its pipe end) and join it, bounded by
+//!    [`READER_JOIN_TIMEOUT`]; on timeout the thread and its pipe handle are leaked instead
+//!    of hanging the UI;
+//! 4. close the remaining handles (input pipe, output read end, process).
+
+use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
+use crate::sys::{last_error, to_wide, OwnedHandle};
+use std::ffi::c_void;
+use std::io;
+use std::ptr::{null, null_mut};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// Called by the reader thread after each chunk is queued (and once more at end of output).
+/// A GUI uses it to wake its message loop (e.g. `PostMessage`).
+pub type Notifier = Box<dyn Fn() + Send>;
+
+/// Upper bound on waiting for the reader thread at shutdown.
+const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+const READ_CHUNK: usize = 16 * 1024;
+
+/// A running ConPTY session: pseudo console, child process and reader thread.
+pub struct Pty {
+    console: Option<Hpcon>,
+    input: OwnedHandle,
+    output_read: Option<OwnedHandle>,
+    process: OwnedHandle,
+    job: Option<OwnedHandle>,
+    pid: u32,
+    rx: Receiver<Vec<u8>>,
+    reader: Option<JoinHandle<()>>,
+}
+
+// SAFETY: `Hpcon` is an opaque kernel-side token, only touched by methods that take
+// `&self`/`&mut self`; every other field is Send.
+unsafe impl Send for Pty {}
+
+fn coord(cols: u16, rows: u16) -> Coord {
+    Coord {
+        x: cols.min(i16::MAX as u16) as i16,
+        y: rows.min(i16::MAX as u16) as i16,
+    }
+}
+
+fn check_hresult(hr: k32::Hresult) -> io::Result<()> {
+    if hr < 0 {
+        Err(io::Error::from_raw_os_error(hr))
+    } else {
+        Ok(())
+    }
+}
+
+fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
+    let (mut r, mut w): (Handle, Handle) = (null_mut(), null_mut());
+    // SAFETY: `r` and `w` are live out-pointers; null attributes means a non-inheritable pipe.
+    if unsafe { k32::CreatePipe(&mut r, &mut w, null(), 0) } == 0 {
+        return Err(last_error());
+    }
+    // SAFETY: CreatePipe succeeded, so both are fresh handles that only we own.
+    Ok(unsafe { (OwnedHandle::from_raw(r), OwnedHandle::from_raw(w)) })
+}
+
+/// Owns a pseudo console until it is handed to the `Pty` (closes it on early error returns).
+struct ConsoleGuard(Option<Hpcon>);
+
+impl ConsoleGuard {
+    fn release(mut self) -> Hpcon {
+        self.0.take().expect("console already released")
+    }
+}
+
+impl Drop for ConsoleGuard {
+    fn drop(&mut self) {
+        if let Some(c) = self.0.take() {
+            close_console(c);
+        }
+    }
+}
+
+fn close_console(console: Hpcon) {
+    // SAFETY: `console` came from a successful CreatePseudoConsole and is closed once.
+    unsafe { k32::ClosePseudoConsole(console) };
+}
+
+/// Job Object that kills every process in it when its last handle closes.
+fn kill_on_close_job() -> io::Result<OwnedHandle> {
+    // SAFETY: null attributes/name request an unnamed job with default security.
+    let raw = unsafe { k32::CreateJobObjectW(null(), null()) };
+    if raw.is_null() {
+        return Err(last_error());
+    }
+    // SAFETY: CreateJobObjectW returned a fresh handle that only we own.
+    let job = unsafe { OwnedHandle::from_raw(raw) };
+    // SAFETY: all-zero is a valid bit pattern for this plain-integer struct.
+    let mut info: k32::JobObjectExtendedLimitInformation = unsafe { std::mem::zeroed() };
+    info.basic.limit_flags = k32::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: `info` is a live, correctly laid out JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    // and the length passed is its size.
+    let ok = unsafe {
+        k32::SetInformationJobObject(
+            job.as_raw(),
+            k32::JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+            (&raw const info).cast(),
+            size_of_val(&info) as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(last_error());
+    }
+    Ok(job)
+}
+
+/// Creates the child attached to `console`, suspended. Returns (process, main thread, pid).
+fn create_child(cmdline: &str, console: Hpcon) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
+    let mut size = 0usize;
+    // SAFETY: a null list asks for the required size, which is written to `size` (the call is
+    // documented to fail with ERROR_INSUFFICIENT_BUFFER in that case).
+    unsafe { k32::InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
+    // u64 elements give the 8-byte alignment the list requires.
+    let mut storage = vec![0u64; size.div_ceil(8).max(1)];
+    let list: *mut c_void = storage.as_mut_ptr().cast();
+    // SAFETY: `list` points to at least `size` writable, 8-aligned bytes.
+    if unsafe { k32::InitializeProcThreadAttributeList(list, 1, 0, &mut size) } == 0 {
+        return Err(last_error());
+    }
+    let result = spawn_in_list(cmdline, console, list);
+    // SAFETY: `list` was initialized above and is not used after this call.
+    unsafe { k32::DeleteProcThreadAttributeList(list) };
+    result
+}
+
+fn spawn_in_list(
+    cmdline: &str,
+    console: Hpcon,
+    list: *mut c_void,
+) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
+    // SAFETY: `list` is an initialized attribute list with room for one attribute; for
+    // PSEUDOCONSOLE the value is the HPCON itself and the size is that of an HPCON.
+    let ok = unsafe {
+        k32::UpdateProcThreadAttribute(
+            list,
+            0,
+            k32::PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+            console,
+            size_of::<Hpcon>(),
+            null_mut(),
+            null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(last_error());
+    }
+    // CreateProcessW may modify the command line buffer, so it must be mutable.
+    let mut cmd = to_wide(cmdline);
+    // SAFETY: all-zero is valid for these plain structs (null pointers, zero integers).
+    let mut si: k32::StartupInfoExW = unsafe { std::mem::zeroed() };
+    si.startup_info.cb = size_of::<k32::StartupInfoExW>() as u32;
+    si.attribute_list = list;
+    // SAFETY: as above.
+    let mut pi: k32::ProcessInformation = unsafe { std::mem::zeroed() };
+    // SAFETY: `cmd` is a mutable NUL-terminated UTF-16 buffer; `si` is a valid
+    // STARTUPINFOEXW (its `cb` says so, and EXTENDED_STARTUPINFO_PRESENT is set) whose
+    // attribute list outlives the call; `pi` is a live out-structure. No handles are
+    // inherited. Suspended so the job assignment happens before the child runs.
+    let ok = unsafe {
+        k32::CreateProcessW(
+            null(),
+            cmd.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            k32::EXTENDED_STARTUPINFO_PRESENT | k32::CREATE_SUSPENDED,
+            null(),
+            null(),
+            &mut si.startup_info,
+            &mut pi,
+        )
+    };
+    if ok == 0 {
+        return Err(last_error());
+    }
+    // SAFETY: CreateProcessW succeeded; both handles are fresh and only we own them.
+    unsafe {
+        Ok((
+            OwnedHandle::from_raw(pi.process),
+            OwnedHandle::from_raw(pi.thread),
+            pi.process_id,
+        ))
+    }
+}
+
+/// Blocking read loop: drains the output pipe until EOF/error, queueing chunks.
+fn read_loop(pipe: Handle, tx: mpsc::Sender<Vec<u8>>, notify: Option<Notifier>) {
+    let mut buf = vec![0u8; READ_CHUNK];
+    loop {
+        let mut n = 0u32;
+        // SAFETY: `buf` is a live writable buffer of READ_CHUNK bytes, `n` a live u32; the
+        // pipe handle stays open until this thread is joined or deliberately leaked.
+        let ok = unsafe {
+            k32::ReadFile(
+                pipe,
+                buf.as_mut_ptr().cast(),
+                buf.len() as u32,
+                &mut n,
+                null_mut(),
+            )
+        };
+        if ok == 0 || n == 0 {
+            break;
+        }
+        // A closed receiver is not an error: keep draining so ClosePseudoConsole can finish.
+        if tx.send(buf[..n as usize].to_vec()).is_ok() {
+            if let Some(f) = &notify {
+                f();
+            }
+        }
+    }
+    drop(tx);
+    if let Some(f) = &notify {
+        f();
+    }
+}
+
+impl Pty {
+    /// Starts `cmdline` (e.g. `cmd.exe`) in a new `cols` x `rows` pseudo console.
+    pub fn spawn(cmdline: &str, cols: u16, rows: u16) -> io::Result<Pty> {
+        Self::spawn_with_notifier(cmdline, cols, rows, None)
+    }
+
+    /// Like [`Pty::spawn`], with a callback invoked on the reader thread after each chunk is
+    /// queued and once when the output ends.
+    pub fn spawn_with_notifier(
+        cmdline: &str,
+        cols: u16,
+        rows: u16,
+        notify: Option<Notifier>,
+    ) -> io::Result<Pty> {
+        let (in_read, in_write) = pipe()?;
+        let (out_read, out_write) = pipe()?;
+        let mut raw: Hpcon = null_mut();
+        // SAFETY: both pipe ends are valid for the duration of the call (conhost duplicates
+        // them); `raw` is a live out-pointer.
+        let hr = unsafe {
+            k32::CreatePseudoConsole(
+                coord(cols, rows),
+                in_read.as_raw(),
+                out_write.as_raw(),
+                0,
+                &mut raw,
+            )
+        };
+        check_hresult(hr)?;
+        let console = ConsoleGuard(Some(raw));
+        let job = kill_on_close_job()?;
+        let (process, thread, pid) = create_child(cmdline, raw)?;
+        // SAFETY: valid job and (still suspended) process handles.
+        if unsafe { k32::AssignProcessToJobObject(job.as_raw(), process.as_raw()) } == 0 {
+            let err = last_error();
+            // SAFETY: valid process handle. Not in the job, so it must be killed by hand.
+            unsafe { k32::TerminateProcess(process.as_raw(), 1) };
+            return Err(err);
+        }
+        // SAFETY: valid handle to the child's suspended main thread.
+        unsafe { k32::ResumeThread(thread.as_raw()) };
+        drop(thread);
+        // The PTY-side pipe ends belong to conhost now; closing ours is what lets the output
+        // pipe report EOF once the pseudo console is closed.
+        drop(in_read);
+        drop(out_write);
+
+        let (tx, rx) = mpsc::channel();
+        let pipe_handle = out_read.as_raw() as usize;
+        let reader = std::thread::Builder::new()
+            .name("pty-reader".into())
+            .spawn(move || read_loop(pipe_handle as Handle, tx, notify))?;
+        Ok(Pty {
+            console: Some(console.release()),
+            input: in_write,
+            output_read: Some(out_read),
+            process,
+            job: Some(job),
+            pid,
+            rx,
+            reader: Some(reader),
+        })
+    }
+
+    /// Chunks of raw terminal output, in order. `Disconnected` means the output ended.
+    pub fn output(&self) -> &Receiver<Vec<u8>> {
+        &self.rx
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    /// Writes all of `data` to the child's input.
+    pub fn write_input(&self, data: &[u8]) -> io::Result<()> {
+        let mut rest = data;
+        while !rest.is_empty() {
+            let mut n = 0u32;
+            let len = rest.len().min(u32::MAX as usize) as u32;
+            // SAFETY: `rest` is a live buffer of at least `len` bytes; `n` a live u32; the
+            // input handle is owned by `self`.
+            let ok = unsafe {
+                k32::WriteFile(
+                    self.input.as_raw(),
+                    rest.as_ptr().cast(),
+                    len,
+                    &mut n,
+                    null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Err(last_error());
+            }
+            rest = &rest[n as usize..];
+        }
+        Ok(())
+    }
+
+    /// Resizes the pseudo console (call on every layout change).
+    pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
+        let console = self.console.expect("console closed only in Drop");
+        // SAFETY: `console` is a live HPCON owned by `self`.
+        check_hresult(unsafe { k32::ResizePseudoConsole(console, coord(cols, rows)) })
+    }
+
+    /// Waits up to `timeout` for the child to exit; true if it has exited.
+    pub fn wait_exit(&self, timeout: Duration) -> bool {
+        let ms = timeout.as_millis().min((k32::INFINITE - 1) as u128) as u32;
+        // SAFETY: valid process handle owned by `self`.
+        unsafe { k32::WaitForSingleObject(self.process.as_raw(), ms) == k32::WAIT_OBJECT_0 }
+    }
+
+    /// Exit code of the child, or `None` while it is still running.
+    pub fn exit_code(&self) -> Option<u32> {
+        let mut code = 0u32;
+        // SAFETY: valid process handle; `code` is a live u32.
+        let ok = unsafe { k32::GetExitCodeProcess(self.process.as_raw(), &mut code) };
+        // 259 = STILL_ACTIVE.
+        (ok != 0 && code != 259).then_some(code)
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        // 1. Kills the child tree (and nothing else is needed to stop it).
+        drop(self.job.take());
+        // 2. Reader is still draining while conhost shuts down.
+        if let Some(console) = self.console.take() {
+            close_console(console);
+        }
+        // 3. Wait for EOF (sender dropped), discarding unread output meanwhile.
+        let mut joined = false;
+        loop {
+            match self.rx.recv_timeout(READER_JOIN_TIMEOUT) {
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    joined = true;
+                    break;
+                }
+                Err(RecvTimeoutError::Timeout) => break,
+            }
+        }
+        match self.reader.take() {
+            Some(h) if joined => {
+                let _ = h.join();
+            }
+            // Reader still blocked: leak it and its pipe handle rather than hang or close
+            // a handle another thread is inside ReadFile on.
+            _ => {
+                if let Some(h) = self.output_read.take() {
+                    h.into_raw();
+                }
+            }
+        }
+        // 4. Remaining handles (input, output_read, process) close via their own Drop.
+    }
+}
