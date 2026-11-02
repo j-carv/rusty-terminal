@@ -325,3 +325,257 @@ fn selection_drag_outside_scrolls_on_a_timer_that_lives_only_during_the_drag() {
         );
     }
 }
+
+// ----------------------------------------------------------------------------- clipboard ---
+
+use rterm::platform::clipboard;
+
+fn clipboard_text() -> Option<String> {
+    clipboard::get_text(std::ptr::null_mut()).ok().flatten()
+}
+
+/// A window of ours to own the clipboard while the test sets it (the clipboard needs an owner).
+fn clipboard_owner() -> user32::Hwnd {
+    let class = to_wide("STATIC");
+    let title = to_wide("test clipboard owner");
+    let null = std::ptr::null_mut();
+    // SAFETY: NUL-terminated UTF-16 strings; STATIC is a system class.
+    let hwnd = unsafe {
+        user32::CreateWindowExW(
+            0,
+            class.as_ptr(),
+            title.as_ptr(),
+            0,
+            0,
+            0,
+            10,
+            10,
+            null,
+            null,
+            null,
+            null,
+        )
+    };
+    assert!(
+        !hwnd.is_null(),
+        "could not create the clipboard owner window"
+    );
+    hwnd
+}
+
+/// `clicks` presses and releases of the left button at client `(x, y)`.
+fn click_left(hwnd: user32::Hwnd, x: i32, y: i32, clicks: usize) {
+    for _ in 0..clicks {
+        post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(x, y));
+        post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(x, y));
+    }
+}
+
+fn right_click(hwnd: user32::Hwnd, x: i32, y: i32) {
+    post(hwnd, user32::WM_RBUTTONDOWN, 2, mouse_lparam(x, y));
+    post(hwnd, user32::WM_RBUTTONUP, 0, mouse_lparam(x, y));
+}
+
+/// Selects with `clicks` clicks at the pointer positions of a vertical sweep over the first
+/// rows (their height depends on the font), copies with a right click and returns the first
+/// clipboard text for which `accept` holds. The clipboard is emptied first, so a right click
+/// that finds nothing selected pastes nothing.
+fn copy_by_sweeping(
+    hwnd: user32::Hwnd,
+    owner: user32::Hwnd,
+    x: i32,
+    clicks: usize,
+    accept: impl Fn(&str) -> bool,
+) -> Option<String> {
+    sweep_copy(hwnd, owner, (x, clicks), Duration::from_secs(20), accept)
+}
+
+/// [`copy_by_sweeping`] with a time budget; `(x, clicks)` is where and how often to click.
+fn sweep_copy(
+    hwnd: user32::Hwnd,
+    owner: user32::Hwnd,
+    (x, clicks): (i32, usize),
+    budget: Duration,
+    accept: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let deadline = Instant::now() + budget;
+    while Instant::now() < deadline {
+        for y in (6..110).step_by(6) {
+            clipboard::set_text(owner, "").expect("reset the clipboard");
+            click_left(hwnd, x, y, clicks);
+            right_click(hwnd, x, y);
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                if let Some(text) = clipboard_text().filter(|t| accept(t)) {
+                    return Some(text);
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    None
+}
+
+/// Ends a test that cannot go on: kills the window and fails with what it logged.
+fn give_up(mut child: std::process::Child, what: &str) -> ! {
+    let _ = child.kill();
+    let out = child.wait_with_output().expect("wait for rterm");
+    panic!("{what}; stderr: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// The child prints a marker line and stays alive; `>CON` writes to the console even under
+/// Wine (see BLOCKED.md).
+const MARKER_CMD: &str = "cmd.exe /c \"echo MARKERWORD tail>CON & ping.exe -n 40 127.0.0.1 >CON\"";
+
+#[test]
+fn double_click_selects_a_word_and_right_click_copies_it() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", MARKER_CMD);
+    // Column 1 of the marker row: the word, without the blank or the rest of the line.
+    let Some(word) = copy_by_sweeping(hwnd, owner, 14, 2, |t| t.contains("MARKERWORD")) else {
+        give_up(child, "double click never reached the clipboard");
+    };
+    assert_eq!(word, "MARKERWORD");
+    // Triple click: the whole line.
+    let Some(line) = copy_by_sweeping(hwnd, owner, 14, 3, |t| t.contains("MARKERWORD")) else {
+        give_up(child, "triple click never reached the clipboard");
+    };
+    assert_eq!(line, "MARKERWORD tail");
+    // SAFETY: valid window handles; closing both ends the child with the window.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clipboard() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", MARKER_CMD);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut copied = None;
+    'sweep: while Instant::now() < deadline {
+        for y in (6..110).step_by(6) {
+            clipboard::set_text(owner, "").expect("reset the clipboard");
+            // Press at the first cell of the row, drag across 12 cells, release, copy.
+            post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(5, y));
+            post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, y));
+            post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(110, y));
+            post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(110, y));
+            right_click(hwnd, 110, y);
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                if let Some(t) = clipboard_text().filter(|t| t.contains("MARKER")) {
+                    copied = Some(t);
+                    break 'sweep;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    let Some(text) = copied else {
+        give_up(child, "the dragged selection never reached the clipboard");
+    };
+    // Cells 0 to about 12 of "MARKERWORD tail": the start of the line, on a single line.
+    assert!(text.starts_with("MARKERWORD"), "copied: {text:?}");
+    assert!(
+        !text.contains('\r') && !text.contains('\n'),
+        "copied: {text:?}"
+    );
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+/// Reads one line from the console, then prints it behind a prefix and stays alive.
+const ECHO_CMD: &str =
+    "cmd.exe /v:on /c \"set /p LINE=<CON & echo GOT:!LINE!>CON & ping.exe -n 40 127.0.0.1 >CON\"";
+
+#[test]
+fn right_click_pastes_the_clipboard_into_the_child() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", ECHO_CMD);
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let mut echoed = None;
+    while echoed.is_none() && Instant::now() < deadline {
+        // Windows line ends in the clipboard become the Enter the child is waiting for.
+        clipboard::set_text(owner, "PASTED123\r\n").expect("set the clipboard");
+        // A click without a drag leaves nothing selected, so the right click pastes.
+        click_left(hwnd, 400, 400, 1);
+        right_click(hwnd, 400, 400);
+        std::thread::sleep(Duration::from_millis(600));
+        let budget = Duration::from_secs(3);
+        echoed = sweep_copy(hwnd, owner, (14, 3), budget, |t| t.contains("GOT:"));
+    }
+    let Some(text) = echoed else {
+        give_up(child, "the pasted line never came back from the child");
+    };
+    assert_eq!(text, "GOT:PASTED123");
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn osc_52_from_the_program_sets_the_clipboard() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    clipboard::set_text(owner, "before").expect("set the clipboard");
+    // The child prints an OSC 52 sequence ("osc52-ok" in base64, ended by BEL) to its console.
+    let cmd = "cmd.exe /c \"echo \x1b]52;c;b3NjNTItb2s=\x07>CON & ping.exe -n 30 127.0.0.1 >CON\"";
+    let (child, hwnd) = start_window("30000", cmd);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut seen = None;
+    while seen.is_none() && Instant::now() < deadline {
+        seen = clipboard_text().filter(|t| t != "before");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let Some(text) = seen else {
+        give_up(child, "the OSC 52 request never reached the clipboard");
+    };
+    assert_eq!(text, "osc52-ok");
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}

@@ -48,6 +48,7 @@
 //! made only after the borrow is released, via [`Outcome`]; a message that arrives while the
 //! state is borrowed goes to `DefWindowProcW`.
 
+mod clip;
 mod pointer;
 
 use crate::core::config::{Action, Config};
@@ -162,6 +163,8 @@ struct State {
     arrow: u32api::Hcursor,
     /// Buttons, capture and wheel state (see `pointer.rs`).
     mouse: pointer::MouseState,
+    /// What the smart Ctrl+C / Ctrl+V keys remember (see `clip.rs`).
+    clip: clip::ClipState,
     /// The text selection (absolute coordinates, so it survives scrolling).
     selection: Selection,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
@@ -326,6 +329,7 @@ impl State {
     /// Reacts to terminal state changes; true when a synchronous paint should follow.
     fn after_output(&mut self) -> bool {
         self.refresh_selection();
+        self.handle_clipboard_requests();
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
@@ -338,8 +342,6 @@ impl State {
             // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
             unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
         }
-        // Clipboard requests (OSC 52) are handled in M5; do not let them pile up.
-        grid.clipboard_requests.clear();
         if self.renderer.set_reverse(grid.modes.reverse_video) {
             grid.mark_all_dirty();
         }
@@ -598,6 +600,9 @@ impl State {
             mods: current_mods(),
         };
         self.sys_char_is_text = false;
+        if let Some(outcome) = self.smart_clipboard_key(&ev) {
+            return KeyRoute::Consumed(outcome);
+        }
         if let (Some(latency), false) = (&mut self.latency, ev.flags.released) {
             latency.key(latency::now());
         }
@@ -640,6 +645,15 @@ impl State {
             }
             Action::ScrollToTop => self.scroll_view(|grid| grid.set_display_offset(usize::MAX)),
             Action::ScrollToBottom => self.scroll_view(|grid| grid.scroll_to_bottom()),
+            // Without a selection the key does nothing (it must not become a Ctrl+C).
+            Action::Copy => {
+                self.copy_selection(false);
+                Some(self.refreshed())
+            }
+            Action::Paste => {
+                self.paste();
+                Some(self.refreshed())
+            }
             _ => {
                 if cfg!(debug_assertions) {
                     eprintln!("rterm: action {action:?} is not implemented yet");
@@ -1027,6 +1041,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         pointer_hidden_at: None,
         arrow: load_arrow(),
         mouse: pointer::MouseState::default(),
+        clip: clip::ClipState::default(),
         selection: Selection::new(),
         drawn_sel: Vec::new(),
     };

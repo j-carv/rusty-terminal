@@ -34,6 +34,8 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("ctrl+shift+tab", "prev_tab"),
     ("ctrl+shift+c", "copy"),
     ("ctrl+shift+v", "paste"),
+    ("ctrl+insert", "copy"),
+    ("shift+insert", "paste"),
     ("ctrl+shift+f", "search"),
     ("ctrl+plus", "font_increase"),
     ("ctrl+minus", "font_decrease"),
@@ -161,12 +163,42 @@ impl Default for Colors {
     }
 }
 
+/// What a right click does (when the program is not tracking the mouse).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RightClick {
+    /// Copy the selection if there is one (and clear it), otherwise paste.
+    CopyOrPaste,
+    /// Always paste.
+    Paste,
+    /// Nothing.
+    Nothing,
+}
+
 /// `[mouse]`: pointer behaviour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mouse {
     /// On the alternate screen, a program that did not ask for mouse events gets the wheel as
     /// arrow keys (as xterm's alternate scroll mode does), so `less` and `vim` scroll.
     pub alternate_scroll: bool,
+    /// Right click.
+    pub right_click: RightClick,
+}
+
+/// `[clipboard]`: copy and paste behaviour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clipboard {
+    /// `Ctrl+C` copies (and clears) the selection when there is one, otherwise it goes to the
+    /// program as usual (interrupt).
+    pub smart_ctrl_c: bool,
+    /// `Ctrl+V` pastes instead of reaching the program.
+    pub ctrl_v_paste: bool,
+    /// A program may set the clipboard with OSC 52.
+    pub osc52_write: bool,
+    /// A program may read the clipboard with OSC 52 (off by default: any program that can
+    /// print to the terminal could read what was copied).
+    pub osc52_read: bool,
+    /// Largest OSC 52 payload accepted or sent, in bytes of text (1 to 16777216).
+    pub osc52_max_bytes: u32,
 }
 
 /// `[shell]`: program started in each new pane.
@@ -298,6 +330,8 @@ pub struct Config {
     pub colors: Colors,
     /// `[mouse]`.
     pub mouse: Mouse,
+    /// `[clipboard]`.
+    pub clipboard: Clipboard,
     /// `[keys]`: chord to action.
     pub keys: BTreeMap<KeyChord, Action>,
     /// `[shell]`.
@@ -332,6 +366,14 @@ impl Default for Config {
             colors: Colors::default(),
             mouse: Mouse {
                 alternate_scroll: true,
+                right_click: RightClick::CopyOrPaste,
+            },
+            clipboard: Clipboard {
+                smart_ctrl_c: true,
+                ctrl_v_paste: true,
+                osc52_write: true,
+                osc52_read: false,
+                osc52_max_bytes: 1_000_000,
             },
             keys: default_keys(),
             shell: Shell {
@@ -430,6 +472,7 @@ enum Section {
     Cursor,
     Colors,
     Mouse,
+    Clipboard,
     Keys,
     Shell,
     /// `[themes.<name>]`.
@@ -574,6 +617,7 @@ impl Parser {
             Section::Cursor => cursor_key(&mut self.cfg.cursor, key, v),
             Section::Shell => shell_key(&mut self.cfg.shell, key, v),
             Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
+            Section::Clipboard => clipboard_key(&mut self.cfg.clipboard, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
             Section::Colors if key == "theme" => {
                 self.cfg.colors.theme = want_text(v)?;
@@ -638,6 +682,7 @@ fn label(section: &Section) -> String {
         Section::Cursor => "[cursor]".into(),
         Section::Colors => "[colors]".into(),
         Section::Mouse => "[mouse]".into(),
+        Section::Clipboard => "[clipboard]".into(),
         Section::Keys => "[keys]".into(),
         Section::Shell => "[shell]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
@@ -653,6 +698,7 @@ fn section_named(name: &str) -> Option<Section> {
         "cursor" => Section::Cursor,
         "colors" => Section::Colors,
         "mouse" => Section::Mouse,
+        "clipboard" => Section::Clipboard,
         "keys" => Section::Keys,
         "shell" => Section::Shell,
         _ => {
@@ -888,6 +934,30 @@ fn cursor_key(cursor: &mut Cursor, key: &str, v: &Value) -> Result<(), Problem> 
 fn mouse_key(mouse: &mut Mouse, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "alternate_scroll" => mouse.alternate_scroll = want_bool(v)?,
+        "right_click" => {
+            mouse.right_click = match want_text(v)?.as_str() {
+                "copy_or_paste" => RightClick::CopyOrPaste,
+                "paste" => RightClick::Paste,
+                "none" => RightClick::Nothing,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                    "unknown right click action `{other}`, expected copy_or_paste, paste or none"
+                )))
+                }
+            }
+        }
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
+fn clipboard_key(clipboard: &mut Clipboard, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "smart_ctrl_c" => clipboard.smart_ctrl_c = want_bool(v)?,
+        "ctrl_v_paste" => clipboard.ctrl_v_paste = want_bool(v)?,
+        "osc52_write" => clipboard.osc52_write = want_bool(v)?,
+        "osc52_read" => clipboard.osc52_read = want_bool(v)?,
+        "osc52_max_bytes" => clipboard.osc52_max_bytes = want_int(v, 1, 16_777_216)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1166,8 +1236,10 @@ program = "pwsh.exe"
     }
 
     #[test]
-    fn mouse_section_sets_alternate_scroll() {
-        assert!(Config::default().mouse.alternate_scroll);
+    fn mouse_section_sets_alternate_scroll_and_right_click() {
+        let default = Config::default();
+        assert!(default.mouse.alternate_scroll);
+        assert_eq!(default.mouse.right_click, RightClick::CopyOrPaste);
         assert!(
             !ok("[mouse]\nalternate_scroll = false\n")
                 .mouse
@@ -1176,6 +1248,43 @@ program = "pwsh.exe"
         assert!(first_error("[mouse]\nalternate_scroll = 3\n")
             .message
             .contains("true or false"));
+        let click = |text: &str| {
+            ok(&format!("[mouse]\nright_click = {text}\n"))
+                .mouse
+                .right_click
+        };
+        assert_eq!(click("paste"), RightClick::Paste);
+        assert_eq!(click("none"), RightClick::Nothing);
+        assert_eq!(click("\"copy_or_paste\""), RightClick::CopyOrPaste);
+        assert!(first_error("[mouse]\nright_click = menu\n")
+            .message
+            .contains("expected copy_or_paste, paste or none"));
+    }
+
+    #[test]
+    fn clipboard_section_defaults_are_safe_and_overridable() {
+        let c = Config::default().clipboard;
+        assert!(c.smart_ctrl_c && c.ctrl_v_paste);
+        assert!(c.osc52_write, "writing the clipboard is allowed by default");
+        assert!(!c.osc52_read, "reading it is denied by default");
+        assert_eq!(c.osc52_max_bytes, 1_000_000);
+        let text = "[clipboard]\nsmart_ctrl_c = false\nctrl_v_paste = false\nosc52_write = false\nosc52_read = true\nosc52_max_bytes = 4096\n";
+        let c = ok(text).clipboard;
+        assert!(!c.smart_ctrl_c && !c.ctrl_v_paste && !c.osc52_write && c.osc52_read);
+        assert_eq!(c.osc52_max_bytes, 4096);
+        assert!(first_error("[clipboard]\nosc52_max_bytes = 0\n")
+            .message
+            .contains("out of range"));
+        assert!(first_error("[clipboard]\nosc52_read = yes\n")
+            .message
+            .contains("true or false"));
+    }
+
+    #[test]
+    fn copy_and_paste_have_the_windows_style_aliases() {
+        let cfg = Config::default();
+        assert_eq!(cfg.action_for(&chord("ctrl+insert")), Some(Action::Copy));
+        assert_eq!(cfg.action_for(&chord("shift+insert")), Some(Action::Paste));
     }
 
     #[test]

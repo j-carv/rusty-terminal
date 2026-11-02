@@ -212,6 +212,8 @@ impl State {
         } else if !down && button == Button::Left && self.mouse.selecting {
             self.release_capture();
             self.finish_selection();
+        } else if down && button == Button::Right {
+            self.right_click();
         }
         Outcome {
             update: self.invalidate_dirty(),

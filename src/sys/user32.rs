@@ -58,6 +58,9 @@ pub const WM_APP: u32 = 0x8000;
 
 pub const SIZE_MINIMIZED: usize = 1;
 
+/// Clipboard format: NUL-terminated UTF-16 text.
+pub const CF_UNICODETEXT: u32 = 13;
+
 // ----- system metrics and parameters -----
 /// Full width / height of the rectangle in which a second click counts as a double click.
 pub const SM_CXDOUBLECLK: i32 = 36;
@@ -211,6 +214,12 @@ extern "system" {
     ) -> i32;
     pub fn SetCursor(cursor: Hcursor) -> Hcursor;
     pub fn GetCursorPos(point: *mut Point) -> Bool;
+    pub fn OpenClipboard(owner: Hwnd) -> Bool;
+    pub fn CloseClipboard() -> Bool;
+    pub fn EmptyClipboard() -> Bool;
+    pub fn SetClipboardData(format: u32, mem: Handle) -> Handle;
+    pub fn GetClipboardData(format: u32) -> Handle;
+    pub fn IsClipboardFormatAvailable(format: u32) -> Bool;
     pub fn ScreenToClient(hwnd: Hwnd, point: *mut Point) -> Bool;
     pub fn SetCapture(hwnd: Hwnd) -> Hwnd;
     pub fn ReleaseCapture() -> Bool;
