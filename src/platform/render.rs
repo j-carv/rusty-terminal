@@ -23,6 +23,8 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
 mod chrome;
+#[path = "glyphs_gdi.rs"]
+mod glyphs_gdi;
 pub use chrome::StripView;
 
 /// Last-resort family, present on every Windows.
@@ -261,6 +263,11 @@ pub struct Renderer {
     text: Vec<u16>,
     dx: Vec<i32>,
     scratch: String,
+    /// `[font] builtin_glyphs`: draw box, block and Powerline glyphs ourselves.
+    builtin_glyphs: bool,
+    /// Built-in glyphs of the run being drawn: `(column offset in the run, character)`.
+    builtin: Vec<(i32, char)>,
+    glyph_cache: glyphs_gdi::GlyphCache,
     /// Scratch for decoding scrollback rows (`Grid::view_row`).
     line_buf: LineBuf,
 }
@@ -316,6 +323,9 @@ impl Renderer {
             text: Vec::new(),
             dx: Vec::new(),
             scratch: String::new(),
+            builtin_glyphs: config.font.builtin_glyphs,
+            builtin: Vec::new(),
+            glyph_cache: glyphs_gdi::GlyphCache::default(),
             line_buf: LineBuf::new(),
         };
         r.set_dpi(dpi);
@@ -381,6 +391,7 @@ impl Renderer {
             size_pt: config.font.size,
         };
         self.padding_cfg = config.window.padding;
+        self.builtin_glyphs = config.font.builtin_glyphs;
         self.set_dpi(self.dpi);
     }
 
@@ -766,8 +777,9 @@ impl Renderer {
     fn layout_text(&mut self, grid: &Grid, cells: &[Cell], hidden: bool) -> bool {
         self.text.clear();
         self.dx.clear();
+        self.builtin.clear();
         let mut visible = false;
-        for &cell in cells {
+        for (i, &cell) in cells.iter().enumerate() {
             if cell.is_spacer() {
                 continue;
             }
@@ -775,6 +787,13 @@ impl Renderer {
             self.scratch.clear();
             grid.push_cell_text(cell, &mut self.scratch);
             if hidden || self.scratch.is_empty() {
+                self.text.push(b' ' as u16);
+                self.dx.push(advance);
+                continue;
+            }
+            if let Some(ch) = self.builtin_char(cell) {
+                // Drawn by `paint_builtin` over the background the space leaves.
+                self.builtin.push((i as i32, ch));
                 self.text.push(b' ' as u16);
                 self.dx.push(advance);
                 continue;
@@ -793,6 +812,36 @@ impl Renderer {
             }
         }
         visible
+    }
+
+    /// The character of `cell` when it is drawn with built-in shapes (a single narrow code point).
+    fn builtin_char(&self, cell: Cell) -> Option<char> {
+        let mut chars = self.scratch.chars();
+        let ch = chars.next()?;
+        let single = chars.next().is_none();
+        (self.builtin_glyphs && single && !cell.is_wide() && crate::core::glyphs::builtin(ch))
+            .then_some(ch)
+    }
+
+    /// Draws the built-in glyphs collected by `layout_text` for a run whose first cell has its
+    /// top-left corner at `(x, y)`.
+    fn paint_builtin(&mut self, x: i32, y: i32, fg: Colorref, bg: Colorref) {
+        if self.builtin.is_empty() {
+            return;
+        }
+        let cells = std::mem::take(&mut self.builtin);
+        let mut cache = std::mem::take(&mut self.glyph_cache);
+        let (cw, chh) = (self.cell_w, self.cell_h);
+        for &(col, ch) in &cells {
+            let (rects, alpha) = cache.get(ch, cw, chh, self.thick);
+            let color = glyphs_gdi::blend(bg, fg, *alpha);
+            for r in rects {
+                let (gx, gy) = (x + col * cw + r.x0, y + r.y0);
+                self.fill_xywh(gx, gy, r.x1 - r.x0, r.y1 - r.y0, color);
+            }
+        }
+        self.glyph_cache = cache;
+        self.builtin = cells;
     }
 
     /// Draws `cells`, a run of one style (selected or not) that starts at column `start` of
@@ -845,6 +894,7 @@ impl Renderer {
                 )
             };
         }
+        self.paint_builtin(x, y, fg, bg);
         self.draw_decorations(&style, fg, &rect);
     }
 
@@ -947,6 +997,7 @@ impl Renderer {
         let visible = self.layout_text(grid, &[cell], style.has(attr::HIDDEN));
         if !visible {
             self.fill(&rect, color);
+            self.paint_builtin(x, y, text_color, color);
             return;
         }
         let font = self.font(style.has(attr::BOLD), style.has(attr::ITALIC));
@@ -965,6 +1016,7 @@ impl Renderer {
                 self.dx.as_ptr(),
             )
         };
+        self.paint_builtin(x, y, text_color, color);
     }
 }
 

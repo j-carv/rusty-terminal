@@ -4,6 +4,7 @@
 
 pub mod chrome;
 pub mod config;
+pub mod glyphs;
 pub mod grid;
 pub mod input;
 pub mod layout;

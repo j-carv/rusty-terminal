@@ -416,3 +416,20 @@ Notas e pendências do M13:
   de sistema de arquivos no Windows; `du` no Windows não deduplica hard links (precisa abrir cada arquivo); `less` sem `+cmd`,
   marcas e múltiplos arquivos navegáveis (`:n`); `tree -s -h -o`; `find -ok -newerXY -user -group -lname`; validação do
   `install.ps1`/`uninstall.ps1` (hard links, PATH) e do `less` num Windows real.
+
+## Glifos nativos (caixa, blocos, sextantes, Powerline)
+- `src/core/glyphs.rs` (puro): `builtin(ch)` e `shapes(ch, cell_w, cell_h, line_w)` devolvem retângulos e polígonos em pixels da célula;
+  `Shapes::rasterize` amostra os polígonos no centro do pixel (sem antialias, mesma regra espelhada) e entrega retângulos recortados à célula.
+  Cobertura: caixa U+2500–257F (leve/pesada/dupla, todas as junções, tracejados 2/3/4, diagonais, meias linhas, `╭╮╯╰` como arcos elípticos
+  verdadeiros), blocos U+2580–259F (oitavos, metades, quadrantes; `░▒▓` com alpha 25/50/75%), Powerline U+E0B0–E0BF, Braille U+2801–28FF
+  (U+2800 em branco fica com a fonte) e sextantes U+1FB00–1FB3B: 256 + 16 + 255 + 60 = 587 pontos de código.
+- Linhas centradas com a mesma fórmula em todas as células, então braços vizinhos se encontram nas mesmas linhas/colunas em qualquer tamanho
+  (testes de conectividade em 6x12 … 24x48); pesada = 2x a leve; dupla = duas leves com vão de uma espessura.
+- Render: `layout_text` troca o caractere nativo por um espaço (o `ExtTextOutW` pinta só o fundo) e anota `(coluna, char)`; depois da corrida,
+  `paint_builtin` preenche os retângulos com `fg` (ou mistura `fg`/`bg` em software para as sombras). Vale para inverso, dim, seleção,
+  cursor de bloco (usa as cores invertidas) e sublinhado/riscado (desenhados depois). Células largas e clusters com marcas combinantes ficam com a fonte.
+  Cache de retângulos por caractere em `src/platform/glyphs_gdi.rs`.
+- Config: `[font] builtin_glyphs = true` (padrão); `false` devolve tudo à fonte.
+- Provas: `tests/glyphs_render.rs` (pixels em 96/144/192 DPI), `scripts/demo/glyph-shots.sh` → `docs/screenshots/ui-glyphs.png`;
+  refeitos `m14-prompt-powerline.png` e `config-tui-*.png`.
+- Pendente: ícones Nerd Font (U+F000+ etc.) continuam dependendo da fonte; `▀▄` etc. em negrito não ficam mais grossos.
