@@ -135,3 +135,9 @@ Modelo:
   entrada nao e conferido: ele nao a converte em registros (o `keyecho` nao teria como ver nada), por isso a rodada nao usa a sincronizacao Ctrl+] nem lê o `keyecho`
   (`KEYINJECT_NOSYNC=1`). `Uc` de Ctrl+Backspace sai 8 sob Wine (o `TranslateMessage` do Windows real da 127).
 - Hipotese: o conhost do Wine 9 nao implementa o parser de entrada do modo `?9001`. PSReadLine, ConPTY e o `Uc` real: validar no Windows real (`docs/KEYS.md`).
+
+## [M12] Teste de abas/splits em laço sob Wine: falha intermitente com a máquina carregada (corrigido no teste, não no app)
+- Data: 2026-11-02
+- Sintoma: `opening_and_closing_tabs_and_splits_in_a_loop_releases_everything` falhava com `no log line with "tab closed: count=1"` em cerca de metade das execuções sob Wine + Xvfb.
+- Causa: o teste previa o número de painéis por uma janela fixa de 80 ms; sob carga, a linha `pane split` chega atrasada e a conta fica um painel abaixo. O app estava certo (ver PROGRESS.md, "Teste de abas e splits em laço").
+- Não é regressão: o mesmo sintoma aparece em d415df6 e em 32050f1. Corrigido no teste (sem enfraquecer asserções).
