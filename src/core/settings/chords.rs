@@ -124,7 +124,7 @@ fn key_label(key: KeyName) -> String {
         KeyName::Tab => "Tab".into(),
         KeyName::Enter => "Enter".into(),
         KeyName::Escape => "Esc".into(),
-        KeyName::Space => "Espaço".into(),
+        KeyName::Space => "Space".into(),
         KeyName::Backspace => "Backspace".into(),
         KeyName::Home => "Home".into(),
         KeyName::End => "End".into(),

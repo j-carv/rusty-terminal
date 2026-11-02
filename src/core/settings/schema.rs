@@ -1,4 +1,4 @@
-//! The settings schema: every key `config.rs` understands, with its type, default, Portuguese
+//! The settings schema: every key `config.rs` understands, with its type, default, English
 //! label and description. The TUI is driven entirely by this table; `tests/settings_sync.rs`
 //! checks that it agrees with `config.rs` and `config.example.ini`.
 //!
@@ -42,16 +42,16 @@ impl Category {
         Category::Shell,
     ];
 
-    /// Portuguese name.
+    /// Display name.
     pub fn label(self) -> &'static str {
         match self {
-            Category::Theme => "Tema e cores",
-            Category::Palette => "Paleta ANSI",
-            Category::Font => "Fonte",
+            Category::Theme => "Theme & colors",
+            Category::Palette => "ANSI palette",
+            Category::Font => "Font",
             Category::Cursor => "Cursor",
-            Category::Window => "Janela",
-            Category::Scrollback => "Rolagem",
-            Category::Keys => "Atalhos",
+            Category::Window => "Window",
+            Category::Scrollback => "Scrolling",
+            Category::Keys => "Shortcuts",
             Category::Shell => "Shell",
         }
     }
@@ -90,13 +90,13 @@ pub enum Apply {
 }
 
 impl Apply {
-    /// Portuguese phrase, for "Aplica ...".
+    /// Short phrase, for "Applies ...".
     pub fn label(self) -> &'static str {
         match self {
-            Apply::Live => "na hora",
-            Apply::NewWindow => "em novas janelas",
-            Apply::NewTab => "em novas abas",
-            Apply::NewPane => "em novos painéis",
+            Apply::Live => "now",
+            Apply::NewWindow => "on next launch",
+            Apply::NewTab => "in new tabs",
+            Apply::NewPane => "in new panes",
         }
     }
 }
@@ -122,7 +122,7 @@ pub enum Kind {
         big: f64,
         unit: &'static str,
     },
-    /// One of a few words: `(value, Portuguese label)`.
+    /// One of a few words: `(value, label)`.
     Choice(&'static [(&'static str, &'static str)]),
     /// `#rrggbb`.
     Color,
@@ -153,9 +153,9 @@ pub struct Setting {
 
 /// Cursor shapes.
 pub const CURSOR_STYLES: &[(&str, &str)] = &[
-    ("block", "Bloco"),
-    ("bar", "Barra"),
-    ("underline", "Sublinhado"),
+    ("block", "Block"),
+    ("bar", "Bar"),
+    ("underline", "Underline"),
 ];
 
 /// Monospace families offered by the font picker.
@@ -225,7 +225,7 @@ const fn palette(key: &'static str, default: &'static str, label: &'static str) 
         key,
         default,
         label,
-        "Uma das 16 cores ANSI. Tem prioridade sobre o tema.",
+        "ANSI color. Overrides the theme.",
         Category::Palette,
     )
 }
@@ -249,68 +249,68 @@ const fn chord(
 }
 
 /// Every setting, grouped by category in display order.
-pub const SETTINGS: &[Setting] = &[
+pub static SETTINGS: &[Setting] = &[
     setting(
         "colors",
         "theme",
         Kind::Theme,
         "campbell",
-        "Tema",
-        "Conjunto de cores do terminal. Enter abre o seletor com pré-visualização.",
+        "Theme",
+        "Color scheme, with live preview.",
         Category::Theme,
         Apply::Live,
     ),
     color(
         "foreground",
         "#cccccc",
-        "Texto",
-        "Cor padrão do texto. Tem prioridade sobre o tema.",
+        "Text",
+        "Default text color. Overrides the theme.",
         Category::Theme,
     ),
     color(
         "background",
         "#0c0c0c",
-        "Fundo",
-        "Cor de fundo do terminal. Tem prioridade sobre o tema.",
+        "Background",
+        "Terminal background. Overrides the theme.",
         Category::Theme,
     ),
     color(
         "cursor",
         "#ffffff",
-        "Cor do cursor",
-        "Cor do cursor de texto. Tem prioridade sobre o tema.",
+        "Cursor color",
+        "Color of the text cursor. Overrides the theme.",
         Category::Theme,
     ),
     color(
         "selection",
         "#264f78",
-        "Cor da seleção",
-        "Fundo do texto selecionado. Tem prioridade sobre o tema.",
+        "Selection color",
+        "Selected text background. Overrides the theme.",
         Category::Theme,
     ),
-    palette("palette0", "#0c0c0c", "0 · Preto"),
-    palette("palette1", "#c50f1f", "1 · Vermelho"),
-    palette("palette2", "#13a10e", "2 · Verde"),
-    palette("palette3", "#c19c00", "3 · Amarelo"),
-    palette("palette4", "#0037da", "4 · Azul"),
+    palette("palette0", "#0c0c0c", "0 · Black"),
+    palette("palette1", "#c50f1f", "1 · Red"),
+    palette("palette2", "#13a10e", "2 · Green"),
+    palette("palette3", "#c19c00", "3 · Yellow"),
+    palette("palette4", "#0037da", "4 · Blue"),
     palette("palette5", "#881798", "5 · Magenta"),
-    palette("palette6", "#3a96dd", "6 · Ciano"),
-    palette("palette7", "#cccccc", "7 · Branco"),
-    palette("palette8", "#767676", "8 · Preto brilhante"),
-    palette("palette9", "#e74856", "9 · Vermelho brilhante"),
-    palette("palette10", "#16c60c", "10 · Verde brilhante"),
-    palette("palette11", "#f9f1a5", "11 · Amarelo brilhante"),
-    palette("palette12", "#3b78ff", "12 · Azul brilhante"),
-    palette("palette13", "#b4009e", "13 · Magenta brilhante"),
-    palette("palette14", "#61d6d6", "14 · Ciano brilhante"),
-    palette("palette15", "#f2f2f2", "15 · Branco brilhante"),
+    palette("palette6", "#3a96dd", "6 · Cyan"),
+    palette("palette7", "#cccccc", "7 · White"),
+    palette("palette8", "#767676", "8 · Bright black"),
+    palette("palette9", "#e74856", "9 · Bright red"),
+    palette("palette10", "#16c60c", "10 · Bright green"),
+    palette("palette11", "#f9f1a5", "11 · Bright yellow"),
+    palette("palette12", "#3b78ff", "12 · Bright blue"),
+    palette("palette13", "#b4009e", "13 · Bright magenta"),
+    palette("palette14", "#61d6d6", "14 · Bright cyan"),
+    palette("palette15", "#f2f2f2", "15 · Bright white"),
     setting(
         "font",
         "family",
         Kind::Font,
         "Cascadia Mono",
-        "Família",
-        "Fonte preferida. Se não estiver instalada, usa a alternativa.",
+        "Family",
+        "Preferred font; the fallback is used if it is missing.",
         Category::Font,
         Apply::Live,
     ),
@@ -319,8 +319,8 @@ pub const SETTINGS: &[Setting] = &[
         "fallback",
         Kind::Font,
         "Consolas",
-        "Alternativa",
-        "Fonte usada quando a preferida não está instalada.",
+        "Fallback",
+        "Used when the preferred font is not installed.",
         Category::Font,
         Apply::Live,
     ),
@@ -335,8 +335,8 @@ pub const SETTINGS: &[Setting] = &[
             unit: "pt",
         },
         "12",
-        "Tamanho",
-        "Tamanho do texto em pontos, de 4 a 100.",
+        "Size",
+        "Text size in points (4 to 100).",
         Category::Font,
         Apply::Live,
     ),
@@ -345,8 +345,8 @@ pub const SETTINGS: &[Setting] = &[
         "style",
         Kind::Choice(CURSOR_STYLES),
         "block",
-        "Formato",
-        "Bloco, barra vertical ou sublinhado.",
+        "Shape",
+        "Block, vertical bar or underline.",
         Category::Cursor,
         Apply::Live,
     ),
@@ -355,8 +355,8 @@ pub const SETTINGS: &[Setting] = &[
         "blink",
         Kind::Bool,
         "true",
-        "Piscar",
-        "Liga ou desliga o piscar do cursor.",
+        "Blink",
+        "Whether the cursor blinks.",
         Category::Cursor,
         Apply::Live,
     ),
@@ -368,11 +368,11 @@ pub const SETTINGS: &[Setting] = &[
             max: 1000,
             step: 1,
             big: 10,
-            unit: "colunas",
+            unit: "cols",
         },
         "120",
-        "Colunas",
-        "Largura inicial da janela, em colunas (10 a 1000).",
+        "Columns",
+        "Initial window width in columns (10 to 1000).",
         Category::Window,
         Apply::NewWindow,
     ),
@@ -384,11 +384,11 @@ pub const SETTINGS: &[Setting] = &[
             max: 500,
             step: 1,
             big: 5,
-            unit: "linhas",
+            unit: "rows",
         },
         "30",
-        "Linhas",
-        "Altura inicial da janela, em linhas (2 a 500).",
+        "Rows",
+        "Initial window height in rows (2 to 500).",
         Category::Window,
         Apply::NewWindow,
     ),
@@ -403,8 +403,8 @@ pub const SETTINGS: &[Setting] = &[
             unit: "px",
         },
         "4",
-        "Margem interna",
-        "Espaço entre a borda da janela e o texto, em pixels (0 a 100).",
+        "Padding",
+        "Space between the window edge and the text, in pixels.",
         Category::Window,
         Apply::Live,
     ),
@@ -416,178 +416,168 @@ pub const SETTINGS: &[Setting] = &[
             max: 1_000_000,
             step: 1000,
             big: 10_000,
-            unit: "linhas",
+            unit: "lines",
         },
         "10000",
-        "Histórico",
-        "Linhas guardadas acima da tela. 0 desliga o histórico.",
+        "History",
+        "Lines kept above the screen. 0 turns history off.",
         Category::Scrollback,
         Apply::NewTab,
     ),
     chord(
         "new_tab",
         "ctrl+shift+t",
-        "Nova aba",
-        "Abre uma aba nova com o shell configurado.",
+        "New tab",
+        "Opens a new tab with the configured shell.",
     ),
-    chord("close_tab", "", "Fechar aba", "Fecha a aba ativa."),
+    chord("close_tab", "", "Close tab", "Closes the active tab."),
     chord(
         "close_pane",
         "ctrl+shift+w",
-        "Fechar painel",
-        "Fecha o painel com foco (e a aba, se for o último).",
+        "Close pane",
+        "Closes the focused pane (and the tab if it is the last).",
     ),
     chord(
         "next_tab",
         "ctrl+tab",
-        "Próxima aba",
-        "Ativa a aba seguinte.",
+        "Next tab",
+        "Activates the next tab.",
     ),
     chord(
         "prev_tab",
         "ctrl+shift+tab",
-        "Aba anterior",
-        "Ativa a aba anterior.",
+        "Previous tab",
+        "Activates the previous tab.",
     ),
     chord(
         "move_tab_left",
         "",
-        "Mover aba à esquerda",
-        "Troca a aba ativa de lugar com a da esquerda.",
+        "Move tab left",
+        "Swaps the active tab with the one on its left.",
     ),
     chord(
         "move_tab_right",
         "",
-        "Mover aba à direita",
-        "Troca a aba ativa de lugar com a da direita.",
+        "Move tab right",
+        "Swaps the active tab with the one on its right.",
     ),
     chord(
         "split_vertical",
         "alt+shift+plus",
-        "Dividir lado a lado",
-        "Divide o painel com uma divisória vertical.",
+        "Split side by side",
+        "Splits the pane with a vertical divider.",
     ),
     chord(
         "split_horizontal",
         "alt+shift+minus",
-        "Dividir um sobre o outro",
-        "Divide o painel com uma divisória horizontal.",
+        "Split stacked",
+        "Splits the pane with a horizontal divider.",
     ),
     chord(
         "focus_left",
         "alt+left",
-        "Foco: painel à esquerda",
-        "Move o foco para o painel da esquerda.",
+        "Focus left",
+        "Moves focus to the pane on the left.",
     ),
     chord(
         "focus_right",
         "alt+right",
-        "Foco: painel à direita",
-        "Move o foco para o painel da direita.",
+        "Focus right",
+        "Moves focus to the pane on the right.",
     ),
     chord(
         "focus_up",
         "alt+up",
-        "Foco: painel acima",
-        "Move o foco para o painel de cima.",
+        "Focus up",
+        "Moves focus to the pane above.",
     ),
     chord(
         "focus_down",
         "alt+down",
-        "Foco: painel abaixo",
-        "Move o foco para o painel de baixo.",
+        "Focus down",
+        "Moves focus to the pane below.",
     ),
     chord(
         "resize_left",
         "alt+shift+left",
-        "Redimensionar para a esquerda",
-        "Move a borda do painel com foco para a esquerda.",
+        "Resize left",
+        "Moves the focused pane edge to the left.",
     ),
     chord(
         "resize_right",
         "alt+shift+right",
-        "Redimensionar para a direita",
-        "Move a borda do painel com foco para a direita.",
+        "Resize right",
+        "Moves the focused pane edge to the right.",
     ),
     chord(
         "resize_up",
         "alt+shift+up",
-        "Redimensionar para cima",
-        "Move a borda do painel com foco para cima.",
+        "Resize up",
+        "Moves the focused pane edge up.",
     ),
     chord(
         "resize_down",
         "alt+shift+down",
-        "Redimensionar para baixo",
-        "Move a borda do painel com foco para baixo.",
+        "Resize down",
+        "Moves the focused pane edge down.",
     ),
     chord(
         "copy",
         "ctrl+shift+c",
-        "Copiar",
-        "Copia a seleção para a área de transferência.",
+        "Copy",
+        "Copies the selection to the clipboard.",
     ),
-    chord(
-        "paste",
-        "ctrl+shift+v",
-        "Colar",
-        "Cola o conteúdo da área de transferência.",
-    ),
-    chord(
-        "search",
-        "ctrl+shift+f",
-        "Buscar",
-        "Abre a caixa de busca no histórico.",
-    ),
+    chord("paste", "ctrl+shift+v", "Paste", "Pastes the clipboard."),
+    chord("search", "ctrl+shift+f", "Search", "Opens the search box."),
     chord(
         "font_increase",
         "ctrl+plus",
-        "Aumentar fonte",
-        "Aumenta o tamanho do texto.",
+        "Increase font",
+        "Makes the text larger.",
     ),
     chord(
         "font_decrease",
         "ctrl+minus",
-        "Diminuir fonte",
-        "Diminui o tamanho do texto.",
+        "Decrease font",
+        "Makes the text smaller.",
     ),
     chord(
         "font_reset",
         "ctrl+0",
-        "Fonte no tamanho padrão",
-        "Volta ao tamanho de fonte configurado.",
+        "Reset font size",
+        "Back to the configured font size.",
     ),
     chord(
         "scroll_page_up",
         "shift+pageup",
-        "Rolar uma página para cima",
-        "Mostra a página anterior do histórico.",
+        "Scroll page up",
+        "Shows the previous page of history.",
     ),
     chord(
         "scroll_page_down",
         "shift+pagedown",
-        "Rolar uma página para baixo",
-        "Mostra a página seguinte do histórico.",
+        "Scroll page down",
+        "Shows the next page of history.",
     ),
     chord(
         "scroll_to_top",
         "ctrl+shift+home",
-        "Ir ao início do histórico",
-        "Rola até a linha mais antiga.",
+        "Scroll to top",
+        "Jumps to the oldest line.",
     ),
     chord(
         "scroll_to_bottom",
         "ctrl+shift+end",
-        "Ir ao fim do histórico",
-        "Volta para a tela ao vivo.",
+        "Scroll to bottom",
+        "Back to the live screen.",
     ),
     setting(
         "shell",
         "program",
         Kind::Text,
         "cmd.exe",
-        "Programa",
-        "Linha de comando iniciada em cada painel novo (por exemplo pwsh.exe).",
+        "Program",
+        "Command line started in each new pane, e.g. pwsh.exe.",
         Category::Shell,
         Apply::NewPane,
     ),
@@ -630,14 +620,14 @@ impl Setting {
         }
     }
 
-    /// Checks `input` against the kind and returns the canonical plain text, or a Portuguese
+    /// Checks `input` against the kind and returns the canonical plain text, or an English
     /// message for the user.
     pub fn validate(&self, input: &str) -> Result<String, String> {
         let input = input.trim();
         match self.kind {
             Kind::Bool => match input {
                 "true" | "false" => Ok(input.to_string()),
-                _ => Err("use ligado ou desligado".into()),
+                _ => Err("use on or off".into()),
             },
             Kind::Int { min, max, .. } => validate_int(input, min, max),
             Kind::Float { min, max, .. } => validate_float(input, min, max),
@@ -645,15 +635,15 @@ impl Setting {
                 .iter()
                 .find(|(value, _)| *value == input)
                 .map(|(value, _)| value.to_string())
-                .ok_or_else(|| "opção desconhecida".to_string()),
+                .ok_or_else(|| "unknown option".to_string()),
             Kind::Color => parse_hex(input)
                 .map(hex)
-                .ok_or_else(|| "use o formato #rrggbb".to_string()),
+                .ok_or_else(|| "use the format #rrggbb".to_string()),
             Kind::Theme | Kind::Font | Kind::Text => {
                 if input.is_empty() {
-                    Err("o valor não pode ficar vazio".into())
+                    Err("the value cannot be empty".into())
                 } else if input.contains(['\n', '\r']) {
-                    Err("o valor não pode ter quebra de linha".into())
+                    Err("the value cannot contain a line break".into())
                 } else {
                     Ok(input.to_string())
                 }
@@ -662,15 +652,10 @@ impl Setting {
         }
     }
 
-    /// Human text for a plain value: `12 pt`, `ligado`, `Bloco`, `#e8743b`.
+    /// Human text for a plain value: `12 pt`, `on`, `Block`, `#e8743b`.
     pub fn display(&self, plain: &str) -> String {
         match self.kind {
-            Kind::Bool => if plain == "true" {
-                "ligado"
-            } else {
-                "desligado"
-            }
-            .to_string(),
+            Kind::Bool => if plain == "true" { "on" } else { "off" }.to_string(),
             Kind::Int { unit, .. } | Kind::Float { unit, .. } => format!("{plain} {unit}"),
             Kind::Choice(options) => options
                 .iter()
@@ -686,11 +671,11 @@ fn validate_int(input: &str, min: i64, max: i64) -> Result<String, String> {
     let digits = input.replace(['_', ' '], "");
     let n: i64 = digits
         .parse()
-        .map_err(|_| "digite um número inteiro".to_string())?;
+        .map_err(|_| "enter a whole number".to_string())?;
     if (min..=max).contains(&n) {
         Ok(n.to_string())
     } else {
-        Err(format!("use um valor de {min} a {max}"))
+        Err(format!("use a value from {min} to {max}"))
     }
 }
 
@@ -698,9 +683,9 @@ fn validate_float(input: &str, min: f64, max: f64) -> Result<String, String> {
     let x: f64 = input
         .replace(',', ".")
         .parse()
-        .map_err(|_| "digite um número".to_string())?;
+        .map_err(|_| "enter a number".to_string())?;
     if !(min..=max).contains(&x) {
-        return Err(format!("use um valor de {min} a {max}"));
+        return Err(format!("use a value from {min} to {max}"));
     }
     Ok(format_float(x))
 }

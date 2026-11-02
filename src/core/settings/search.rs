@@ -96,6 +96,12 @@ fn score_setting(words: &[Vec<char>], setting: &Setting) -> Option<(i32, Vec<usi
     best.map(|score| (score, label_marks))
 }
 
+/// How well `query` matches one piece of text, for filtering plain lists (fonts, themes).
+pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
+    let words: Vec<Vec<char>> = query.split_whitespace().map(folded).collect();
+    match_field(&words, text).map(|(score, _)| score)
+}
+
 /// Settings matching `query`, best first (ties keep schema order). An empty query lists all.
 pub fn search(query: &str) -> Vec<SearchHit> {
     let words: Vec<Vec<char>> = query.split_whitespace().map(folded).collect();
@@ -131,34 +137,42 @@ mod tests {
 
     #[test]
     fn matching_ignores_case_and_accents() {
-        assert_eq!(labels("SELECAO")[0], "Cor da seleção");
-        assert_eq!(labels("selecao")[0], "Cor da seleção");
-        assert!(labels("proxima").contains(&"Próxima aba"));
+        assert_eq!(labels("SELECTION")[0], "Selection color");
+        assert_eq!(labels("selection")[0], "Selection color");
+        assert!(labels("next").contains(&"Next tab"));
     }
 
     #[test]
     fn exact_label_beats_scattered_matches() {
-        assert_eq!(labels("tamanho")[0], "Tamanho");
-        assert_eq!(labels("piscar")[0], "Piscar");
+        assert_eq!(labels("size")[0], "Size");
+        assert_eq!(labels("blink")[0], "Blink");
     }
 
     #[test]
     fn every_word_must_match() {
-        let hits = labels("fonte aumentar");
-        assert_eq!(hits[0], "Aumentar fonte");
+        let hits = labels("font increase");
+        assert_eq!(hits[0], "Increase font");
         assert!(labels("zzzzqq").is_empty());
     }
 
     #[test]
     fn subsequence_matches_and_marks_the_label() {
         let hit = &search("hst")[0];
-        assert_eq!(SETTINGS[hit.index].label, "Histórico");
+        assert_eq!(SETTINGS[hit.index].label, "History");
         assert_eq!(hit.label_marks, [0, 2, 3]);
     }
 
     #[test]
+    fn plain_text_scores_for_list_filters() {
+        assert!(fuzzy_score("fira", "Fira Code") > fuzzy_score("fira", "Source Code Pro"));
+        assert!(fuzzy_score("jb", "JetBrains Mono").is_some());
+        assert_eq!(fuzzy_score("zzz", "Consolas"), None);
+        assert_eq!(fuzzy_score("", "Consolas"), Some(0));
+    }
+
+    #[test]
     fn key_names_are_searchable() {
-        assert_eq!(labels("scrollback lines")[0], "Histórico");
-        assert_eq!(labels("new_tab")[0], "Nova aba");
+        assert_eq!(labels("scrollback lines")[0], "History");
+        assert_eq!(labels("new_tab")[0], "New tab");
     }
 }

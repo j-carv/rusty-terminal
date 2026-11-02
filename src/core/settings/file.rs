@@ -18,10 +18,10 @@ impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SaveError::ReadOnly(path) => {
-                write!(f, "O arquivo é somente leitura: {}", path.display())
+                write!(f, "The file is read-only: {}", path.display())
             }
             SaveError::Io { path, source } => {
-                write!(f, "Não foi possível gravar {}: {source}", path.display())
+                write!(f, "Could not write {}: {source}", path.display())
             }
         }
     }
@@ -126,7 +126,7 @@ mod tests {
         fs::set_permissions(&path, perms).unwrap();
         let err = save_atomic(&path, "[font]\nsize = 99\n").unwrap_err();
         assert!(matches!(err, SaveError::ReadOnly(_)), "{err}");
-        assert!(err.to_string().contains("somente leitura"));
+        assert!(err.to_string().contains("read-only"));
         assert_eq!(load(&path).unwrap(), "[font]\nsize = 11\n");
         let mut perms = fs::metadata(&path).unwrap().permissions();
         #[allow(clippy::permissions_set_readonly_false)]
@@ -141,7 +141,7 @@ mod tests {
         fs::write(&blocker, "x").unwrap();
         let err = save_atomic(&blocker.join("sub").join("rusty.conf"), "x").unwrap_err();
         assert!(matches!(err, SaveError::Io { .. }), "{err}");
-        assert!(err.to_string().contains("Não foi possível gravar"));
+        assert!(err.to_string().contains("Could not write"));
     }
 
     #[test]

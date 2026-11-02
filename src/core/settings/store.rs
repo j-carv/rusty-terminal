@@ -167,7 +167,7 @@ impl Store {
     /// Validates and writes `input` for a setting. Key bindings use [`Store::bind`].
     pub fn set(&mut self, setting: &Setting, input: &str) -> Result<(), String> {
         if setting.is_chord() {
-            return Err("use o atalho de teclado".into());
+            return Err("use the shortcut editor".into());
         }
         let plain = setting.validate(input)?;
         self.doc
@@ -392,7 +392,7 @@ mod tests {
     fn set_rejects_invalid_input_without_touching_the_file() {
         let mut store = Store::new("[window]\ncols = 100\n");
         let err = store.set(setting("window", "cols"), "5000").unwrap_err();
-        assert!(err.contains("10 a 1000"), "{err}");
+        assert!(err.contains("10 to 1000"), "{err}");
         assert!(store.set(setting("cursor", "style"), "wavy").is_err());
         assert!(store.set(setting("colors", "cursor"), "red").is_err());
         assert!(store.set(setting("shell", "program"), "  ").is_err());
