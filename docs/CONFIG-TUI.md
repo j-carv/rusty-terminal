@@ -40,6 +40,19 @@ Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
 
 (O `shell/rusty-init.ps1` é de outro engenheiro: as linhas acima entram lá na integração.)
 
+## O letreiro RUSTY
+
+O cabeçalho desenha o nome em pixel art original (`src/bin/rusty_config/logo.rs`), letras de ferro forjado e enferrujado: cada
+letra é um bitmap em sub-pixels (2x2 por célula) e um sombreador procedural pinta o degradê vertical (aço frio em cima, ferrugem
+no meio, âmbar e uma borda quase branca de brasa embaixo), o chanfro iluminado de cima à esquerda (claro) e de baixo à direita
+(escuro), e algumas manchas de oxidação e riscos determinísticos. Um codificador dobra cada bloco 2x2 numa célula com as duas
+melhores cores: espaço com fundo, meio bloco `▀ ▌` ou quadrante `▘▝▖▗▚▞▛▜▙▟`. Só blocos Unicode comuns, sem sextantes: se o
+terminal não os desenhar nativamente, a fonte desenha e só perde um pouco de nitidez. Há uma variante para o tema claro
+(metal mais escuro sobre o fundo claro). Tamanhos: 39x6 células (janela com 28+ linhas e 80+ colunas, como os 100x30 do
+`Ctrl+,`), 24x3 (24+ linhas ou janela estreita) e texto simples numa linha (abaixo de 24 linhas). Sem texto extra.
+
+![letreiro compacto](screenshots/config-tui-compact.png)
+
 ## Telas e controles
 
 Categorias (só aparecem as que têm chaves no `config.rs`): Theme & colors, ANSI palette, Font, Cursor, Window, Scrolling,
@@ -101,13 +114,13 @@ tela mostra a linha e o erro, e depois de salvar avisa se o erro continua.
 - `cargo test --lib settings`, `tests/settings_sync.rs` (esquema × `config.rs` × `config.example.ini`: padrões, faixas, opções,
   atalhos, temas), `src/bin/rusty_config/tests.rs` (fluxos de teclado e mouse, salvar/sair, goldens), `tests/settings_cli.rs`
   (o binário de verdade em `--script`; no alvo Windows roda sob o Wine no gate).
-- Goldens de renderização: `tests/golden_settings/<tela>_<LxA>.out` (100x30 e 60x18): o quadro vira bytes VT, entra no
+- Goldens de renderização: `tests/golden_settings/<tela>_<LxA>.out` (100x30 e 60x18 para todas as telas; 80x27 e 60x24, os dois do letreiro de 3 linhas, para `main`, `light` e `file_error`): o quadro vira bytes VT, entra no
   `vt::Terminal` e o `snapshot()` é comparado. `UPDATE_GOLDEN=1 cargo test --bin rusty-config` reescreve; revise o diff à mão.
 - Modos de depuração: `rusty-config --config x.conf --demo themes --script "" --dump` (tela como texto), `--dump-vt` (bytes).
 
 ## Capturas de tela
 
-`scripts/demo/config-shots.sh` gera `docs/screenshots/config-tui-*.png` com o renderizador GDI do próprio Rusty
+`scripts/demo/config-shots.sh` gera `docs/screenshots/config-tui-*.png` (com `LOGO_PREVIEW=arquivo.png` também uma ampliação só do letreiro) com o renderizador GDI do próprio Rusty
 (`examples/config_shot.rs`: o quadro VT entra direto no núcleo do terminal). Rodar o `rusty-config` dentro da janela do Rusty no
 Wine 9 **não** serve para captura: o conhost do Wine embaralha a saída de TUIs que passa pelo ConPTY (ver `BLOCKED.md`). A fonte
 das capturas é DejaVu Sans Mono (tem as caixas arredondadas); com a fonte padrão do Wine os cantos `╭╮╰╯` e formas geométricas

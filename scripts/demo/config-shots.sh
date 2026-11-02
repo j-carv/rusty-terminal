@@ -8,6 +8,7 @@
 # exatamente o que o Rusty desenha para aqueles bytes (fonte, glifos, cores).
 #
 # Uso: scripts/demo/config-shots.sh   (WINEPREFIX isolado: ver docs/ENVIRONMENT.md)
+# Telas: 100x30 (letreiro de 6 linhas), 80x27 (letreiro de 3 linhas) e 60x18 (cabecalho de texto).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/docs/screenshots"
@@ -65,5 +66,16 @@ shot key-conflict conflict 100x30
 shot search search 100x30
 shot unsaved confirm 100x30
 shot light light 100x30
+shot compact main 80x27
 shot narrow main 60x18
 shot narrow-themes themes 60x18
+
+# Ampliacao so do letreiro RUSTY (cabecalho de 40 colunas x 6 linhas do 100x30), para conferir o detalhe:
+# LOGO_PREVIEW=/caminho/logo.png scripts/demo/config-shots.sh
+if [ -n "${LOGO_PREVIEW:-}" ]; then
+  img_w=$(identify -format '%w' "$OUT/config-tui-main.png")
+  img_h=$(identify -format '%h' "$OUT/config-tui-main.png")
+  convert "$OUT/config-tui-main.png" -crop "$((img_w * 43 / 100))x$((img_h * 6 / 30))+0+0" +repage \
+    -filter point -resize 400% "$LOGO_PREVIEW"
+  echo "config-shots: $LOGO_PREVIEW"
+fi

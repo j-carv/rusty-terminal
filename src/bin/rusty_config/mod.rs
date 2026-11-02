@@ -7,6 +7,7 @@ mod dialogs;
 mod event;
 mod keymap_win;
 mod layout;
+mod logo;
 mod palette;
 mod screen;
 mod script;
