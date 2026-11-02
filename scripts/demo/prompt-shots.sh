@@ -17,6 +17,7 @@ DEMO_DIR="$ROOT/target/demo"
 COLS=700
 VIEW_COLS=104
 ROWS=${PROMPT_SHOT_ROWS:-32}
+TAB_STRIP_PX=${TAB_STRIP_PX:-32}    # height of the tab strip drawn by the window
 export SCREENSHOT_DISPLAY="${SCREENSHOT_DISPLAY:-121}"
 export WINEDEBUG=-all
 mkdir -p "$OUT" "$DEMO_DIR"
@@ -24,7 +25,7 @@ mkdir -p "$OUT" "$DEMO_DIR"
 win() { winepath -w "$1" 2>/dev/null; }
 
 themes=("$@")
-[ ${#themes[@]} -gt 0 ] || themes=(rusty powerline minimal)
+[ ${#themes[@]} -gt 0 ] || themes=(rusty full powerline minimal)
 
 cargo build -p rusty-prompt --release --target x86_64-pc-windows-gnu >/dev/null 2>&1
 rustc --edition 2021 --target x86_64-pc-windows-gnu -C opt-level=z -C panic=abort \
@@ -57,7 +58,12 @@ for theme in "${themes[@]}"; do
   # The Xvfb background is pure black; the terminal's is not. Then keep the first VIEW_COLS columns.
   convert "$raw" -fuzz 2% -trim +repage "$DEMO_DIR/prompt-$theme-wide.png"
   width=$(identify -format '%w' "$DEMO_DIR/prompt-$theme-wide.png")
-  convert "$DEMO_DIR/prompt-$theme-wide.png" -crop "$((width * VIEW_COLS / COLS))x+0+0" +repage "$OUT/m14-prompt-$theme.png"
+  # Drop the tab strip, keep the first VIEW_COLS columns, trim the empty rows and the unused width
+  # (the trim colour is the terminal background in the top-left corner) and give it an even margin.
+  convert "$DEMO_DIR/prompt-$theme-wide.png" -chop "0x$TAB_STRIP_PX" +repage \
+    -crop "$((width * VIEW_COLS / COLS))x+0+0" +repage -fuzz 1% -trim +repage \
+    -bordercolor "$(convert "$DEMO_DIR/prompt-$theme-wide.png" -format '%[pixel:p{4,60}]' info:)" -border 16x14 \
+    "$OUT/m14-prompt-$theme.png"
   echo "prompt-shots: $OUT/m14-prompt-$theme.png"
   shots+=("$OUT/m14-prompt-$theme.png")
 done

@@ -1,25 +1,46 @@
 # Prompt e integração com o shell (`rusty-prompt`)
 
 `rusty-prompt` é o prompt do Rusty: um executável próprio (sem crates, sem processo `git`) que desenha um prompt
-bonito e informativo em poucos milissegundos, mais um script de integração para PowerShell (`shell/rusty-init.ps1`).
+discreto e legível em poucos milissegundos, mais um script de integração para PowerShell (`shell/rusty-init.ps1`).
 Nada aqui usa ou copia o Oh My Posh, o Starship ou o gitstatus: é uma implementação original, com as mesmas ideias de uso.
 
 ![prompt rusty](screenshots/m14-prompt.png)
 
-## O que o prompt mostra
+## O que o prompt mostra por padrão
 
-Primeira linha (à esquerda, na ordem do tema) e, alinhado à direita, o que o tema colocar em `right`. Segunda linha: `❯`,
-na cor de destaque quando o último comando deu certo e em vermelho quando falhou.
+O tema padrão (`rusty`) é **uma linha só e calma**: caminho encurtado (laranja-ferrugem), branch do git (cinza) e `❯`. Só
+aparece algo a mais quando importa:
+
+| Situação | O que aparece |
+| --- | --- |
+| Alterações no repositório | um `*` âmbar colado ao nome da branch (vermelho quando há conflitos); sem contagens |
+| À frente / atrás do upstream | só a seta (`⇡`, `⇣` ou as duas), sem número |
+| Merge, rebase etc. em andamento | `merging`, `rebasing 2/5`... (âmbar) |
+| Comando que durou mais de 5 s | a duração, em cinza (`14s`) |
+| Último comando falhou | `✗ 101` em vermelho, e o `❯` também fica vermelho |
+| Sessão SSH | `usuário@máquina` em cinza antes do caminho |
+| Processo elevado (admin) | uma `★` pequena antes do caminho |
+
+Sem hora, sem marcadores de linguagem/venv, sem contadores; uma linha em branco separa os prompts (`blank_line = false` a
+remove). Como a linha de entrada pertence ao shell, não existe lado
+direito numa linha só: a duração e o código de saída aparecem logo depois do git, antes do `❯`. Quem quiser tudo
+(contadores, hora, venv/node/rust, jobs) escolhe o tema `full` em `prompt.ini` (`theme = "full"`).
+
+## Segmentos disponíveis
+
+Qualquer tema pode usar os segmentos abaixo, na ordem de `left` e, alinhado à direita (temas de duas linhas), em `right`.
+Num tema de duas linhas o `❯` fica na segunda linha, na cor de destaque quando o último comando deu certo e em vermelho
+quando falhou.
 
 | Segmento | Mostra |
 | --- | --- |
 | `path` | Diretório atual: home vira `~`, no Windows mostra o drive (`C:/...`), segmentos do meio são encurtados (`~/s/r/rusty-terminal`) só até caber em `max_length`, e o caminho encolhe sozinho em janelas estreitas. |
-| `git` | Branch (ou `@sha` destacado), `⇡` à frente / `⇣` atrás do upstream (`⇅` quando longe demais para contar), operação em andamento (`merging`, `rebasing 2/5`, `cherry-picking`, `reverting`, `bisecting`), contagens de staged `+N`, modificados `~N`, apagados `-N`, não rastreados `?N`, conflitos `!N`, stash `≡N`, e `✓` quando está limpo. `…` quando o orçamento de tempo estourou. |
+| `git` | Branch (ou `@sha` destacado), `⇡` à frente / `⇣` atrás do upstream (`⇅` quando longe demais para contar), operação em andamento (`merging`, `rebasing 2/5`, `cherry-picking`, `reverting`, `bisecting`), contagens de staged `+N`, modificados `~N`, apagados `-N`, não rastreados `?N`, conflitos `!N`, stash `≡N`, e `✓` quando está limpo. `…` quando o orçamento de tempo estourou. Com `detail = false` (tema `rusty`) vira a versão silenciosa: branch, um `*` colado a ela quando há qualquer alteração e setas sem número. |
 | `status` | `✗ código` quando o último comando falhou (códigos do Windows grandes aparecem em hexadecimal). |
-| `duration` | Duração do último comando quando passa de 2 s (`850ms`, `2.5s`, `14s`, `2m 05s`, `1h 02m`). |
+| `duration` | Duração do último comando quando passa do limite do tema (`threshold_ms`: 5 s no `rusty`, 2 s nos outros): `850ms`, `2.5s`, `14s`, `2m 05s`, `1h 02m`. |
 | `time` | Hora local (`HH:MM`). |
 | `user` | `usuário@máquina`, só em sessões SSH. |
-| `admin` | `★ admin` quando o processo está elevado (Windows). |
+| `admin` | `★ admin` quando o processo está elevado (Windows); no `rusty` só a `★`. |
 | `venv` | Ambiente Python (venv ou conda). |
 | `node`, `rust` | Marcadores de projeto, lidos só de arquivos: `package.json` (`.nvmrc`, `.node-version` ou `engines.node` dão a versão) e `Cargo.toml` (`rust-toolchain(.toml)` ou `rust-version`). |
 | `jobs` | Número de jobs em segundo plano do shell. |
@@ -99,9 +120,12 @@ rusty-prompt print --theme powerline --status 1 --duration-ms 14200 --shell pwsh
 
 | Tema | Visual |
 | --- | --- |
-| `rusty` (padrão) | Blocos planos com borda de meia célula e laranja-ferrugem; só Unicode padrão, fica bom sem Nerd Font. |
+| `rusty` (padrão) | Uma linha silenciosa, sem fundos: caminho, git (`*` e setas) e `❯`; duração (> 5 s) e código de saída só quando existem. Só Unicode padrão. |
+| `full` | O visual completo: blocos planos laranja-ferrugem com borda de meia célula, contadores do git, venv/node/rust, jobs, duração (> 2 s), código de saída e hora à direita. Só Unicode padrão, fica bom sem Nerd Font. |
 | `powerline` | Setas U+E0B0–E0B3 e ícones Nerd Font. Em outros terminais precisa de uma Nerd Font instalada; o Rusty vai desenhar as setas nativamente. |
-| `minimal` | Uma linha, sem fundos, só Unicode padrão. |
+| `minimal` | Uma linha, sem fundos, só Unicode padrão, com os contadores do git. |
+
+![full](screenshots/m14-prompt-full.png)
 
 ![powerline](screenshots/m14-prompt-powerline.png)
 (as caixas vazias são glifos Nerd Font que a fonte da captura não tem)
@@ -126,7 +150,7 @@ separator = ""            # seta entre blocos (powerline: U+E0B0); separator_rig
 gap = " "                 # texto entre segmentos
 padding = 1               # espaços dentro de cada bloco
 blank_line = true         # linha em branco antes de cada prompt (menos o primeiro)
-newline = true            # `❯` na segunda linha (false: tudo numa linha, sem lado direito)
+newline = true            # `❯` na segunda linha (false: tudo numa linha e `right` continua o lado esquerdo)
 left = "admin user path git venv node rust"
 right = "status duration jobs time"
 
@@ -149,10 +173,11 @@ separator = "/"           # use "\\" para barras invertidas
 ```
 
 Chaves próprias dos segmentos: `git` (`ahead behind diverged staged modified deleted untracked conflicted stash clean unknown
-detached` para os glifos; `fg_*` para as cores de cada parte; `bg_dirty` e `bg_alert` para o fundo quando sujo ou em
-operação/conflito; `show_clean`), `status` (`show_ok show_code ok_icon fail_icon fg_ok bg_ok`), `duration` (`threshold_ms`),
+detached dirty` para os glifos; `fg_*` para as cores de cada parte (`fg_dirty` é a do `*`); `bg_dirty` e `bg_alert` para o
+fundo quando sujo ou em operação/conflito; `show_clean`; `detail = false` para a versão silenciosa: só branch, `*` e setas
+sem número), `status` (`show_ok show_code ok_icon fail_icon fg_ok bg_ok`), `duration` (`threshold_ms`),
 `time` (`seconds`), `user` (`always`), `admin` (`text`), `venv` (`max_length`), `node`/`rust` (`label`), `jobs` (`symbol`).
-Os três temas embutidos (`prompt/themes/*.theme`) são exemplos completos.
+Os quatro temas embutidos (`prompt/themes/*.theme`) são exemplos completos.
 
 ## Configuração (`prompt.ini`)
 
@@ -161,7 +186,7 @@ demais seções sobrepõem chaves do tema escolhido (por exemplo `[path]` com `m
 
 ```ini
 [prompt]
-theme = "rusty"           # nome ou caminho
+theme = "rusty"           # nome ou caminho: rusty (padrão), full, powerline, minimal
 color = truecolor         # truecolor | 256 | none
 git = true                # false: nunca lê o git
 git_budget_ms = 150       # tempo máximo para contar arquivos; depois disso aparece "…"
@@ -169,6 +194,20 @@ git_untracked = true      # false: não procura arquivos não rastreados (mais r
 
 [path]
 max_length = 24
+```
+
+Para voltar ao visual completo de antes, ou pedir só um pouco mais do tema silencioso:
+
+```ini
+[prompt]
+theme = "full"            # tudo: contadores, hora, venv/node/rust...
+
+# ou, mantendo o tema rusty:
+# [git]
+# detail = true           # contadores no lugar do `*`
+# [theme]
+# blank_line = false      # sem a linha em branco entre prompts
+# right = "duration status time"
 ```
 
 Ordem de precedência: linha de comando, variáveis de ambiente (`RUSTY_PROMPT_THEME`, `RUSTY_PROMPT_COLOR`,

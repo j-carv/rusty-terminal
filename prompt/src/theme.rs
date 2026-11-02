@@ -12,8 +12,9 @@ pub const SEGMENTS: [&str; 11] = [
 ];
 
 /// Built-in themes: `(name, source)`.
-pub const BUILTIN: [(&str, &str); 3] = [
+pub const BUILTIN: [(&str, &str); 4] = [
     ("rusty", include_str!("../themes/rusty.theme")),
+    ("full", include_str!("../themes/full.theme")),
     ("powerline", include_str!("../themes/powerline.theme")),
     ("minimal", include_str!("../themes/minimal.theme")),
 ];

@@ -201,9 +201,15 @@ fn prompt_char(t: &Theme, f: &Facts) -> (String, Style) {
 pub fn render(t: &Theme, f: &Facts, o: &RenderOpts) -> String {
     let g = Glyphs::of(t);
     let layout = t.style();
-    let names = t.list("theme", "left");
+    let newline = t.bool("theme", "newline", true);
+    let mut names = t.list("theme", "left");
+    let mut right_names = t.list("theme", "right");
+    if !newline {
+        // One line: the shell owns what follows the prompt, so `right` continues the left side.
+        names.append(&mut right_names);
+    }
     let mut left = build_all(&names, f, t);
-    let right = build_all(&t.list("theme", "right"), f, t);
+    let right = build_all(&right_names, f, t);
     let mut out = Out::new(o.color);
     if t.bool("theme", "blank_line", false) && !o.first {
         out.text("\n");
@@ -230,7 +236,6 @@ pub fn render(t: &Theme, f: &Facts, o: &RenderOpts) -> String {
     }
     let mut right_out = Out::new(o.color);
     draw_side(&mut right_out, &right, layout, &g, true);
-    let newline = t.bool("theme", "newline", true);
     let room = f
         .width
         .saturating_sub(first_line.width() + right_out.width() + 1);
@@ -327,6 +332,17 @@ mod tests {
         assert_eq!(visible_width(lines[0]), 79, "one column stays free");
         assert!(lines[0].starts_with("~/src/rusty ") && lines[0].ends_with("5.0s"));
         assert_eq!(lines[1], "> ");
+    }
+
+    #[test]
+    fn one_line_themes_append_the_right_side_instead_of_dropping_it() {
+        let t = theme("[theme]\nstyle = plain\nnewline = false\nleft = \"path\"\nright = \"duration status\"\n[char]\nsymbol = \">\"\n");
+        let s = render(&t, &facts(), &opts(ColorMode::None));
+        assert_eq!(s, "~/src/rusty 5.0s \u{2717} 2 > ");
+        let mut ok = facts();
+        ok.status = 0;
+        ok.duration_ms = Some(10);
+        assert_eq!(render(&t, &ok, &opts(ColorMode::None)), "~/src/rusty > ");
     }
 
     #[test]
@@ -432,6 +448,50 @@ mod tests {
         for (i, _) in s.match_indices('\u{1b}') {
             assert!(s[..i].ends_with("\\["), "unwrapped escape at {i}");
         }
+    }
+
+    /// The default theme is a calm single line; extras appear only when they matter.
+    #[test]
+    fn default_theme_is_a_quiet_one_liner() {
+        let t = Theme::load_builtin("rusty", None).unwrap().unwrap();
+        let first = RenderOpts {
+            first: true,
+            ..opts(ColorMode::TrueColor)
+        };
+        let plain = |f: &Facts| strip_ansi(&render(&t, f, &first));
+        // A blank line separates later prompts from the output above them.
+        assert!(render(&t, &facts(), &opts(ColorMode::None)).starts_with('\n'));
+        let mut f = facts();
+        f.status = 0;
+        f.duration_ms = Some(4999);
+        f.time = Some(crate::sys::TimeOfDay {
+            hour: 9,
+            minute: 41,
+            second: 0,
+        });
+        f.venv = Some("api".into());
+        f.node = Some(crate::facts::Marker::default());
+        f.jobs = 2;
+        f.user = Some("demo".into());
+        f.host = Some("box".into());
+        // Dirty (one marker, no counters), ahead (an arrow, no count); nothing else.
+        assert_eq!(plain(&f), "~/src/rusty main* \u{21e1} \u{276f} ");
+        // Slower than 5 s: the duration shows up; the exit code only when it is non-zero.
+        f.duration_ms = Some(5000);
+        assert_eq!(plain(&f), "~/src/rusty main* \u{21e1} 5.0s \u{276f} ");
+        f.status = 1;
+        assert_eq!(
+            plain(&f),
+            "~/src/rusty main* \u{21e1} 5.0s \u{2717} 1 \u{276f} "
+        );
+        // SSH adds user@host; an elevated process adds a tiny star.
+        f.ssh = true;
+        f.admin = true;
+        assert!(plain(&f).starts_with("\u{2605} demo@box ~/src/rusty"));
+        assert!(!plain(&f).contains('\n'), "a single line");
+        // The prompt character turns red on failure and uses the accent on success.
+        let ok = Facts { status: 0, ..f };
+        assert!(render(&t, &ok, &first).contains("1;38;2;232;116;59m\u{276f}"));
     }
 
     #[test]

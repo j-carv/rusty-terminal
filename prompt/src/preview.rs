@@ -66,7 +66,7 @@ fn base(cwd: &str, width: usize, minute: u8) -> Facts {
 }
 
 fn feature_branch(f: &mut Facts) {
-    f.git = Some(repo("feat/themes", (2, 1), counts(3, 2, 1, 4, 0), 2, None));
+    f.git = Some(repo("feat/themes", (2, 0), counts(3, 2, 1, 4, 0), 2, None));
 }
 
 /// The session shown for every theme, laid out for a terminal `width` columns wide.
@@ -89,7 +89,7 @@ pub fn session(width: usize) -> Vec<Step> {
     let mut merge = base("/home/demo/src/rusty-terminal", width, 31);
     merge.git = Some(repo(
         "feat/themes",
-        (2, 1),
+        (2, 0),
         counts(1, 0, 0, 0, 2),
         2,
         Some(State {
@@ -109,12 +109,14 @@ pub fn session(width: usize) -> Vec<Step> {
     env.ssh = true;
     env.jobs = 1;
 
-    let mut cjk = base(
-        "/home/demo/projetos/açaí/protótipo/src/componentes",
-        width,
-        44,
-    );
-    cjk.git = Some(repo("feature/ação", (0, 3), counts(0, 1, 0, 0, 0), 0, None));
+    let mut web = base("/home/demo/projects/webshop/src/components", width, 44);
+    web.git = Some(repo(
+        "feature/dark-mode",
+        (0, 3),
+        counts(0, 1, 0, 0, 0),
+        0,
+        None,
+    ));
 
     let mut idle = base("C:/Windows/System32", width, 52);
     idle.admin = true;
@@ -129,7 +131,7 @@ pub fn session(width: usize) -> Vec<Step> {
         step(
             dirty,
             "cargo build --release",
-            &["    Finished `release` profile in 14.2s"],
+            &["    Finished `release` profile [optimized] target(s) in 14.2s"],
         ),
         step(slow, "cargo tset", &["error: no such command: `tset`"]),
         step(
@@ -147,7 +149,7 @@ pub fn session(width: usize) -> Vec<Step> {
             "python manage.py migrate",
             &["No migrations to apply."],
         ),
-        step(cjk, "ls", &["README.md  componentes  ação"]),
+        step(web, "ls", &["Button.tsx  Footer.tsx  Header.tsx"]),
         step(idle, "", &[]),
     ]
 }

@@ -1,29 +1,24 @@
-# Rusty: the default theme. Flat blocks with half-block edges (standard Unicode, no Nerd Font needed).
+# Rusty: the default theme. One quiet line: path, git branch and the prompt character.
+# Extras show up only when they matter: a dirty marker, an ahead/behind arrow, a duration over 5 s and a
+# failed exit code. Everything else (counters, time, language markers) lives in the `full` theme.
 # Palette: Rusty Dark (bg #16181D, text #D7DAE0, accent rust-orange #E8743B).
 
 [theme]
-description = "Flat rust-orange blocks, standard Unicode (no Nerd Font needed)"
-style = blocks
-cap_left = "\u{2590}"     # right half block: the block starts mid-cell
-cap_right = "\u{258c}"    # left half block: the block ends mid-cell
+description = "Quiet one-liner: path, git branch, prompt character (standard Unicode)"
+style = plain
 gap = " "
 blank_line = true
-newline = true
-left = "admin user path git venv node rust"
-right = "status duration jobs time"
+newline = false
+left = "admin user path git"
+# One line has no room on its right (the shell owns the input), so these follow the git segment.
+right = "duration status"
 
 [colors]
-dark = #16181D
 text = #D7DAE0
 muted = #8B93A1
 accent = #E8743B
-surface = #262A33
-surface2 = #313641
-green = #7BC96F
 amber = #E9B44C
 red = #E5534B
-blue = #6CB6FF
-alert = #4A2326
 
 [char]
 symbol = "\u{276f}"
@@ -32,71 +27,34 @@ fg_error = red
 transient = "{char} "
 
 [path]
-fg = dark
-bg = accent
-bold = true
+fg = accent
 style = short
 max_length = 36
 separator = "/"
 
 [git]
-fg = text
-bg = surface
-bg_dirty = surface
-bg_alert = alert
-fg_staged = green
-fg_modified = amber
-fg_deleted = red
-fg_untracked = blue
+fg = muted
+detail = false            # branch, one dirty marker and an arrow when ahead/behind; no counters
+dirty = "*"
+fg_dirty = amber
 fg_conflicted = red
-fg_ahead = green
-fg_behind = amber
+fg_ahead = muted
+fg_behind = muted
 fg_state = amber
-fg_stash = muted
-fg_clean = green
-
-[venv]
-fg = blue
-bg = surface2
-icon = "py"
-
-[node]
-fg = green
-bg = surface2
-label = "node"
-
-[rust]
-fg = accent
-bg = surface2
-label = "rust"
+fg_unknown = muted
 
 [user]
-fg = text
-bg = surface2
+fg = muted
 
 [admin]
-fg = dark
-bg = amber
-bold = true
-icon = "\u{2605}"
+fg = amber
+text = "\u{2605}"          # a tiny star, only when the process is elevated
+
+[duration]
+fg = muted
+threshold_ms = 5000
 
 [status]
 fg = red
-bg = none
-bold = true
 fail_icon = "\u{2717}"
 show_ok = false
-
-[duration]
-fg = amber
-bg = none
-threshold_ms = 2000
-
-[jobs]
-fg = blue
-bg = none
-symbol = "\u{2726}"
-
-[time]
-fg = muted
-bg = none

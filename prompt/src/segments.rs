@@ -244,7 +244,71 @@ pub fn state_label(s: &crate::git::State) -> String {
     }
 }
 
+/// The quiet git segment (`detail = false`): the branch, a single dirty marker glued to it and an arrow
+/// when ahead of / behind the upstream (no counters, no stash, no clean tick).
+fn git_compact(g: &GitStatus, t: &Theme) -> Built {
+    let glyph = |key: &str, default: &str| t.string("git", key, default);
+    let color = |key: &str, fallback: Rgb| t.color_or("git", key, fallback);
+    let branch = match &g.head {
+        HeadInfo::Branch(b) | HeadInfo::Unborn(b) => b.clone(),
+        HeadInfo::Detached(oid) => format!("{}{}", glyph("detached", "@"), &hex(oid)[..7]),
+    };
+    let mut spans = vec![Span::plain(branch)];
+    let c = &g.counts;
+    let conflicted = c.conflicted.is_some_and(|n| n > 0);
+    if c.dirty() {
+        let (key, fallback) = if conflicted {
+            ("fg_conflicted", palette::RED)
+        } else {
+            ("fg_dirty", palette::AMBER)
+        };
+        spans.push(Span::colored(glyph("dirty", "*"), color(key, fallback)));
+    }
+    let mut arrows = String::new();
+    let mut arrow_color = None;
+    if let Some((ahead, behind)) = g.ahead_behind {
+        if ahead > 0 {
+            arrows.push_str(&glyph("ahead", "\u{21e1}"));
+            arrow_color = color("fg_ahead", palette::GREEN);
+        }
+        if behind > 0 {
+            arrows.push_str(&glyph("behind", "\u{21e3}"));
+            arrow_color = color("fg_behind", palette::AMBER);
+        }
+    } else if g.ahead_behind_capped {
+        arrows.push_str(&glyph("diverged", "\u{21c5}"));
+        arrow_color = color("fg_behind", palette::AMBER);
+    }
+    if !arrows.is_empty() {
+        spans.push(Span::colored(format!(" {arrows}"), arrow_color));
+    }
+    if let Some(state) = &g.state {
+        spans.push(Span {
+            text: format!(" {}", state_label(state)),
+            fg: color("fg_state", palette::AMBER),
+            bold: Some(true),
+        });
+    }
+    if [c.staged, c.modified, c.deleted, c.untracked, c.conflicted].contains(&None) {
+        spans.push(Span::colored(
+            format!(" {}", glyph("unknown", "\u{2026}")),
+            color("fg_unknown", palette::MUTED),
+        ));
+    }
+    let style = if conflicted || g.state.is_some() {
+        ("fg", "bg_alert")
+    } else if c.dirty() {
+        ("fg", "bg_dirty")
+    } else {
+        ("fg", "bg")
+    };
+    (spans, Some(style))
+}
+
 fn git_spans(g: &GitStatus, t: &Theme) -> Built {
+    if !t.bool("git", "detail", true) {
+        return git_compact(g, t);
+    }
     let glyph = |key: &str, default: &str| t.string("git", key, default);
     let color = |key: &str, fallback: Rgb| t.color_or("git", key, fallback);
     let mut spans = Vec::new();
@@ -445,6 +509,67 @@ mod tests {
         let s = build("git", &facts_with(g), &t).unwrap();
         assert_eq!(s.text(), "main \u{21e1}2 \u{21e3}1 +3 ~2 -1 ?4 \u{2261}2");
         assert_eq!(s.bg, Some(Rgb(0x22, 0x22, 0x22)));
+    }
+
+    #[test]
+    fn compact_git_shows_branch_one_marker_and_bare_arrows() {
+        let t = theme("[git]\ndetail = false\n");
+        let clean = build("git", &facts_with(git(zero())), &t).unwrap();
+        assert_eq!(clean.text(), "main", "no tick and no counters when clean");
+        let mut g = git(Counts {
+            staged: Some(3),
+            modified: Some(2),
+            deleted: Some(1),
+            untracked: Some(4),
+            conflicted: Some(0),
+        });
+        g.ahead_behind = Some((2, 1));
+        g.stash = 2;
+        let s = build("git", &facts_with(g), &t).unwrap();
+        assert_eq!(
+            s.text(),
+            "main* \u{21e1}\u{21e3}",
+            "one marker, arrows without numbers"
+        );
+        let mut behind = git(zero());
+        behind.ahead_behind = Some((0, 4));
+        let s = build("git", &facts_with(behind), &t).unwrap();
+        assert_eq!(s.text(), "main \u{21e3}");
+    }
+
+    #[test]
+    fn compact_git_keeps_operations_conflicts_and_unknowns_visible() {
+        let t = theme("[git]\ndetail = false\nfg_conflicted = #ff0000\nfg_dirty = #00ff00\nbg_alert = #330000\n");
+        let mut g = git(Counts {
+            conflicted: Some(2),
+            ..zero()
+        });
+        g.state = Some(State {
+            kind: "merge",
+            step: None,
+        });
+        let s = build("git", &facts_with(g), &t).unwrap();
+        assert_eq!(s.text(), "main* merging");
+        assert_eq!(
+            s.spans[1].fg,
+            Some(Rgb(255, 0, 0)),
+            "conflicts tint the marker"
+        );
+        assert_eq!(s.bg, Some(Rgb(0x33, 0, 0)));
+        let modified = git(Counts {
+            modified: Some(1),
+            ..zero()
+        });
+        let s = build("git", &facts_with(modified), &t).unwrap();
+        assert_eq!(s.spans[1].fg, Some(Rgb(0, 255, 0)));
+        let unknown = git(Counts {
+            staged: None,
+            ..zero()
+        });
+        assert_eq!(
+            build("git", &facts_with(unknown), &t).unwrap().text(),
+            "main \u{2026}"
+        );
     }
 
     #[test]
