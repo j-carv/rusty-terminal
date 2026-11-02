@@ -75,7 +75,8 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M4 teclado completo | concluído (sessão 2); verificação ponta a ponta `scripts/demo/check-keys.sh` (134 casos); prints `m4-*.png`; vim/less/fzf, IME e AltGr: validar no Windows real |
 | Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
 | M5 mouse/seleção/clipboard | concluído (sessão 2); validar mouse/DPI/clipboard reais no Windows |
-| M7–M12 | pendentes (UI.2 em andamento) |
+| M7 abas | concluído (sessão 2) |
+| M8–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
@@ -90,6 +91,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M7 concluído (abas)**: sessões múltiplas (`window/tabs.rs`), barra enxuta (ícone + título, × no hover/ativa, ponto de
+  atividade e sino discretos no lugar do ícone), arrastar (Esc desfaz), overflow, perfis `[profile.<nome>]` (menu no clique
+  direito do "+"), `select_tab_1..9`/`new_tab_profile_1..9`, shell `auto` (pwsh→powershell→cmd), nova aba no cwd,
+  `bin\` dos utilitários no PATH + `rusty-unix.ps1`, `rconfig`//`/config`; RAM 1 aba 5,7 MB, 4 abas ~11,9 MB líquidos (Wine);
+  `.exe` 958 KB (perto do limite de 1 MB — passe de tamanho necessário). **Milestone atual = M8.**
 - **Prompt enxuto + logo**: tema padrão `rusty` numa linha (pasta, branch + `*`, setas, duração > 5 s, `✗ código`, `❯`),
   visual rico no tema `full`; wordmark RUSTY 39×7 em ferro forjado (quadrantes/meio-blocos, rebites, brasa) no `rusty-config`
   (`src/bin/rusty_config/logo.rs`), versões compacta e de uma linha. Limite: resolução de célula de texto (2×2 por célula).
@@ -130,10 +136,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M7 abas** (Sonnet `high`, retomado do WIP local `wip-m7-tabs`): sessões múltiplas, barra enxuta (ícone + título,
-  × só no hover, ponto de atividade discreto), arrastar/fechar/overflow, atalhos, pwsh→powershell→cmd, perfis, nova aba
-  no cwd, `bin\` dos utilitários no PATH + `rusty-unix.ps1`, `/config`/`rconfig`; prints `ui-tabs*.png`. Display 106/116.
-(As branches locais `wip-*` só existem neste container; o trabalho final chega pela branch de integração.)
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
