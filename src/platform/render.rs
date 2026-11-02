@@ -253,6 +253,18 @@ pub struct Renderer {
     line_buf: LineBuf,
 }
 
+/// Families to try for the terminal font: the preferred one, the comma separated fallbacks and
+/// the last resort.
+fn font_families(font: &crate::core::config::Font) -> Vec<String> {
+    std::iter::once(font.family.as_str())
+        .chain(font.fallback.split(','))
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .chain(std::iter::once(LAST_RESORT_FONT))
+        .map(str::to_string)
+        .collect()
+}
+
 fn scale(v: u32, dpi: u32) -> i32 {
     ((v * dpi + 48) / 96) as i32
 }
@@ -265,11 +277,7 @@ impl Renderer {
         let mut r = Renderer {
             theme: Theme::from_colors(&config.colors),
             plan: FontPlan {
-                families: vec![
-                    config.font.family.clone(),
-                    config.font.fallback.clone(),
-                    LAST_RESORT_FONT.to_string(),
-                ],
+                families: font_families(&config.font),
                 size_pt: config.font.size,
             },
             surface_kind,
@@ -926,8 +934,8 @@ mod tests {
         assert_eq!(t.palette[231], rgb(255, 255, 255));
         assert_eq!(t.palette[232], rgb(8, 8, 8));
         assert_eq!(t.palette[255], rgb(238, 238, 238));
-        // Campbell red from the config.
-        assert_eq!(t.palette[1], rgb(0xC5, 0x0F, 0x1F));
+        // Rusty Dark red from the config.
+        assert_eq!(t.palette[1], rgb(0xE5, 0x64, 0x6E));
     }
 
     #[test]
@@ -992,7 +1000,7 @@ mod tests {
         r.draw_all(&term.grid, Some(cursor));
         let px = r.pixels().expect("dib pixels");
         assert_eq!(px.len(), (w * h * 4) as usize);
-        let bg = rgb(0x0C, 0x0C, 0x0C);
+        let bg = cfg_bg();
         let at = |x: i32, y: i32| {
             let i = ((y * w + x) * 4) as usize;
             rgb(px[i + 2], px[i + 1], px[i])
@@ -1035,6 +1043,11 @@ mod tests {
         assert_ne!(back, live);
     }
 
+    fn cfg_bg() -> Colorref {
+        let c = Config::default().colors.background;
+        rgb(c.r, c.g, c.b)
+    }
+
     fn cfg_cursor() -> Colorref {
         let c = Config::default().colors.cursor;
         rgb(c.r, c.g, c.b)
@@ -1070,8 +1083,8 @@ mod tests {
             let i = (((y + ch - 1) * w + x) * 4) as usize;
             rgb(px[i + 2], px[i + 1], px[i])
         };
-        let picked = rgb(0x26, 0x4F, 0x78);
-        let plain = rgb(0x0C, 0x0C, 0x0C);
+        let picked = rgb(0x5F, 0x38, 0x28);
+        let plain = cfg_bg();
         assert!(cw > 1);
         assert_eq!(bg_at(0, 1), plain);
         for col in 2..=6 {

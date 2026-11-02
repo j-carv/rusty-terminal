@@ -37,20 +37,20 @@ fn screenshot_writes_a_24_bit_bmp_with_text() {
     assert_eq!(u32_at(&bmp, 14), 40, "BITMAPINFOHEADER");
     let (w, h) = (u32_at(&bmp, 18) as usize, u32_at(&bmp, 22) as usize);
     assert_eq!(u16::from_le_bytes([bmp[28], bmp[29]]), 24);
-    // Default config: 120 x 30 cells plus 2 x 4 px of padding at 96 dpi (scaled otherwise).
+    // Default config: 120 x 30 cells plus 2 x 8 px of padding at 96 dpi (scaled otherwise).
     assert!(w > 120 * 4 && h > 30 * 8, "unexpected size {w}x{h}");
     let row = (w * 3).div_ceil(4) * 4;
     assert_eq!(bmp.len(), 54 + row * h);
-    assert_eq!((w - 2 * 4) % 120, 0, "width {w} is not 120 cells + padding");
-    assert_eq!((h - 2 * 4) % 30, 0, "height {h} is not 30 cells + padding");
+    assert_eq!((w - 2 * 8) % 120, 0, "width {w} is not 120 cells + padding");
+    assert_eq!((h - 2 * 8) % 30, 0, "height {h} is not 30 cells + padding");
 
     // Not a uniform image: the first text row (the cursor sits on the next one) has glyph
     // pixels that differ from the background.
     let pixels = &bmp[54..];
     let first = &pixels[..3];
-    let cell_h = (h - 2 * 4) / 30;
+    let cell_h = (h - 2 * 8) / 30;
     // BMP rows are stored bottom-up: image row `y` is stored at `h - 1 - y`.
-    let differing = (4..4 + cell_h)
+    let differing = (8..8 + cell_h)
         .flat_map(|y| (0..w).map(move |x| (h - 1 - y) * row + x * 3))
         .filter(|&i| &pixels[i..i + 3] != first)
         .count();
@@ -58,6 +58,6 @@ fn screenshot_writes_a_24_bit_bmp_with_text() {
         differing > 30,
         "first row looks empty: {differing} pixels differ"
     );
-    // The theme's background is #0C0C0C (stored as BGR).
-    assert_eq!(first, &[0x0C, 0x0C, 0x0C]);
+    // The theme's background is #16181D (stored as BGR).
+    assert_eq!(first, &[0x1D, 0x18, 0x16]);
 }

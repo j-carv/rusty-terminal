@@ -9,12 +9,13 @@
 //! Errors reject the whole file, so [`reload`] keeps the previous config. Unknown
 //! sections and keys only produce warnings.
 
+use super::chrome::palette::{Palette, RUSTY_DARK, RUSTY_LIGHT};
 use super::layout::Direction;
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// Name of the built-in colour theme. `[colors] theme` falls back to it.
-const BUILTIN_THEME: &str = "campbell";
+/// Name of the default colour theme. `[colors] theme` falls back to it.
+const BUILTIN_THEME: &str = "rusty-dark";
 
 /// Default key bindings, written as they appear in `[keys]`.
 const DEFAULT_KEYS: &[(&str, &str)] = &[
@@ -40,13 +41,14 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("ctrl+plus", "font_increase"),
     ("ctrl+minus", "font_decrease"),
     ("ctrl+0", "font_reset"),
+    ("ctrl+comma", "open_settings"),
     ("shift+pageup", "scroll_page_up"),
     ("shift+pagedown", "scroll_page_down"),
     ("ctrl+shift+home", "scroll_to_top"),
     ("ctrl+shift+end", "scroll_to_bottom"),
 ];
 
-/// Campbell palette (the classic console default), colours 0 to 15.
+/// Campbell palette (the classic console theme, still available as `campbell`), colours 0 to 15.
 const CAMPBELL: [Rgb; 16] = [
     Rgb::new(0x0C, 0x0C, 0x0C),
     Rgb::new(0xC5, 0x0F, 0x1F),
@@ -89,21 +91,32 @@ impl Rgb {
 pub struct Font {
     /// Preferred family.
     pub family: String,
-    /// Family used when `family` is not installed.
+    /// Families tried, in order, when `family` is not installed (comma separated list).
     pub fallback: String,
     /// Size in points (4 to 100).
     pub size: f32,
 }
 
-/// `[window]`: initial size and padding.
+/// Which of the two embedded application icons the window shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IconChoice {
+    /// Oxidised iron plate (default).
+    Rusted,
+    /// Glowing forged iron.
+    Forged,
+}
+
+/// `[window]`: initial size, padding and icon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Window {
     /// Columns (10 to 1000).
     pub cols: u32,
     /// Rows (2 to 500).
     pub rows: u32,
-    /// Inner margin in pixels (0 to 100).
+    /// Inner margin in pixels at 96 DPI (0 to 100).
     pub padding: u32,
+    /// Window and taskbar icon.
+    pub icon: IconChoice,
 }
 
 /// `[scrollback]`: history kept above the screen.
@@ -150,16 +163,49 @@ pub struct Colors {
     pub palette: [Rgb; 16],
 }
 
+impl Colors {
+    /// The terminal colours of a chrome palette, tagged with its theme name.
+    fn from_palette(p: &Palette) -> Colors {
+        Colors {
+            theme: p.name.into(),
+            foreground: p.foreground,
+            background: p.background,
+            cursor: p.cursor,
+            selection: p.selection,
+            palette: p.ansi,
+        }
+    }
+}
+
 impl Default for Colors {
     fn default() -> Self {
-        Colors {
-            theme: BUILTIN_THEME.into(),
+        Colors::from_palette(&RUSTY_DARK)
+    }
+}
+
+/// The built-in theme called `name` (case and `-`/`_`/space differences are ignored), with
+/// its canonical name. `rusty-dark` is the default; `campbell` is the classic console look.
+fn builtin_theme(name: &str) -> Option<Colors> {
+    let key: String = name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '_' | ' ' => '-',
+            c => c.to_ascii_lowercase(),
+        })
+        .collect();
+    match key.as_str() {
+        "rusty-dark" => Some(Colors::from_palette(&RUSTY_DARK)),
+        "rusty-light" => Some(Colors::from_palette(&RUSTY_LIGHT)),
+        "campbell" => Some(Colors {
+            theme: "campbell".into(),
             foreground: Rgb::new(0xCC, 0xCC, 0xCC),
             background: Rgb::new(0x0C, 0x0C, 0x0C),
             cursor: Rgb::new(0xFF, 0xFF, 0xFF),
             selection: Rgb::new(0x26, 0x4F, 0x78),
             palette: CAMPBELL,
-        }
+        }),
+        _ => None,
     }
 }
 
@@ -299,6 +345,8 @@ pub enum Action {
     Paste,
     /// Open the search bar.
     Search,
+    /// Open the settings window (`rusty-config`).
+    OpenSettings,
     /// Larger font.
     FontIncrease,
     /// Smaller font.
@@ -350,13 +398,14 @@ impl Default for Config {
         Config {
             font: Font {
                 family: "Cascadia Mono".into(),
-                fallback: "Consolas".into(),
+                fallback: "Cascadia Code, Consolas".into(),
                 size: 12.0,
             },
             window: Window {
                 cols: 120,
                 rows: 30,
-                padding: 4,
+                padding: 8,
+                icon: IconChoice::Rusted,
             },
             scrollback: Scrollback { lines: 10_000 },
             cursor: Cursor {
@@ -633,15 +682,18 @@ impl Parser {
         let name = self.cfg.colors.theme.clone();
         match self.themes.get(&name) {
             Some(overrides) => overrides.apply_to(&mut self.cfg.colors),
-            None if name != BUILTIN_THEME => {
-                let message = format!("unknown theme `{name}`, using `{BUILTIN_THEME}`");
-                self.diags.push(ConfigError {
-                    line: self.theme_line,
-                    severity: Severity::Warning,
-                    message,
-                });
-            }
-            None => {}
+            None => match builtin_theme(&name) {
+                Some(colors) => self.cfg.colors = colors,
+                None => {
+                    let message = format!("unknown theme `{name}`, using `{BUILTIN_THEME}`");
+                    self.diags.push(ConfigError {
+                        line: self.theme_line,
+                        severity: Severity::Warning,
+                        message,
+                    });
+                    self.cfg.colors.theme = BUILTIN_THEME.into();
+                }
+            },
         }
         self.colors.apply_to(&mut self.cfg.colors);
         (self.cfg, self.diags)
@@ -898,6 +950,17 @@ fn window_key(window: &mut Window, key: &str, v: &Value) -> Result<(), Problem> 
         "cols" => window.cols = want_int(v, 10, 1000)?,
         "rows" => window.rows = want_int(v, 2, 500)?,
         "padding" => window.padding = want_int(v, 0, 100)?,
+        "icon" => {
+            window.icon = match want_text(v)?.as_str() {
+                "rusted" => IconChoice::Rusted,
+                "forged" => IconChoice::Forged,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                        "unknown icon `{other}`, expected rusted or forged"
+                    )))
+                }
+            }
+        }
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1097,6 +1160,7 @@ fn parse_action(name: &str) -> Result<Action, String> {
         "copy" => Action::Copy,
         "paste" => Action::Paste,
         "search" => Action::Search,
+        "open_settings" => Action::OpenSettings,
         "font_increase" => Action::FontIncrease,
         "font_decrease" => Action::FontDecrease,
         "font_reset" => Action::FontReset,
@@ -1222,14 +1286,15 @@ program = "pwsh.exe"
     fn defaults_match_the_documented_values() {
         let cfg = Config::default();
         assert_eq!(cfg.font.family, "Cascadia Mono");
-        assert_eq!(cfg.font.fallback, "Consolas");
+        assert_eq!(cfg.font.fallback, "Cascadia Code, Consolas");
         assert_eq!(cfg.font.size, 12.0);
         assert_eq!((cfg.window.cols, cfg.window.rows), (120, 30));
-        assert_eq!(cfg.window.padding, 4);
+        assert_eq!(cfg.window.padding, 8);
+        assert_eq!(cfg.window.icon, IconChoice::Rusted);
         assert_eq!(cfg.scrollback.lines, 10_000);
         assert_eq!(cfg.cursor.style, CursorStyle::Block);
         assert!(cfg.cursor.blink);
-        assert_eq!(cfg.colors.theme, "campbell");
+        assert_eq!(cfg.colors.theme, "rusty-dark");
         assert_eq!(cfg.colors.palette.len(), 16);
         assert_eq!(cfg.shell.program, "cmd.exe");
         assert_eq!(parse(""), Ok(Config::default()));
@@ -1539,9 +1604,45 @@ program = "pwsh.exe"
 
     #[test]
     fn user_theme_named_like_the_builtin_overrides_it() {
-        let cfg = ok("[themes.campbell]\nbackground = #000000\n");
+        let cfg = ok("[themes.rusty-dark]\nbackground = #000000\n");
         assert_eq!(cfg.colors.background, Rgb::new(0, 0, 0));
         assert_eq!(cfg.colors.palette, Colors::default().palette);
+    }
+
+    #[test]
+    fn builtin_themes_are_selectable_by_name() {
+        let colors = |name: &str| ok(&format!("[colors]\ntheme = \"{name}\"\n")).colors;
+        assert_eq!(colors("rusty-dark"), Colors::default());
+        let light = colors("Rusty Light");
+        assert_eq!(light.theme, "rusty-light");
+        assert_eq!(light.background, Rgb::new(0xFA, 0xFA, 0xF8));
+        assert_eq!(light.cursor, Rgb::new(0xC4, 0x52, 0x1A));
+        let campbell = colors("campbell");
+        assert_eq!(campbell.background, Rgb::new(0x0C, 0x0C, 0x0C));
+        assert_eq!(campbell.palette[1], Rgb::new(0xC5, 0x0F, 0x1F));
+        // Direct colours still win over the theme.
+        let cfg = ok("[colors]\ntheme = campbell\nbackground = #111111\n");
+        assert_eq!(cfg.colors.background, Rgb::new(0x11, 0x11, 0x11));
+        assert_eq!(cfg.colors.foreground, Rgb::new(0xCC, 0xCC, 0xCC));
+    }
+
+    #[test]
+    fn icon_setting_and_open_settings_binding() {
+        assert_eq!(
+            ok("[window]\nicon = forged\n").window.icon,
+            IconChoice::Forged
+        );
+        assert_eq!(
+            ok("[window]\nicon = \"rusted\"\n").window.icon,
+            IconChoice::Rusted
+        );
+        assert!(first_error("[window]\nicon = gold\n")
+            .message
+            .contains("expected rusted or forged"));
+        assert_eq!(
+            Config::default().action_for(&chord("ctrl+comma")),
+            Some(Action::OpenSettings)
+        );
     }
 
     #[test]
