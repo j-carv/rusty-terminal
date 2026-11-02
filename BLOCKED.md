@@ -135,3 +135,13 @@ Modelo:
   entrada nao e conferido: ele nao a converte em registros (o `keyecho` nao teria como ver nada), por isso a rodada nao usa a sincronizacao Ctrl+] nem lê o `keyecho`
   (`KEYINJECT_NOSYNC=1`). `Uc` de Ctrl+Backspace sai 8 sob Wine (o `TranslateMessage` do Windows real da 127).
 - Hipotese: o conhost do Wine 9 nao implementa o parser de entrada do modo `?9001`. PSReadLine, ConPTY e o `Uc` real: validar no Windows real (`docs/KEYS.md`).
+
+## [MODS] Luau 0.745 precisa de linha aprovada em DEPS.md (proposta, aguarda aprovação humana)
+- Data: 2026-11-02
+- O que foi tentado: o `docs/HANDOFF.md` diz que o Luau foi "registrado em DEPS.md como aprovado pelo usuário", mas o `DEPS.md`
+  deste ramo não tem linha para ele. `CLAUDE.md` diz que nova dependência só entra com entrada aprovada em `DEPS.md` e que o agente
+  propõe aqui. Por isso não acrescentei a linha. O motor (`vendor/luau`, Luau 0.745, MIT, sem alterações, commit
+  `2a3d8937c19c8fd9f7b72b6ec9068c62760e6588`) é compilado por `scripts/build-luau.sh` no gate.
+- Erro (saída relevante): nenhum erro de gate; `scripts/check-deps.sh` passa (o Luau não é crate). A pendência é só de registro.
+- Hipotese: basta uma linha em `DEPS.md`, aprovada pelo humano, por exemplo:
+  `| Luau 0.745 (fonte em vendor/luau, nao e crate; compilado em rusty-luau.dll) | 0.745 | VM dos mods (ver docs/MODS.md) | <aprovador> | <data> |`
