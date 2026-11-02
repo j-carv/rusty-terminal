@@ -85,6 +85,13 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **UI.2 (janela moderna)**: tema Rusty Dark padrão (+ Light, campbell), moldura própria (WM_NCCALCSIZE/NCHITTEST, botões
+  desenhados, HTMAXBUTTON p/ Snap Layouts, DWM dinâmico), aba única com ícone + "+", padding 8, scrollbar sobreposta,
+  `[window] icon = rusted|forged`, hot reload (thread com notificação de diretório), `Ctrl+,` abre o `rusty-config`, flags
+  `--cwd`/`--size`; prints `ui-*.png`. `.exe` 847 KB, RAM líquida 5,6 MB (Wine). Validar no Windows real: Snap Layouts,
+  sombra/cantos do DWM, maximizar com barra de tarefas, menu do sistema escuro, Segoe Fluent Icons, DPI misto.
+- **M13**: `rusty-utils` (42 comandos, regex própria, testes diferenciais contra GNU), instalador completo (`-PromptProfile`,
+  `-Icon`, rusty-config, rusty-prompt, "Open in Rusty"); scripts PowerShell nunca executados (validar no Windows real).
 - **Integração com o shell (núcleo)**: marcas OSC 133 por linha absoluta (sobrevivem ao reflow; `marks_in`, `prev_prompt`,
   `next_prompt`, `last_command_output`, filas `command_started`/`command_finished`), cwd por OSC 7/9;9 (`grid.cwd`),
   notificações OSC 9/777 (`grid.notifications`), mouse 1016 (`modes.mouse_pixels`) e 1015 (urxvt). Falta na janela:
@@ -113,13 +120,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **UI.2 janela moderna** (Sonnet `high`): tema Rusty Dark padrão (+ Light), moldura própria (WM_NCCALCSIZE/NCHITTEST,
-  botões desenhados, Snap Layouts via HTMAXBUTTON, DWM dinâmico), padding, scrollbar sobreposta, `[window] icon`,
-  hot reload da config, `Ctrl+,` abre o `rusty-config`, flag `--cwd`; prints `ui-*.png`. Display 106/116.
-- **M13 comandos Unix nativos** (Sonnet `high`): pronto (42 comandos), mas o merge quebrou (`utils/build.rs` usa o
-  `add_icon` antigo e `res/rterm.ico`); rebaseando + linhas do M14/rusty-config/`-Icon` no instalador. Display 110.
-Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
-M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
