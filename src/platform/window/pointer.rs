@@ -23,9 +23,9 @@ use crate::core::input::{
 use crate::core::search::Pos;
 use crate::platform::keylayout::current_mods;
 use crate::platform::mouse::{
-    autoscroll_lines, encoding_from_grid, mods_from_wparam, point_from_lparam, selection_mode,
-    tracking_from_grid, wheel_delta, wheel_target, CellGeometry, ClickLimits, ClickTracker,
-    WheelAccumulator, WheelTarget, AUTOSCROLL_MS,
+    autoscroll_lines, mods_from_wparam, point_from_lparam, selection_mode, tracking_from_grid,
+    wheel_delta, wheel_target, CellGeometry, ClickLimits, ClickTracker, WheelAccumulator,
+    WheelTarget, AUTOSCROLL_MS,
 };
 use crate::sys::user32::{self as u32api, Lparam, Point, Wparam};
 
@@ -76,13 +76,13 @@ impl State {
     // ----- inputs derived from the terminal state -----
 
     /// Input modes including the mouse ones. `input_modes` (keyboard) stays as it is; the grid
-    /// has its own mouse enums, mapped here. Urxvt (1015) is not encoded by the core, so it
-    /// falls back to the default encoding.
+    /// has its own tracking enum, mapped here (the encoding, including SGR-pixels and urxvt,
+    /// comes from the grid as the encoder wants it).
     fn mouse_input_modes(&self) -> InputModes {
         let m = &self.session.term.grid.modes;
         InputModes {
             mouse_tracking: tracking_from_grid(m.mouse),
-            mouse_encoding: encoding_from_grid(m.mouse_encoding),
+            mouse_encoding: m.input_mouse_encoding(),
             ..self.input_modes()
         }
     }

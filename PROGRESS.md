@@ -227,12 +227,19 @@ Notas:
 
 Prioridade do usuário: janela moderna e bonita (Fluent, escura, calma). Especificação em `docs/DESIGN.md`.
 
-- [x] (a) Spec + geometria pura: `docs/DESIGN.md`, `src/core/chrome.rs` (faixa de título, abas com overflow, hit-test, bordas de redimensionar, padding, `grid_fit`, scrollbar overlay, reordenação de abas, `ellipsize`) e `src/core/chrome/palette.rs` (paletas Rusty Dark/Light com contraste WCAG testado). As paletas ainda não são temas embutidos: registrar em `config.rs` quando estiver livre.
-- [ ] (b) Moldura própria + tema + padding + scrollbar desenhados na janela (`WM_NCCALCSIZE`, `HTMAXBUTTON`, DWM, fonte Cascadia).
+- [x] (a) Spec + geometria pura: `docs/DESIGN.md`, `src/core/chrome.rs` (faixa de título, abas com overflow, hit-test, bordas de redimensionar, padding, `grid_fit`, scrollbar overlay, reordenação de abas, `ellipsize`) e `src/core/chrome/palette.rs` (paletas Rusty Dark/Light com contraste WCAG testado). As paletas agora são temas embutidos (UI.2a).
+- [x] (b) UI.2: moldura própria + tema + padding + scrollbar desenhados na janela (`WM_NCCALCSIZE`, `HTMAXBUTTON`, DWM, fonte Cascadia), ícone configurável, hot reload, `Ctrl+,`, `--cwd`/`--size` (ver "Notas do UI.2" abaixo).
 - [ ] (c) Abas (M7) na faixa de título.
 - [ ] (d) Visual dos splits (M8): divisória de 1 px, borda de foco de acento.
 - [ ] (e) Caixa de busca (M6 UI).
-- [ ] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`.
+- [~] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`: feitos `ui-chrome`, `ui-hover-close`, `ui-scrollbar`, `ui-scrollbar-hover`, `ui-light`, `ui-forged-icon` (`scripts/demo/ui-shots.sh`); faltam os das abas, splits e busca.
+
+Notas do UI.2 (commits UI.2a a UI.2f):
+- **Arquivos.** `platform/render/chrome.rs` (pintura da faixa, botões, scrollbar; cantos arredondados por varredura com borda misturada, linhas com anti-aliasing por distância, glifos Segoe Fluent -> MDL2 -> linhas), `platform/window/frame.rs` (NCCALCSIZE/NCHITTEST/GETMINMAXINFO, hover, cliques da faixa, menu do sistema, ícones, DWM), `window/scrollbar.rs`, `window/reload.rs`, `platform/theme.rs` (paleta da faixa para qualquer tema), `platform/watch.rs` (vigia da pasta da config), `platform/spawn.rs` (outra janela Rusty: "+" e configurações), `sys/dwmapi.rs`.
+- **Config.** Temas embutidos `rusty-dark` (padrão), `rusty-light`, `campbell` (nome sem distinção de caixa/espaço), fonte `Cascadia Mono` com `fallback = "Cascadia Code, Consolas"` (lista separada por vírgula), `[window] padding = 8`, nova chave `[window] icon = rusted | forged`, nova ação `open_settings` (`ctrl+comma`). Sem `--config` o terminal usa `core::settings::file::default_path()`.
+- **Timers.** Nenhum timer novo ocioso: hover por `TrackMouseEvent`, vigia da config numa thread bloqueada no kernel, linger da scrollbar com um timer de um disparo (id 5, 1200 ms) morto quando dispara.
+- **Números do gate (Wine).** `.exe` 830 464 bytes (limite 1 048 576); RAM líquida ~5,4 MB (limite 10 MB; a thread do vigia só existe quando a pasta da config existe: ela custava ~1,3 MB sob o Wine).
+- **Só dá para validar no Windows real.** Snap Layouts (`HTMAXBUTTON`), sombra/contorno/cantos do DWM com o caption removido e a extensão de 1 px no topo (o vidro pode aparecer como linha), maximizar em monitores com barra de tarefas em qualquer lado ou oculta, menu do sistema escuro, glifos Segoe Fluent Icons, DPI misto, `WM_GETICON`, ClearType real na faixa.
 
 
 ## M11 parte A — vazão do núcleo

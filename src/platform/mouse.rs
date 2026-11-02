@@ -9,8 +9,8 @@
 //!   (120); partial deltas are kept until they add up to a whole line.
 //! * [`wheel_target`]: where a wheel notch goes (the program, arrow keys, or the viewport).
 
-use crate::core::grid::{MouseEncoding as GridEncoding, MouseMode};
-use crate::core::input::{Button, Mods, MouseEncoding, MouseTracking};
+use crate::core::grid::MouseMode;
+use crate::core::input::{Button, Mods, MouseTracking};
 use crate::core::selection::SelectionMode;
 
 /// One wheel notch, in the units of `WM_MOUSEWHEEL`.
@@ -60,16 +60,6 @@ pub fn tracking_from_grid(mode: MouseMode) -> MouseTracking {
         MouseMode::Normal => MouseTracking::Normal,
         MouseMode::Button => MouseTracking::ButtonEvent,
         MouseMode::Any => MouseTracking::AnyEvent,
-    }
-}
-
-/// The grid's mouse encoding in the input encoder's terms. The encoder has no urxvt (1015)
-/// format, so that one falls back to the default encoding.
-pub fn encoding_from_grid(encoding: GridEncoding) -> MouseEncoding {
-    match encoding {
-        GridEncoding::X10 | GridEncoding::Urxvt => MouseEncoding::Default,
-        GridEncoding::Utf8 => MouseEncoding::Utf8,
-        GridEncoding::Sgr => MouseEncoding::Sgr,
     }
 }
 
@@ -498,16 +488,6 @@ mod tests {
             MouseTracking::ButtonEvent
         );
         assert_eq!(tracking_from_grid(MouseMode::Any), MouseTracking::AnyEvent);
-        assert_eq!(
-            encoding_from_grid(GridEncoding::X10),
-            MouseEncoding::Default
-        );
-        assert_eq!(
-            encoding_from_grid(GridEncoding::Urxvt),
-            MouseEncoding::Default
-        );
-        assert_eq!(encoding_from_grid(GridEncoding::Utf8), MouseEncoding::Utf8);
-        assert_eq!(encoding_from_grid(GridEncoding::Sgr), MouseEncoding::Sgr);
     }
 
     #[test]
