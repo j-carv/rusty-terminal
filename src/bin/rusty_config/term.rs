@@ -6,8 +6,12 @@
 //! terminal and decodes them.
 
 use super::event::Event;
+use super::logo_image;
 use std::io;
 use std::time::Duration;
+
+/// How long the picture query waits for its answer (DA1 normally comes at once).
+const PICTURE_QUERY_WAIT: Duration = Duration::from_millis(250);
 
 /// Enter: alternate screen, hidden cursor, no auto-wrap, mouse press/drag/wheel in SGR form.
 pub const ENTER: &[u8] =
@@ -42,6 +46,15 @@ impl Session {
     pub fn next_event(&mut self, timeout: Option<Duration>) -> io::Result<Option<Event>> {
         self.backend.next_event(timeout)
     }
+
+    /// Whether the terminal draws pictures, by a kitty query answered before DA1 (see
+    /// `logo_image`). Keys typed during the quarter second are dropped.
+    pub fn pictures(&mut self) -> bool {
+        match self.backend.query(logo_image::QUERY, PICTURE_QUERY_WAIT) {
+            Ok(reply) => logo_image::query_ok(&reply),
+            Err(_) => false,
+        }
+    }
 }
 
 impl Drop for Session {
@@ -63,6 +76,7 @@ fn install_panic_hook() {
 mod backend {
     use super::{Event, ENTER, LEAVE};
     use crate::rusty_config::keymap_win::{key_event, MouseTracker};
+    use crate::rusty_config::logo_image;
     use rterm::sys::console::{self, Console, ConsoleEvent};
     use std::collections::VecDeque;
     use std::io;
@@ -107,6 +121,38 @@ mod backend {
 
         pub fn leave(&mut self) {
             // Dropping the console writes LEAVE and restores the modes.
+        }
+
+        /// Sends `request` and gathers the characters the terminal answers with, until the DA1
+        /// answer is in (see `logo_image::query_done`) or `wait` has passed.
+        pub fn query(&mut self, request: &[u8], wait: Duration) -> io::Result<Vec<u8>> {
+            self.console.write(request)?;
+            let deadline = Instant::now() + wait;
+            let mut got = Vec::new();
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                let ms = left.as_millis().min(0xFFFF_FFF0) as u32;
+                if !self.console.wait(Some(ms))? {
+                    break;
+                }
+                let mut raw = Vec::new();
+                self.console.read(&mut raw)?;
+                for record in raw {
+                    if let ConsoleEvent::Key { down: true, ch, .. } = record {
+                        let mut buf = [0u8; 4];
+                        if let Some(c) = char::from_u32(u32::from(ch)) {
+                            got.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                        }
+                    }
+                }
+                if logo_image::query_done(&got) {
+                    break;
+                }
+            }
+            Ok(got)
         }
 
         pub fn next_event(&mut self, timeout: Option<Duration>) -> io::Result<Option<Event>> {
@@ -175,6 +221,7 @@ mod backend {
 mod backend {
     use super::{Event, ENTER, LEAVE};
     use crate::rusty_config::decode::Decoder;
+    use crate::rusty_config::logo_image;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Write};
@@ -288,6 +335,24 @@ mod backend {
                 self.left = true;
                 emergency_restore();
             }
+        }
+
+        /// Sends `request` and collects the bytes of the answer until the DA1 answer is in (see
+        /// `logo_image::query_done`) or `wait` has passed.
+        pub fn query(&mut self, request: &[u8], wait: Duration) -> io::Result<Vec<u8>> {
+            self.write(request)?;
+            let deadline = Instant::now() + wait;
+            let mut got = Vec::new();
+            while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                match self.input.recv_timeout(left) {
+                    Ok(bytes) => got.extend_from_slice(&bytes),
+                    Err(_) => break,
+                }
+                if logo_image::query_done(&got) {
+                    break;
+                }
+            }
+            Ok(got)
         }
 
         pub fn next_event(&mut self, timeout: Option<Duration>) -> io::Result<Option<Event>> {

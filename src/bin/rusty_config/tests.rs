@@ -7,7 +7,7 @@
 
 use super::app::{App, Mode};
 use super::event::{Button, Event, MouseEvent, MouseKind};
-use super::screen::{Buffer, Presenter};
+use super::screen::{Buffer, Presenter, Rect};
 use super::script;
 use rterm::core::settings::schema::{Setting, SETTINGS};
 use rterm::core::settings::Store;
@@ -739,4 +739,82 @@ fn an_action_with_two_default_chords_keeps_both_until_rebound() {
     assert!(app.store.owner(&chord("ctrl+insert")).is_none());
     app.store.reset(copy);
     assert!(!app.store.is_modified(copy));
+}
+
+/// With the terminal drawing pictures the header wordmark is one picture over the same cells
+/// (39 x 7 from column 2): the cells stay blank in the text, and the terminal holds the placement.
+#[test]
+fn the_header_picture_takes_the_wordmark_cells() {
+    let mut app = screen(SAMPLE, (100, 30), "");
+    app.image_logo = true;
+    golden("main_picture", &mut app);
+    let frame = app.render();
+    assert_eq!(frame.picture, Some(Rect::new(2, 0, 39, 7)));
+    let mut term = Terminal::new(100, 30);
+    term.grid.set_cell_pixels(8, 16);
+    term.feed(&Presenter::new().render(&frame));
+    let placements = term.grid.gfx.placements();
+    assert_eq!(placements.len(), 1);
+    let p = &placements[0];
+    assert_eq!((p.line, p.col, p.cols, p.rows), (0, 2, 39, 7));
+    // Off the picture the header is unchanged: the title sits at column 44.
+    assert!(frame.row_text(3).contains("Settings"));
+    // Text mode has no picture and paints the wordmark cells.
+    let mut text = screen(SAMPLE, (100, 30), "");
+    assert_eq!(text.render().picture, None);
+}
+
+/// Dialogs cover the header, so the picture goes and the header is blank under the scrim.
+#[test]
+fn a_dialog_takes_the_picture_off_the_header() {
+    let mut app = screen(SAMPLE, (100, 30), "?");
+    app.image_logo = true;
+    let frame = app.render();
+    assert_eq!(frame.picture, None);
+    let mut presenter = Presenter::new();
+    let mut shown = Terminal::new(100, 30);
+    shown.grid.set_cell_pixels(8, 16);
+    let mut main = screen(SAMPLE, (100, 30), "");
+    main.image_logo = true;
+    shown.feed(&presenter.render(&main.render()));
+    assert_eq!(shown.grid.gfx.placements().len(), 1);
+    shown.feed(&presenter.render(&frame));
+    assert!(shown.grid.gfx.placements().is_empty());
+}
+
+/// A session with the picture: every diffed frame leaves the same text and the same placements
+/// as a fresh paint, through dialogs, resizes and back.
+#[test]
+fn frames_diffed_with_the_picture_equal_fresh_paints() {
+    let mut app = app_with(SAMPLE, (100, 30));
+    app.image_logo = true;
+    let mut presenter = Presenter::new();
+    let mut screen = Terminal::new(100, 30);
+    screen.grid.set_cell_pixels(8, 16);
+    let session = "down,enter,esc,?,esc,/,text:size,esc,2,enter,esc,tab,down";
+    let placed = |t: &Terminal| -> Vec<(u64, u32, u32, u32)> {
+        t.grid
+            .gfx
+            .placements()
+            .iter()
+            .map(|p| (p.line, p.col, p.cols, p.rows))
+            .collect()
+    };
+    for event in script::parse(session).unwrap() {
+        app.handle(event);
+        let frame = app.render();
+        screen.feed(&presenter.render(&frame));
+        let mut fresh = Terminal::new(100, 30);
+        fresh.grid.set_cell_pixels(8, 16);
+        fresh.feed(&Presenter::new().render(&frame));
+        assert_eq!(placed(&screen), placed(&fresh));
+        let body = |s: &str| s[s.find("--- text").unwrap()..].to_string();
+        assert_eq!(body(&screen.grid.snapshot()), body(&fresh.grid.snapshot()));
+    }
+    // A resize repaints everything and the picture comes back once, in place.
+    app.size = (90, 30);
+    let frame = app.render();
+    presenter.invalidate();
+    screen.feed(&presenter.render(&frame));
+    assert_eq!(placed(&screen), vec![(0, 2, 39, 7)]);
 }

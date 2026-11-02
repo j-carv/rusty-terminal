@@ -10,6 +10,7 @@
 
 use super::{default_cursor_sequence, frame, Outcome, State};
 use crate::core::config::{self, Config, ConfigError};
+use crate::platform::pty;
 
 impl State {
     /// `WM_CONFIG`: the config directory changed.
@@ -46,6 +47,10 @@ impl State {
         let style = (cfg.cursor != old.cursor).then(|| default_cursor_sequence(cfg));
         let lines =
             (cfg.scrollback.lines != old.scrollback.lines).then_some(cfg.scrollback.lines as usize);
+        let graphics = (cfg.graphics != old.graphics).then_some(cfg.graphics.clone());
+        if let Some(g) = &graphics {
+            pty::set_graphics_env(g.enabled);
+        }
         let new_icon = cfg.window.icon != old.window.icon;
         // Every tab follows the new cursor style and scrollback limit, not just the active one.
         if let Some(style) = style {
@@ -53,6 +58,10 @@ impl State {
         }
         if let Some(lines) = lines {
             self.for_each_session(|session| session.term.grid.set_scrollback_limit(lines));
+        }
+        if let Some(g) = graphics {
+            let mb = g.memory_mb as usize;
+            self.for_each_session(|session| session.term.grid.set_graphics(g.enabled, mb));
         }
         if new_icon {
             self.apply_icons();

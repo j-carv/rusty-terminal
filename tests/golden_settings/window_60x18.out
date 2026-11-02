@@ -14,7 +14,7 @@ cursor 17,59 pending-wrap
  │                                                        │
  │    Inline images             ━━●  On                   │
  │                                                        │
- │    Image memory              ━●──────────────  32 MB   │
+ │    Image memory              ━━●─────────────  32 MB   │
  ├────────────────────────────────────────────────────────┤
  │ Initial window width in columns (10 to 1000).          │
  ╰────────────────────────────────────────────────────────╯
@@ -153,9 +153,9 @@ r13 c1 fg=#e8743b bg=#0f1115
 r13 c2-5 fg=#0f1115 bg=#0f1115
 r13 c6-17 fg=#d7dae0 bg=#0f1115
 r13 c18-31 fg=#0f1115 bg=#0f1115
-r13 c32 fg=#e8743b bg=#0f1115
-r13 c33 fg=#e8743b bg=#0f1115 bold
-r13 c34-47 fg=#3b3f46 bg=#0f1115
+r13 c32-33 fg=#e8743b bg=#0f1115
+r13 c34 fg=#e8743b bg=#0f1115 bold
+r13 c35-47 fg=#3b3f46 bg=#0f1115
 r13 c48-49 fg=#0f1115 bg=#0f1115
 r13 c50-54 fg=#d7dae0 bg=#0f1115 bold
 r13 c55-57 fg=#0f1115 bg=#0f1115

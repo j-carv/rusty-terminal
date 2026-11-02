@@ -293,7 +293,7 @@ pub struct ShellIntegration {
 pub struct Graphics {
     /// Programs may show images; off hides the capability (DA1, the `RUSTY_GRAPHICS` variable).
     pub enabled: bool,
-    /// Decoded pixels one terminal keeps, in MiB (1 to 512); the oldest images go first.
+    /// Decoded pixels one terminal keeps, in MiB (4 to 256); the oldest images go first.
     pub memory_mb: u32,
 }
 
@@ -1347,7 +1347,7 @@ fn shell_key(shell: &mut Shell, key: &str, v: &Value) -> Result<(), Problem> {
 fn graphics_key(g: &mut Graphics, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "enabled" => g.enabled = want_bool(v)?,
-        "memory_mb" => g.memory_mb = want_int(v, 1, 512)?,
+        "memory_mb" => g.memory_mb = want_int(v, 4, 256)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1955,6 +1955,26 @@ title = "PS 7"
         assert!(first_error("[colors]\nselection = 1ab2c3\n")
             .message
             .contains("expected a #rrggbb color, found a word"));
+    }
+
+    #[test]
+    fn graphics_section_is_read_with_its_bounds() {
+        let cfg = Config::default();
+        assert!(cfg.graphics.enabled);
+        assert_eq!(cfg.graphics.memory_mb, 32);
+        let cfg = ok("[graphics]\nenabled = false\nmemory_mb = 256\n");
+        assert!(!cfg.graphics.enabled);
+        assert_eq!(cfg.graphics.memory_mb, 256);
+        assert_eq!(ok("[graphics]\nmemory_mb = 4\n").graphics.memory_mb, 4);
+        assert!(first_error("[graphics]\nmemory_mb = 3\n")
+            .message
+            .contains("out of range 4..=256"));
+        assert!(first_error("[graphics]\nmemory_mb = 257\n")
+            .message
+            .contains("out of range 4..=256"));
+        assert!(first_error("[graphics]\nenabled = maybe\n")
+            .message
+            .contains("expected"));
     }
 
     #[test]

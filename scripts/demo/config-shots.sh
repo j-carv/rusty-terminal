@@ -72,6 +72,13 @@ shot compact main 80x27
 shot narrow main 60x18
 shot narrow-themes themes 60x18
 
+# Cabecalho com o letreiro em imagem (o terminal desenha imagens: --logo image), docs/screenshots/ui-images-logo.png.
+"$BIN" --config "$WORK/user.conf" --demo main --logo image --script "" --size 100x30 \
+  --shown-path "$SHOWN_PATH" --dump-vt >"$WORK/images-logo.vt"
+WINEDEBUG=-all wine "$SHOT" "$WORK/rterm.conf" "$WORK/images-logo.vt" "$WORK/images-logo.bmp" 100 30
+convert "$WORK/images-logo.bmp" "$OUT/ui-images-logo.png"
+echo "config-shots: $OUT/ui-images-logo.png"
+
 # Ampliacao so do letreiro RUSTY (cabecalho de 40 colunas x 7 linhas do 100x30), para conferir o detalhe:
 # LOGO_PREVIEW=/caminho/logo.png scripts/demo/config-shots.sh
 if [ -n "${LOGO_PREVIEW:-}" ]; then

@@ -8,6 +8,7 @@ mod event;
 mod keymap_win;
 mod layout;
 mod logo;
+mod logo_image;
 mod palette;
 mod screen;
 mod script;
@@ -39,6 +40,8 @@ Usage: rusty-config [options]
   --dump             with --script: print the final screen as text
   --dump-vt          with --script: print the final frame as VT bytes
   --shown-path <t>   show this text as the file path in the header (screenshots)
+  --logo <image|text>  the header wordmark as a picture or as text (default: a picture when
+                     the terminal draws pictures, see RUSTY_GRAPHICS; text when headless)
   -h, --help         this text
 ";
 
@@ -51,6 +54,7 @@ struct Args {
     dump: bool,
     dump_vt: bool,
     shown_path: Option<String>,
+    logo: Option<bool>,
     help: bool,
 }
 
@@ -67,6 +71,13 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--dump" => out.dump = true,
             "--dump-vt" => out.dump_vt = true,
             "--shown-path" => out.shown_path = Some(value("--shown-path")?),
+            "--logo" => {
+                out.logo = Some(match value("--logo")?.as_str() {
+                    "image" => true,
+                    "text" => false,
+                    other => return Err(format!("--logo takes image or text, not {other}")),
+                })
+            }
             "-h" | "--help" => out.help = true,
             other => return Err(format!("unknown option {other}")),
         }
@@ -109,6 +120,7 @@ fn try_run(args: &[String]) -> Result<(), String> {
     let size = args.size.unwrap_or((100, 30));
     let mut app = App::new(Store::new(&text), path, size);
     app.shown_path = args.shown_path.clone();
+    app.image_logo = args.logo.unwrap_or(false);
     let mut events = Vec::new();
     if let Some(name) = &args.demo {
         let demo = script::demo(name).ok_or_else(|| format!("unknown demo screen {name:?}"))?;
@@ -118,7 +130,7 @@ fn try_run(args: &[String]) -> Result<(), String> {
         events.extend(script::parse(text)?);
         return headless(app, events, &args);
     }
-    interactive(app, events).map_err(|e| e.to_string())
+    interactive(app, events, args.logo).map_err(|e| e.to_string())
 }
 
 /// Applies the events without a terminal, then optionally prints the last frame.
@@ -145,9 +157,14 @@ fn headless(mut app: App, events: Vec<Event>, args: &Args) -> Result<(), String>
 
 /// The event loop: draw, block for input, repeat. Nothing runs while the user is idle, except a
 /// one-shot wake-up to take an expired toast down.
-fn interactive(mut app: App, initial: Vec<Event>) -> io::Result<()> {
+fn interactive(mut app: App, initial: Vec<Event>, logo: Option<bool>) -> io::Result<()> {
     let mut session = term::Session::open()?;
     app.size = session.size();
+    let env = std::env::var("RUSTY_GRAPHICS").ok();
+    app.image_logo = match logo.or_else(|| logo_image::from_env(env.as_deref())) {
+        Some(on) => on,
+        None => session.pictures(),
+    };
     for event in initial {
         app.handle(event);
     }

@@ -2,6 +2,7 @@
 //! VT output: cursor moves, truecolor SGR, only for the cells that changed, wrapped in
 //! synchronized output so the terminal never shows a half-drawn frame.
 
+use super::logo_image;
 use rterm::core::chrome::palette::blend;
 use rterm::core::config::Rgb;
 use rterm::core::width::char_width;
@@ -102,6 +103,9 @@ pub struct Buffer {
     pub w: usize,
     pub h: usize,
     cells: Vec<Cell>,
+    /// Cells the wordmark picture covers, when the terminal draws pictures. The cells under it
+    /// stay blank: the picture is drawn over them by the terminal, not by the presenter.
+    pub picture: Option<Rect>,
 }
 
 impl Buffer {
@@ -116,6 +120,7 @@ impl Buffer {
             w,
             h,
             cells: vec![blank; w * h],
+            picture: None,
         }
     }
 
@@ -250,6 +255,10 @@ impl Buffer {
 #[derive(Default)]
 pub struct Presenter {
     prev: Option<Buffer>,
+    /// The picture as the terminal shows it now.
+    shown: Option<Rect>,
+    /// The picture was sent; the terminal keeps it for the rest of the session.
+    sent: bool,
 }
 
 type Sgr = (Rgb, Rgb, u8);
@@ -272,6 +281,7 @@ impl Presenter {
             .prev
             .take()
             .filter(|p| p.w == frame.w && p.h == frame.h);
+        let full = prev.is_none();
         let mut sgr: Option<Sgr> = None;
         for y in 0..frame.h {
             let changed: Vec<bool> = (0..frame.w)
@@ -289,11 +299,38 @@ impl Presenter {
                 x = write_run(&mut out, frame, &changed, x, y, &mut sgr);
             }
         }
+        let picture = self.picture(frame.picture, full);
         self.prev = Some(frame.clone());
-        if out.is_empty() {
+        if out.is_empty() && picture.is_empty() {
             return Vec::new();
         }
-        format!("\x1b[?2026h{out}\x1b[0m\x1b[?2026l").into_bytes()
+        format!("\x1b[?2026h{out}{picture}\x1b[0m\x1b[?2026l").into_bytes()
+    }
+
+    /// The picture commands that bring the terminal from the picture shown to `want`. After a
+    /// full repaint every picture comes off the screen first (the screen may have been cleared
+    /// or resized under it).
+    fn picture(&mut self, want: Option<Rect>, full: bool) -> String {
+        let mut out = String::new();
+        if full && self.shown.is_some() {
+            out.push_str(logo_image::REMOVE_ALL);
+            self.shown = None;
+        }
+        if want == self.shown {
+            return out;
+        }
+        if self.shown.is_some() {
+            out.push_str(&logo_image::remove());
+        }
+        if let Some(area) = want {
+            if !self.sent {
+                out.push_str(&logo_image::transmit());
+                self.sent = true;
+            }
+            out.push_str(&logo_image::place(area));
+        }
+        self.shown = want;
+        out
     }
 }
 

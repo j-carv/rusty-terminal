@@ -46,6 +46,19 @@ terminal não os desenhar nativamente, a fonte desenha e só perde um pouco de n
 
 ![letreiro compacto](screenshots/config-tui-compact.png)
 
+### Letreiro em imagem (alta resolução)
+
+Quando o terminal desenha imagens, o letreiro de 39x7 células vira uma imagem só, `res/rusty-logo.png` (624x224, PNG
+indexado de 12 KB, embutido com `include_bytes!`), gerada por `scripts/icon/gen_logo.rs` (`rustc` puro, determinístico;
+a mesma folha de ferro forjado, com chanfro, pátina e brasa). A imagem é enviada uma vez pelo protocolo gráfico do kitty
+(`a=t,f=100`, em pedaços) e colocada sobre as mesmas células do texto (`a=p,c=39,r=7`): o cabeçalho não cresce. O
+letreiro compacto (24x3) continua em texto.
+
+Quem decide: `--logo image|text` força; senão a variável `RUSTY_GRAPHICS` (o Rusty a define como `1` nas sessões que
+inicia, e `0` quando `[graphics] enabled = false`); se ela não existir, uma consulta kitty de 1 pixel, respondida antes
+do DA1, com espera de 250 ms. Sem imagem, o texto. Com um diálogo aberto a imagem sai (o cabeçalho fica em branco sob o
+escurecimento), porque o terminal não consegue escurecê-la.
+
 ## Telas e controles
 
 Categorias (só aparecem as que têm chaves no `config.rs`): Theme & colors, ANSI palette, Font, Cursor, Window, Scrolling,

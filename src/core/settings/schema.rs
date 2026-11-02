@@ -927,8 +927,8 @@ pub static SETTINGS: &[Setting] = &[
         "graphics",
         "memory_mb",
         Kind::Int {
-            min: 1,
-            max: 512,
+            min: 4,
+            max: 256,
             step: 1,
             big: 16,
             unit: "MB",
