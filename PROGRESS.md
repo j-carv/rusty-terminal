@@ -191,3 +191,15 @@ Notas:
 - `.exe` de release: 480 768 -> 509 952 bytes (+29 184: ícones 26,5 KB + manifesto + versão); limite < 1 MB.
 - GNU ld validado (Wine). MSVC `link.exe` e a janela usando o ícone (`LoadIconW` no `WNDCLASSEXW`, ver relatório) ficam para validar
   no Windows real / quando `src/platform/window.rs` estiver livre.
+
+
+## Interface moderna (pedido do usuário)
+
+Prioridade do usuário: janela moderna e bonita (Fluent, escura, calma). Especificação em `docs/DESIGN.md`.
+
+- [x] (a) Spec + geometria pura: `docs/DESIGN.md`, `src/core/chrome.rs` (faixa de título, abas com overflow, hit-test, bordas de redimensionar, padding, `grid_fit`, scrollbar overlay, reordenação de abas, `ellipsize`) e `src/core/chrome/palette.rs` (paletas Rusty Dark/Light com contraste WCAG testado). As paletas ainda não são temas embutidos: registrar em `config.rs` quando estiver livre.
+- [ ] (b) Moldura própria + tema + padding + scrollbar desenhados na janela (`WM_NCCALCSIZE`, `HTMAXBUTTON`, DWM, fonte Cascadia).
+- [ ] (c) Abas (M7) na faixa de título.
+- [ ] (d) Visual dos splits (M8): divisória de 1 px, borda de foco de acento.
+- [ ] (e) Caixa de busca (M6 UI).
+- [ ] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`.

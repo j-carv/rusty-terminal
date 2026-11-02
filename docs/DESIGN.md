@@ -1,0 +1,332 @@
+# Design da interface do Rusty (rterm)
+
+Especificação visual e de interação da janela. A interface moderna é prioridade do usuário. Este documento é a fonte
+da verdade para a camada de janela (`src/platform/`); a geometria pura está em `src/core/chrome.rs` e as cores em
+`src/core/chrome/palette.rs`, ambos com testes que garantem o que está escrito aqui.
+
+Direção: inspirada no Fluent do Windows 11, escura, calma e nítida, como um Windows Terminal bem acabado, mas com
+identidade própria (paleta "Rusty": grafite com acento ferrugem). Tudo é definido a **96 DPI** e escalado
+(`ChromeMetrics::scaled(dpi)`: `round(valor * dpi / 96)`; 96, 120, 144 e 192 DPI são os casos testados).
+
+## 1. Wireframe (janela restaurada, 96 DPI)
+
+```
+ 0         8                      250 252                 ... 862     908     954  1000
+ +-----------------------------------------------------------------------------------+ y=0
+ |  (margem superior 4 px: área de arrastar)                                         |
+ |  ,--------------------,  ,----------------,  [ + ]   . . . . . .  [ - ][ o ][ x ] | y=4
+ | /  * PowerShell    [x]  \/   cmd       [x] \                       46x32 cada     |
+ |/ (aba ativa: cor do      (aba inativa:                                           | |
+ ||   terminal, sem borda    transparente,                                            | |
+ ||   embaixo)               texto "muted")                                          | y=32
+ +-+----------------------------------------------------------------------------+-+
+ | |  8 px de padding                                                           |#| <- scrollbar overlay
+ | |   C:\Users\voce> _                                                         |#|    (4 px, 8 px no hover)
+ | |                                                                            | |
+ | |   (grade de caracteres; sobra de pixels distribuída dos dois lados)        | |
+ | |                                                                            | |
+ +-+----------------------------------------------------------------------------+-+
+   ^ borda de redimensionar invisível (6 px) em volta de toda a janela
+```
+
+Com splits (aba ativa com 2 painéis):
+
+```
+ +--------------------------------+-+--------------------------------+
+ |##############################  |1|  (painel sem foco: sem borda)  |
+ |# painel focado: borda de 2 px #|p|                                |
+ |# acento, texto a 4 px da borda|x|                                |
+ +--------------------------------+-+--------------------------------+
+```
+
+Busca (M6 UI), flutuando no canto superior direito do painel:
+
+```
+                          ,------------------------------------------.
+                          | (lupa) texto buscado_       3/17  [^] [v] [x]|   320 x 40, raio 8
+                          '------------------------------------------'
+```
+
+## 2. Paleta
+
+Duas paletas em `src/core/chrome/palette.rs` (`RUSTY_DARK`, `RUSTY_LIGHT`). Ainda não são temas embutidos: serão
+registrados em `config.rs` quando o arquivo estiver livre; até lá a camada de janela pode usá-las direto. Os
+contrastes são WCAG 2.x (luminância relativa, `(L1 + 0,05) / (L2 + 0,05)`) e estão cobertos por testes.
+
+### 2.1 Rusty Dark (padrão)
+
+| Papel | Hex | Uso |
+| --- | --- | --- |
+| `background` | `#16181D` | fundo do terminal e da aba ativa |
+| `strip` | `#0F1115` | fundo da faixa de título (um pouco mais escuro que o conteúdo) |
+| `foreground` | `#D7DAE0` | texto padrão, título da aba ativa |
+| `muted` | `#8B93A1` | título de aba inativa, glifos dos botões, contador da busca |
+| `hover` | `#1F232A` | fundo de aba inativa e de botão sob o mouse |
+| `border` | `#2A2F38` | divisória de split, contorno da caixa de busca |
+| `accent` | `#E8743B` | borda do painel focado, cursor, detalhe da aba ativa |
+| `selection` | `#5F3828` | seleção (acento a 35% sobre o fundo, opaco) |
+| `cursor` | `#E8743B` | cursor |
+| botão fechar (hover) | `#C42B1C` / glifo `#FFFFFF` | igual nos dois temas |
+
+Contrastes: `foreground`/`background` **12,68** (alvo >= 7); `foreground`/`strip` 13,49; `foreground`/`hover` 11,26;
+`foreground`/`selection` 7,20; `muted`/`background` 5,74; `muted`/`strip` 6,11; `muted`/`hover` 5,09 (alvo >= 4,5);
+`accent`/`background` 5,91; `accent`/`strip` 6,29; glifo branco/`#C42B1C` 5,66.
+
+ANSI (contraste contra `background`; alvo >= 3, exceto o preto):
+
+| # | Nome | Hex | Contraste | # | Nome | Hex | Contraste |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | black | `#262A33` | 1,24 (isento) | 8 | bright black | `#636B7D` | 3,32 |
+| 1 | red | `#E5646E` | 5,39 | 9 | bright red | `#F2858D` | 7,20 |
+| 2 | green | `#7FC26B` | 8,31 | 10 | bright green | `#9AD883` | 10,59 |
+| 3 | yellow | `#E0B15A` | 8,97 | 11 | bright yellow | `#EBC878` | 11,05 |
+| 4 | blue | `#5B9EE8` | 6,34 | 12 | bright blue | `#7CB6F2` | 8,31 |
+| 5 | magenta | `#B887E0` | 6,41 | 13 | bright magenta | `#CDA2EE` | 8,46 |
+| 6 | cyan | `#4FBFC7` | 8,13 | 14 | bright cyan | `#6FD3DA` | 10,15 |
+| 7 | white | `#C5CAD3` | 10,79 | 15 | bright white | `#F2F4F8` | 16,13 |
+
+O "bright black" (usado por muitos programas para comentários e texto apagado) foi clareado até 3,32 para continuar
+legível, mesmo isento pela regra.
+
+### 2.2 Rusty Light
+
+| Papel | Hex |
+| --- | --- |
+| `background` (e aba ativa) | `#FAFAF8` |
+| `strip` | `#E6E8EC` |
+| `foreground` | `#1F2328` |
+| `muted` | `#5B6370` |
+| `hover` | `#F1F2F5` |
+| `border` | `#D0D4DB` |
+| `accent` / `cursor` | `#C4521A` |
+| `selection` | `#ECD0C0` |
+
+No claro a hierarquia de claridade é aba ativa (mais clara) > hover > faixa. Contrastes: `foreground`/`background`
+**15,12**; `foreground`/`strip` 12,88; `foreground`/`selection` 10,80; `muted`/`background` 5,80; `muted`/`strip` 4,94;
+`muted`/`hover` 5,42; `accent`/`background` 4,40; `accent`/`strip` 3,75.
+
+ANSI (todos >= 3 contra o fundo claro, inclusive preto e branco):
+
+| # | Hex | Contraste | # | Hex | Contraste |
+| --- | --- | --- | --- | --- | --- |
+| 0 black | `#2B2F38` | 12,83 | 8 bright black | `#6B7280` | 4,63 |
+| 1 red | `#C2303B` | 5,32 | 9 bright red | `#D6454F` | 4,17 |
+| 2 green | `#2E7D32` | 4,91 | 10 bright green | `#3F9142` | 3,76 |
+| 3 yellow | `#946200` | 5,02 | 11 bright yellow | `#A56F00` | 4,12 |
+| 4 blue | `#1F5FBF` | 5,83 | 12 bright blue | `#2F73D8` | 4,40 |
+| 5 magenta | `#8A3FC4` | 5,60 | 13 bright magenta | `#9E55D8` | 4,24 |
+| 6 cyan | `#0E7C86` | 4,73 | 14 bright cyan | `#1594A0` | 3,48 |
+| 7 white | `#5B6370` | 5,80 | 15 bright white | `#1F2328` | 15,12 |
+
+Decisão: no tema claro "white" (7) e "bright white" (15) são cinzas escuros de propósito. Um "branco" real sumiria no
+fundo claro; assim o texto que pede branco continua legível. Programas que dependem de fundos "white" para
+vídeo reverso ficam escuros, o que é o comportamento esperado de um tema claro.
+
+## 3. Métricas (96 DPI)
+
+Todas em `ChromeMetrics` (nomes dos campos entre parênteses).
+
+| Item | Valor |
+| --- | --- |
+| Altura da faixa (`strip_h`) | 32 px |
+| Margem acima das abas (`top_margin`) | 4 px restaurada, **0 maximizada** |
+| Recuo antes da primeira aba (`left_inset`) | 8 px |
+| Espaço entre abas (`tab_gap`) | 2 px |
+| Largura da aba (`tab_min_w` / `tab_max_w`) | 96 / 240 px |
+| Raio dos cantos superiores da aba (`tab_radius`) | 8 px |
+| Padding horizontal da aba (`tab_pad_x`) | 12 px |
+| Caixa do indicador (`indicator_size`, `indicator_gap`) | 12 px, folga de 6 px |
+| Botão fechar da aba (`close_size`, `close_margin`) | 20 px, a 6 px da borda direita; glifo de 10 px |
+| Botão nova aba (`new_tab_w`) | 32 px de largura, altura da aba |
+| Setas de overflow (`arrow_w`) | 24 px cada |
+| Área de arrastar reservada (`drag_reserve`) | 40 px entre as abas e os botões |
+| Botões de legenda (`caption_w`) | 46 x 32 px cada (métrica do Windows 11) |
+| Borda de redimensionar (`resize_border`) | 6 px (cantos: 18 px ao longo de cada lado) |
+| Padding da grade (`padding`) | 8 px (configurável por `[window] padding`, definido a 96 DPI) |
+| Recuo do painel com splits (`pane_inset`) | 4 px |
+| Divisória (`divider_w`) / borda de foco (`focus_border`) | 1 px / 2 px |
+| Scrollbar (`sb_idle_w`, `sb_hover_w`, `sb_margin`, `sb_min_thumb`, `sb_hot_w`) | 4 px, 8 px, 2 px, 24 px, zona sensível de 14 px |
+| Caixa de busca (`search_w`, `search_h`, `search_margin`, `search_radius`) | 320 x 40 px, margem 12 px, raio 8 px |
+
+Largura mínima da janela (`min_window_width()`): uma aba mais as duas setas, o botão de nova aba, a área de arrastar e
+os três botões de legenda = 366 px a 96 DPI. A camada de janela deve usá-la em `WM_GETMINMAXINFO`. Abaixo disso os
+botões de legenda continuam ganhando o teste de acerto (`hit_test` os verifica primeiro), então fechar e minimizar
+nunca ficam inalcançáveis.
+
+Fonte do terminal: **Cascadia Mono 12 pt**, depois Cascadia Code, depois Consolas, com qualidade ClearType. A UI da
+faixa usa **Segoe UI Variable** (fallback Segoe UI) a 9 pt (12 px a 96 DPI) e mede o texto com a fonte real.
+
+## 4. Componentes
+
+### 4.1 Faixa de título
+
+Altura 32 px, fundo `strip`. Da esquerda para a direita: recuo, abas, botão "+", área de arrastar, três botões de
+legenda. A faixa inteira que não é controle (inclusive a margem acima das abas e os 2 px entre abas) é área de
+arrastar (`Hit::Caption`). A barra de título do sistema é removida (`WM_NCCALCSIZE` devolve a área cliente inteira).
+
+### 4.2 Abas
+
+- **Geometria:** altura = faixa menos a margem superior (28 px restaurada, 32 px maximizada; maximizada as abas
+  encostam no topo da tela, o que facilita acertá-las). Cantos superiores arredondados com raio 8 px, cantos
+  inferiores retos.
+- **Largura:** `clamp((espaço - gaps) / n, 96, 240)`; a sobra de pixels vai um a um para as primeiras abas, então as
+  larguras diferem no máximo 1 px.
+- **Overflow (regra simples, documentada):** quando `n * 96 + (n - 1) * 2` não cabe, as abas ficam com 96 px e só
+  aparecem as que cabem a partir de `scroll`; duas setas de 24 px (`◀ ▶`) surgem logo depois da última aba visível,
+  seguidas do botão "+". As abas visíveis dividem o espaço sem sobra. `scroll` é limitado (a última página fica
+  cheia) e a camada de janela chama `scroll_to_reveal` ao trocar de aba para manter a ativa visível. Roda do mouse
+  sobre a faixa também rola. Uma única aba é espremida (até 48 px) em vez de gerar setas. Abaixo de 72 px a aba
+  perde o botão fechar e o indicador e mostra só o título.
+- **Estados:**
+
+| Estado | Fundo | Texto | Detalhes |
+| --- | --- | --- | --- |
+| Ativa | `background` (funde com o terminal, sem linha divisória embaixo) | `foreground` | botão "×" sempre visível; filete de acento de 2 px no topo, com cantos arredondados |
+| Inativa | transparente (cor da faixa) | `muted` | "×" só no hover |
+| Inativa, hover | `hover` | `foreground` | "×" visível |
+| Pressionada | `hover` clareado 6% | igual ao hover | começa o arrasto após 4 px de movimento |
+| Atividade (saída nova em aba de fundo) | igual à inativa | igual | ponto de 6 px (`accent`) na caixa do indicador, à esquerda do título |
+| Bell em aba de fundo | igual à inativa | igual | ícone de sino (glifo Segoe, ou desenhado) em `muted`; vence o ponto |
+
+  O indicador some ao ativar a aba (a camada de janela limpa `activity` e `bell`). A caixa de texto do título tem
+  largura fixa (não muda quando o "×" aparece no hover); o título é cortado com "…" por `ellipsize`, que recebe um
+  callback de medição para usar a fonte real, e é desenhado centralizado verticalmente.
+- **Botão "×" da aba:** quadrado de 20 px, glifo de 10 px; no hover do botão, fundo `hover` com cantos arredondados
+  de 4 px (na aba ativa um pouco mais claro). Clique fecha a aba.
+
+### 4.3 Botão de nova aba
+
+32 px de largura, mesma altura das abas, logo depois da última aba (a 2 px) ou, em overflow, depois das setas. Glifo
+"+" (Segoe Fluent `U+E710`) de 10 px em `muted`; hover: fundo `hover` com cantos de 6 px e glifo em `foreground`.
+Clique abre aba nova; clique direito abre o menu de perfis (quando existir).
+
+### 4.4 Botões de legenda
+
+46 x 32 px, colados à direita, na ordem minimizar, maximizar/restaurar, fechar. Glifos da fonte **Segoe Fluent
+Icons** (Windows 11), com fallback para **Segoe MDL2 Assets** (Windows 10) e, se nenhuma existir, linhas desenhadas
+(traço de 10 px; quadrado de 10 px; dois quadrados sobrepostos; "X" de 10 px, todos com 1 px a 96 DPI, `muted`).
+
+| Botão | Glifo Segoe | Normal | Hover | Pressionado |
+| --- | --- | --- | --- | --- |
+| Minimizar | `U+E921` ChromeMinimize | glifo `foreground`, fundo transparente | fundo `hover` | fundo `hover` clareado |
+| Maximizar | `U+E922` ChromeMaximize | idem | idem | idem |
+| Restaurar | `U+E923` ChromeRestore | idem | idem | idem |
+| Fechar | `U+E8BB` ChromeClose | idem | fundo `#C42B1C`, glifo `#FFFFFF` | fundo `#C42B1C` a 80%, glifo branco a 70% |
+
+O botão de maximizar responde `HTMAXBUTTON` em `WM_NCHITTEST` para os Snap Layouts do Windows 11 aparecerem no hover.
+Fora de foco os glifos ficam em `muted` com 60% de intensidade.
+
+### 4.5 Área de conteúdo e padding
+
+`body_rect` é tudo abaixo da faixa; `content_rect` tira 8 px de cada lado. `grid_fit` cabe o maior número inteiro de
+células e **centraliza a sobra** (menos de uma célula por eixo) dos dois lados, de modo que a grade nunca encosta numa
+borda. A camada de janela pinta a área toda com `background`, então a sobra parece padding extra. Com splits, cada
+painel usa `inset(pane_rect, pane_inset)` (4 px) em vez do padding de 8 px.
+
+### 4.6 Scrollbar overlay
+
+Trilho fino sobre a borda direita do painel (não ocupa colunas da grade). Espessura 4 px em repouso, 8 px no hover
+ou arrasto, a 2 px das bordas, cantos totalmente arredondados (raio = metade da espessura). O GDI não tem alfa, então
+o polegar é uma cor sólida calculada com `palette::blend(muted, background, alpha)`: alfa 110/255 em repouso e
+170/255 no hover/arrasto. Não há trilho desenhado; só o polegar aparece. Comprimento mínimo do polegar 24 px.
+
+**Visibilidade** (`scrollbar_visible`): enquanto houver scrollback rolado (`display_offset > 0`), enquanto o mouse
+estiver na zona sensível (14 px na borda direita) ou arrastando, e por 1200 ms após a última rolagem. A camada de
+janela usa um timer de um disparo para o desaparecimento (nada de timer ocioso). `scrollbar` devolve `None` quando
+não há scrollback (e nada é desenhado).
+
+Interação (`scrollbar_hit`): clique no polegar começa o arrasto (`scrollbar_drag` converte o y do mouse em linha
+inicial sem pular, usando o deslocamento de pegada); clique no trilho acima ou abaixo rola uma página nessa direção.
+
+### 4.7 Splits
+
+- **Divisória:** 1 px na cor `border`; a zona de arrasto é mais larga (a camada de janela usa ±3 px em volta, via
+  `Tabs::divider_at`). Cursor do mouse vira o de redimensionar (horizontal ou vertical).
+- **Foco: decisão = borda de acento de 2 px no painel focado**, desenhada dentro do painel, na faixa do
+  `pane_inset` (o texto fica a 2 px da borda, sem sobrepor). Justificativa: custa quatro `FillRect`, não depende das
+  cores que o aplicativo imprime (escurecer painéis sem foco exigiria remapear a cor de cada célula no renderizador e
+  falha com TUIs coloridos), funciona igual nos temas claro e escuro e o acento fica reservado a esse sinal. A borda
+  só aparece quando a aba tem 2 ou mais painéis; com um painel só nada é desenhado.
+- Foco por clique, `Alt`+setas e o redimensionar por teclado já existem em `layout.rs`.
+
+### 4.8 Caixa de busca (M6 UI)
+
+Flutuante no canto superior direito do painel, a 12 px das bordas, 320 x 40 px, raio 8 px, fundo `hover`, contorno
+de 1 px `border`, sombra simulada por um contorno extra de 1 px em preto a 25% (sem alfa real: mistura manual).
+Conteúdo: campo de texto (`foreground`, placeholder `muted`), contador "3/17" em `muted` (alinhado à direita do
+campo), botões "anterior" (`U+E70E`), "próximo" (`U+E70D`) e "fechar" (`U+E711`) de 28 px com hover `border`.
+Realce na grade: ocorrências com fundo `accent` a 30% sobre o fundo da célula (mistura manual), a ocorrência atual
+com `accent` sólido e texto na cor de fundo. `Enter`/`Shift+Enter` navegam, `Esc` fecha e devolve o foco.
+
+### 4.9 Seleção e cursor
+
+Seleção: fundo `selection` com o texto na cor original da célula (os contrastes foram verificados contra
+`foreground`). Cursor: bloco `accent` com o caractere desenhado na cor de fundo; barra e sublinhado de 2 px; pisca
+só com a janela em foco (regra do projeto). Cursor sem foco: contorno de 1 px em `accent`.
+
+## 5. Regras de interação
+
+- **Hover:** a camada de janela guarda o último `Hit` e só redesenha a região afetada quando ele muda. Usa
+  `TrackMouseEvent(TME_LEAVE | TME_NONCLIENT)` para limpar o hover ao sair; nada de timer.
+- **Pressionar:** botão pressiona no `WM_LBUTTONDOWN` e dispara no `WM_LBUTTONUP` se o ponteiro ainda estiver no mesmo
+  botão (capture do mouse no meio tempo).
+- **Clique esquerdo na aba:** seleciona. **Botão do meio** na aba: fecha. **Clique no "×":** fecha. Fechar a última
+  aba fecha a janela.
+- **Arrastar aba para reordenar:** após 4 px de movimento, a aba segue o ponteiro (desenhada com 90% de opacidade,
+  sem alfa real: cor mista) e as outras deslizam. A cada movimento a camada de janela chama
+  `drag_target(layout, arrastada, x)`; se o resultado difere do índice atual, chama `Tabs::move_tab(arrastada, alvo)` e
+  continua arrastando a partir do alvo. A regra é "número de outras abas cujo centro está à esquerda do ponteiro",
+  então a troca acontece ao cruzar o centro do vizinho e não oscila. `Esc` cancela e devolve a ordem original. Soltar
+  a mais de 40 px abaixo da faixa não faz nada (destacar abas é fora do escopo).
+- **Duplo clique na área de arrastar (`Hit::Caption`):** maximiza ou restaura.
+- **Clique direito na área de arrastar:** menu do sistema (`GetSystemMenu` + `TrackPopupMenu`), com Restaurar,
+  Mover, Tamanho, Minimizar, Maximizar, Fechar. Clique direito numa aba: menu de contexto da aba (renomear, duplicar,
+  fechar outras), quando existir.
+- **Arrastar a área de arrastar:** `HTCAPTION` (o sistema move a janela, inclusive com Aero Snap).
+- **Bordas:** `border_hit` devolve a borda ou canto; a camada de janela o converte em `HTTOP`…`HTBOTTOMRIGHT`.
+  Maximizada não há bordas. A borda superior fica dentro da faixa, por cima dos 4 px de margem.
+- **Roda do mouse:** sobre a faixa rola as abas em overflow; sobre o painel rola o scrollback.
+- **Atalhos:** `Ctrl+T` nova aba, `Ctrl+W` fecha, `Ctrl+Tab`/`Ctrl+Shift+Tab` próxima/anterior, `Ctrl+1..9` seleciona
+  (já definidos na configuração).
+- **Foco da janela:** sem foco a faixa escurece levemente (texto das abas e dos botões em 60%).
+
+## 6. Notas para a camada de janela
+
+- `WM_NCCALCSIZE` (wparam = TRUE): devolver 0 sem alterar o retângulo faz a área cliente cobrir a janela toda.
+  Maximizada, o sistema estende a janela além do monitor pelo tamanho da borda: reduzir o retângulo por
+  `GetSystemMetricsForDpi(SM_CXSIZEFRAME) + SM_CXPADDEDBORDER` (e o topo por `SM_CYSIZEFRAME` + padded).
+- `WM_NCHITTEST`: primeiro `border_hit` (só restaurada); depois `hit_test` na faixa: `Hit::Maximize` -> `HTMAXBUTTON`,
+  `Hit::Caption` -> `HTCAPTION`, o resto -> `HTCLIENT`. Com `HTMAXBUTTON` o hover e os cliques chegam como
+  `WM_NCMOUSEMOVE`/`WM_NCLBUTTONDOWN`/`WM_NCLBUTTONUP`: engolir o `DOWN` (devolver 0) e tratar o `UP` com
+  `SC_MAXIMIZE`/`SC_RESTORE`. Mínimo e fechar tratam o clique no cliente.
+- `DwmExtendFrameIntoClientArea` com margem superior de 1 px mantém a sombra e o contorno do DWM; no Windows 11,
+  `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)` mantém os cantos arredondados. Para o menu
+  do sistema e a cor do contorno em modo escuro: `DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_BORDER_COLOR` (`border`) e
+  `DWMWA_CAPTION_COLOR` (`strip`).
+- DPI: `WM_DPICHANGED` recria `ChromeMetrics::scaled(dpi)`, a fonte e o back buffer; os retângulos da faixa são
+  recalculados a cada `WM_SIZE`, troca de aba, de título ou de estado de maximizada (`layout_strip` é barato: sem
+  alocação além do `Vec` de abas visíveis).
+- Pintura: faixa e corpo usam as regiões sujas já existentes; o hover de aba ou botão invalida só o retângulo dele.
+- Texto: medir com `GetTextExtentPoint32W` na fonte da UI e passar a medição como callback a `ellipsize`.
+
+## 7. Validar no Windows real (não dá para provar sob Wine)
+
+1. **Snap Layouts:** passar o mouse sobre o botão de maximizar (e `Win+Z`) mostra a grade de layouts; cliques nas
+   células encaixam a janela; os glifos continuam corretos depois do encaixe.
+2. **DWM com moldura própria:** sombra, contorno de 1 px e cantos arredondados do Windows 11 presentes (restaurada) e
+   sem folga nem faixa preta nas bordas ao maximizar (retângulo de `WM_NCCALCSIZE`), em monitores com barra de tarefas
+   embaixo, em cima e à esquerda, e com barra de tarefas oculta automaticamente.
+3. **Modo escuro do menu do sistema:** o menu de clique direito na faixa segue o tema escuro (`uxtheme` ordinal 135
+   `SetPreferredAppMode`, se `DWMWA_USE_IMMERSIVE_DARK_MODE` sozinho não bastar) e o título da janela na barra de
+   tarefas/Alt+Tab aparece certo.
+4. **Fontes de glifos:** Segoe Fluent Icons (Windows 11), fallback Segoe MDL2 Assets (Windows 10), fallback desenhado
+   (instalação sem as duas); alinhamento vertical dos glifos nos 4 DPIs.
+5. **Aero Snap e arrasto:** arrastar a faixa encaixa nas bordas; duplo clique maximiza/restaura; arrastar uma janela
+   maximizada pela faixa a restaura sob o ponteiro.
+6. **DPI misto:** mover entre monitores de 100% e 150%/200% refaz faixa, fonte e padding sem borrar.
+7. **Bordas de redimensionar:** os 6 px (mais o preenchimento do sistema) acertam no topo, onde ficam por cima da margem
+   de 4 px; cantos funcionam; os botões de legenda no canto superior direito continuam clicáveis.
+8. **ClearType:** o texto das abas (fundo `strip`) e do terminal fica nítido; sem franjas de cor sobre o fundo
+   misturado do polegar da scrollbar.
+9. **Contraste real:** conferir as paletas num monitor de verdade em ambiente claro e escuro (os números acima são
+   matemáticos).
