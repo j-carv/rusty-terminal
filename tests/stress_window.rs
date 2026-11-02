@@ -1754,7 +1754,6 @@ fn dpi_changes_in_a_row_rebuild_the_fonts_and_keep_the_window_alive() {
 }
 
 #[test]
-#[ignore = "BUG: WM_DPICHANGED with a null lParam makes the window dereference a null pointer (window.rs on_dpi_changed)"]
 fn a_dpi_change_message_without_its_rectangle_does_not_crash_the_window() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()

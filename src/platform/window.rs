@@ -820,8 +820,14 @@ impl State {
     }
 
     fn on_dpi_changed(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
+        // Sent by the system with the suggested rectangle; a message posted by another process
+        // may come without one, and there is nothing to apply then.
+        if lparam == 0 {
+            return Outcome::handled();
+        }
         let dpi = (wparam & 0xFFFF) as u32;
-        // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call.
+        // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call
+        // (checked above for null).
         let suggested = unsafe { *(lparam as *const Rect) };
         self.renderer.set_dpi(dpi);
         self.apply_icons();
