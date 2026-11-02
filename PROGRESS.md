@@ -787,3 +787,61 @@ de Nerd Fonts com "Mono" e "Propo" instaladas (e o nome curto "NF"), Cascadia Mo
 emoji (plano suplementar presumido: confirmar que Segoe UI Emoji está instalada e que o recorte não corta o glifo), `[font] fallback`
 com uma família localizada, DPI 125/150/200 % (altura e encolhimento por glifo), e `GetTextFaceW` devolvendo exatamente o nome pedido
 para cada família da cadeia (famílias que o mapeador renomeia são ignoradas).
+
+## M10a — integração com o shell na janela e links
+
+Liga à janela o que o núcleo já sabia (OSC 133, OSC 9/777, OSC 8, URLs): navegação entre prompts, saída do último comando, tracinhos de
+status na barra de rolagem, alertas de comando longo e links clicáveis. Visual e regras em `docs/DESIGN.md` §4.10. Código: `core/shellui.rs` (tudo
+que é decisão, puro e testado), `platform/window/shellint.rs` (prompts, saída, alertas), `platform/window/links.rs` (hover, sublinhado, clique),
+`platform/window/scrollbar.rs` (tracinhos), `sys/shell32.rs` (`ShellExecuteW` carregado na hora do clique). Prints: `docs/screenshots/ui-marks.png`
+(barra com tracinhos neutros e vermelhos, vista num prompt) e `ui-link-hover.png` (Ctrl sobre uma URL) — `scripts/demo/ui-marks.sh`.
+
+- [x] M10.1 ações `scroll_to_prev_prompt` / `scroll_to_next_prompt` (`ctrl+shift+up/down`, sem conflito: as setas com `alt+shift` são do redimensionar),
+      `copy_last_output` (`ctrl+shift+o`), `select_last_output` (sem atalho), cada uma com linha no esquema do rusty-config; seção `[shell_integration]`.
+- [x] M10.2 tracinhos na barra (`command_ticks` / `grid_ticks`, `Renderer::paint_scrollbar`), `marks = false` desliga.
+- [x] M10.3 alertas: `ShellWatch` (pareia `command_started`/`command_finished` por `seq`, carimbo na chegada de cada pedaço) dentro do `Session`, decisão em
+      `alert_for`, `FlashWindowEx`, bolinha vermelha (`TabInfo::failed`, `StripView::failed`). OSC 9 e OSC 777 entram igual (sem limite de tempo).
+- [x] M10.4 links: OSC 8 (`hyperlink_span`), URLs (`url_at`), `path:linha:col` (`path_at`, só com `editor` configurado e arquivo existente), hover com Ctrl,
+      mão, sublinhado, Ctrl+clique; `LinkState` por painel em `Parked`.
+- [ ] M10.5 triple-click num prompt selecionar só o comando: **não feito.** As marcas não guardam coluna (lacuna já anotada no núcleo), então não há como saber onde
+      termina o prompt sem mexer no `core/grid/marks.rs`; ficou fora para não complicar a seleção.
+- [x] M10.6 testes (abaixo). M10.7 prints. M10.8 esta seção.
+
+Chaves, ações e opções novas:
+
+| Seção / lista | Chave | Tipo | Padrão |
+| --- | --- | --- | --- |
+| `[keys]` | `scroll_to_prev_prompt` | ação | `ctrl+shift+up` |
+| `[keys]` | `scroll_to_next_prompt` | ação | `ctrl+shift+down` |
+| `[keys]` | `copy_last_output` | ação | `ctrl+shift+o` |
+| `[keys]` | `select_last_output` | ação | (nenhum) |
+| `[shell_integration]` | `marks` | bool | `true` |
+| `[shell_integration]` | `notify_after_secs` | inteiro 0–86400 (0 desliga) | `10` |
+| `[shell_integration]` | `editor` | texto (`{path}`, `{line}`, `{col}`; vazio desliga) | `""` |
+
+Decisões:
+- **Pontos de entrada de teste (`RTERM_FEED=1`, `RTERM_OPEN_LOG=1`):** o conhost do Wine 9 descarta e muda de lugar as sequências OSC (medido: de
+  `A B C D` por comando só chegavam alguns `D` e o último `B`, em linhas deslocadas), então um filho real não consegue imprimir marcas de forma confiável
+  sob o Wine. Com `RTERM_FEED=1` a janela aceita `WM_COPYDATA` (`dwData` = aba de 1 a N, 0 = a ativa) e alimenta o painel como se o programa tivesse
+  escrito; sem a variável a mensagem é ignorada. `poke.exe feed` usa isso nos prints. Com `RTERM_OPEN_LOG=1` o clique num link só registra
+  `rterm: open url: ...` em vez de abrir (os testes nunca lançam navegador nem editor). Ambos funcionam em qualquer build.
+- **Alerta decidido em `alert_for`:** nada se a janela tem foco e a aba está na frente; senão, comando ≥ `notify_after_secs` (ou notificação) pisca o
+  botão se a janela está sem foco e acende a bolinha se a aba está atrás. A espera entre `C` e `D` sobrevive ao esvaziar a fila (`ShellWatch::take`).
+- **Underline sobreposto, não no desenho do texto:** `Renderer::underline_cells` pinta depois das linhas (o caminho de texto/fontes não foi tocado) e uma linha é
+  repintada quando seu trecho difere do desenhado (mesma ideia da seleção e da busca); a recomputação roda no `invalidate_dirty`, então saída e
+  rolagem movem o link sem timer. Ctrl vem do `MK_CONTROL` da mensagem do mouse e das mensagens da tecla Ctrl.
+- **`file:`**: só máquina vazia ou `localhost` (o nome do computador do `ls --hyperlink` não é aceito ainda), caminho tem que existir e não ser programa.
+  O editor de `path:linha:col` não passa por shell; caminhos relativos usam a pasta do OSC 7.
+- Tamanho: o M10a custou ~42 KB no `.exe` (919.552 → 962.048 bytes; `shell32`, `path_at`, links e alertas); depois do rebase no M10b (fallback de fonte)
+  `rterm.exe` = 981.504 bytes (limite 1.048.576, sobram ~66 KB).
+
+Testes: `core/shellui/tests.rs` (esquemas, `file:` e programas, espaços/controles/aspas, `path:linha:col`, comando do editor com caminhos hostis, tracinhos,
+`ShellWatch`, `alert_for`), `core/selection/tests.rs` (`path_at`), `core/config.rs` e `platform/keyboard/tests.rs` (seção, ações, atalhos), `render/chrome.rs`
+(pixels dos tracinhos e da bolinha vermelha), `window/links.rs` (linhas repintadas) e `tests/shell_ui.rs` na janela real sob o Wine: prompts (andar, parar,
+voltar à tela viva), cópia da última saída pela área de transferência, tracinhos (`n=3 failed=1`, e nenhum com `marks = false`), alertas (bolinha vermelha, flash só
+sem foco e uma vez, parar ao ganhar foco, OSC 9/777, limite, desligado), links (URL, `www.`, OSC 8, `file:` existente/inexistente/programa, outros esquemas, `path:linha:col`
+com editor, Ctrl solto tira o hover, sem Ctrl o clique é normal).
+
+Validar no Windows real: `FlashWindowEx` de verdade (botão laranja na barra, parar ao ativar), o `ShellExecuteW` de `http`, `mailto` e `file:`, `IDC_HAND` na tela, Ctrl+clique com um
+programa que usa o mouse (Ctrl+Shift), `editor = "code -g {path}:{line}:{col}"`, marcas OSC 133 chegando pelo ConPTY real (versões antigas do conhost as descartam), e os
+tracinhos nos 4 DPIs.

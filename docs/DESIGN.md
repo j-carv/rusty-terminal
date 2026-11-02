@@ -305,6 +305,26 @@ Seleção: fundo `selection` com o texto na cor original da célula (os contrast
 `foreground`). Cursor: bloco `accent` com o caractere desenhado na cor de fundo; barra e sublinhado de 2 px; pisca
 só com a janela em foco (regra do projeto). Cursor sem foco: contorno de 1 px em `accent`.
 
+### 4.10 Marcas de comando, alertas e links (M10a)
+
+Tudo discreto: nada é desenhado no texto, nenhum rótulo nem dica.
+
+- **Marcas na barra de rolagem:** um tracinho por comando terminado (prompt `A` seguido de `C` e `D`; Enter num prompt vazio não conta), com a
+  largura do trilho e 2 px de altura (como os tracinhos da busca, que ficam por cima). Deu certo: `muted` a 150/255 sobre o fundo; falhou
+  (código ≠ 0): o vermelho do tema (`ansi[1]`) a 235/255. Só existem com a barra visível (rolada, hover ou os 1200 ms depois de rolar) e fazem parte
+  do "formato" da barra: mudar uma marca repinta as linhas, e com a barra escondida nada é calculado. `[shell_integration] marks = false` desliga.
+- **Bolinha da aba:** a mesma bolinha de atividade (§4.2); depois de um comando longo que falhou ela é o vermelho do tema (`ansi[1]`) em vez do
+  acento. Limpa quando a aba vem para a frente. Sem balões nem toasts (exigiriam COM/WinRT): o aviso é o piscar do botão na barra de tarefas
+  (`FlashWindowEx`, `FLASHW_TRAY | FLASHW_TIMERNOFG`, só com a janela sem foco e uma vez por vez) mais a bolinha, e para ao ganhar foco.
+- **Links:** com **Ctrl** segurado o link sob o ponteiro ganha um sublinhado de 1 px (escalado) na cor de acento, desenhado por cima da linha já pintada, e
+  o ponteiro vira a mão do sistema (`IDC_HAND`). Ctrl+clique abre. Sem Ctrl nada muda (seleção, relatório do mouse). Com um programa que usa o
+  mouse (vim, tmux...) o terminal não toma o Ctrl+clique: quem quiser abrir o link segura Ctrl+Shift, como o Shift que já devolve o mouse ao terminal.
+- **Segurança dos links:** só `http`, `https`, `file` e `mailto` abrem (de OSC 8 e do texto da tela). `file:` só com caminho local que existe e que
+  não seja programa (`exe`, `bat`, `cmd`, `ps1`, `lnk`, `msi`...: abri-lo o executaria). Nada passa por `cmd /c`: o editor de `path:linha:col` recebe
+  os argumentos pelo `ShellExecuteW` e um caminho com `& | < > ^ % "` é recusado.
+- **Prompt:** `ctrl+shift+up/down` põem o prompt anterior/seguinte na primeira linha da vista (depois do último, volta à tela viva); sem marcas, ou na
+  tela alternativa, a tecla segue para o programa. `ctrl+shift+o` copia a saída do último comando (CRLF) sem deixar seleção.
+
 ## 5. Regras de interação
 
 - **Hover:** a camada de janela guarda o último `Hit` e só redesenha a região afetada quando ele muda. Usa
