@@ -20,7 +20,7 @@ doc = false
 [build-dependencies]
 
 [profile.release]
-opt-level = 2
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"

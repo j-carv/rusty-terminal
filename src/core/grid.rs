@@ -43,6 +43,14 @@ pub struct Cell {
 }
 
 impl Cell {
+    #[inline(always)]
+    const fn from_byte(b: u8, style: u32) -> Cell {
+        Cell {
+            ch: b as u32,
+            style,
+        }
+    }
+
     pub const fn new(c: char, style: u32) -> Cell {
         Cell {
             ch: c as u32,
@@ -384,8 +392,25 @@ fn default_tabs(cols: usize) -> Vec<bool> {
     (0..cols).map(|i| i % 8 == 0).collect()
 }
 
+/// `cells.fill(cell)`, four cells a step so that it stays unrolled whatever the optimization
+/// level (the plain `fill` is only vectorized by `opt-level = 2` and up).
+#[inline(always)]
+fn fill_cells(cells: &mut [Cell], cell: Cell) {
+    let mut chunks = cells.chunks_exact_mut(4);
+    for c in &mut chunks {
+        c[0] = cell;
+        c[1] = cell;
+        c[2] = cell;
+        c[3] = cell;
+    }
+    for c in chunks.into_remainder() {
+        *c = cell;
+    }
+}
+
 /// Restores the wide-character invariant: every lead is followed by its spacer and
 /// every spacer follows a lead; leftover halves become blanks (keeping their style).
+#[inline(always)]
 pub(crate) fn fix_wide(cells: &mut [Cell]) {
     for i in 0..cells.len() {
         let c = cells[i];
@@ -403,6 +428,7 @@ pub(crate) fn fix_wide(cells: &mut [Cell]) {
 }
 
 /// Blanks the partner half of a wide character before cell `i` is overwritten.
+#[inline(always)]
 fn clear_fragment(cells: &mut [Cell], i: usize) {
     let c = cells[i];
     if c.is_spacer() {
@@ -665,6 +691,7 @@ impl Grid {
     // ----- dirty tracking -----
 
     /// Marks screen row `row` as changed (mapped to its viewport row when scrolled back).
+    #[inline(always)]
     pub fn mark_dirty(&mut self, row: usize) {
         let row = row + self.display_offset();
         if let Some(w) = self.dirty.get_mut(row / 64) {
@@ -673,6 +700,7 @@ impl Grid {
     }
 
     /// Marks screen rows `top..=bottom` as changed (a scroll or line insert/delete).
+    #[inline(always)]
     pub(crate) fn mark_dirty_range(&mut self, top: usize, bottom: usize) {
         let offset = self.display_offset();
         for row in top + offset..=bottom + offset {
@@ -733,6 +761,7 @@ impl Grid {
     }
 
     /// Re-interns the pen after an SGR / OSC 8 change. Erased cells get only its background (BCE).
+    #[inline(always)]
     pub(crate) fn sync_pen(&mut self) {
         self.pen_id = self.styles.intern(self.pen);
         self.erase_id = if self.pen.bg == Color::Default {
@@ -886,7 +915,7 @@ impl Grid {
             if keep {
                 self.scrollback.push(&row.cells, row.wrapped);
             }
-            row.cells.fill(blank);
+            fill_cells(&mut row.cells, blank);
             row.wrapped = false;
         }
         let added = self.scrollback.end_abs() - pushed_before;
@@ -909,7 +938,7 @@ impl Grid {
         let screen = self.screen_mut();
         screen[top..=bottom].rotate_right(n);
         for row in &mut screen[top..top + n] {
-            row.cells.fill(blank);
+            fill_cells(&mut row.cells, blank);
             row.wrapped = false;
         }
         self.scroll_marks(top, bottom, n, false);
@@ -927,7 +956,7 @@ impl Grid {
         let screen = self.screen_mut();
         screen[row..=bottom].rotate_right(n);
         for r in &mut screen[row..row + n] {
-            r.cells.fill(blank);
+            fill_cells(&mut r.cells, blank);
             r.wrapped = false;
         }
         self.scroll_marks(row, bottom, n, false);
@@ -946,7 +975,7 @@ impl Grid {
         let screen = self.screen_mut();
         screen[row..=bottom].rotate_left(n);
         for r in &mut screen[bottom + 1 - n..=bottom] {
-            r.cells.fill(blank);
+            fill_cells(&mut r.cells, blank);
             r.wrapped = false;
         }
         self.scroll_marks(row, bottom, n, true);
@@ -970,7 +999,7 @@ impl Grid {
         let blank = self.blank();
         for r in from..to.min(self.rows) {
             let row = &mut self.screen_mut()[r];
-            row.cells.fill(blank);
+            fill_cells(&mut row.cells, blank);
             row.wrapped = false;
             self.mark_dirty(r);
         }
@@ -983,7 +1012,7 @@ impl Grid {
         if from >= to {
             return;
         }
-        line.cells[from..to].fill(blank);
+        fill_cells(&mut line.cells[from..to], blank);
         fix_wide(&mut line.cells);
         if to == line.cells.len() {
             line.wrapped = false;
@@ -1038,7 +1067,7 @@ impl Grid {
         let cells = &mut self.screen_mut()[row].cells;
         let n = n.min(cells.len() - col);
         cells[col..].rotate_right(n);
-        cells[col..col + n].fill(blank);
+        fill_cells(&mut cells[col..col + n], blank);
         fix_wide(cells);
         self.mark_dirty(row);
     }
@@ -1051,7 +1080,7 @@ impl Grid {
         let n = n.min(cells.len() - col);
         let len = cells.len();
         cells[col..].rotate_left(n);
-        cells[len - n..].fill(blank);
+        fill_cells(&mut cells[len - n..], blank);
         fix_wide(cells);
         self.mark_dirty(row);
     }
@@ -1060,7 +1089,7 @@ impl Grid {
     pub(crate) fn alignment_pattern(&mut self) {
         let cell = Cell::new('E', 0);
         for row in self.screen_mut().iter_mut() {
-            row.cells.fill(cell);
+            fill_cells(&mut row.cells, cell);
             row.wrapped = false;
         }
         self.top = 0;
@@ -1109,7 +1138,7 @@ impl Grid {
     pub(crate) fn switch_screen(&mut self, to_alt: bool, clear: bool) {
         if clear && (to_alt || self.alt_active) {
             for row in &mut self.alt {
-                row.cells.fill(Cell::blank(0));
+                fill_cells(&mut row.cells, Cell::blank(0));
                 row.wrapped = false;
             }
         }
@@ -1148,6 +1177,7 @@ impl Grid {
     }
 
     /// After a ZWJ the next character joins the same cluster instead of taking a new cell.
+    #[inline(always)]
     fn joins_previous(&self) -> bool {
         if self.clusters.items.is_empty() {
             return false;
@@ -1230,7 +1260,7 @@ impl Grid {
         if insert {
             let n = w.min(cells.len() - col);
             cells[col..].rotate_right(n);
-            cells[col..col + n].fill(Cell::blank(0));
+            fill_cells(&mut cells[col..col + n], Cell::blank(0));
             fix_wide(cells);
         } else {
             clear_fragment(cells, col);
@@ -1285,11 +1315,18 @@ impl Grid {
             let cells = &mut self.screen_mut()[row].cells;
             clear_fragment(cells, col);
             clear_fragment(cells, col + n - 1);
-            for (cell, &b) in cells[col..col + n].iter_mut().zip(run) {
-                *cell = Cell {
-                    ch: u32::from(b),
-                    style,
-                };
+            // Four cells per step: the same result as one `zip` loop, but it stays
+            // unrolled whatever the optimization level.
+            let mut dst = cells[col..col + n].chunks_exact_mut(4);
+            let mut src = run[..n].chunks_exact(4);
+            for (d, s) in (&mut dst).zip(&mut src) {
+                d[0] = Cell::from_byte(s[0], style);
+                d[1] = Cell::from_byte(s[1], style);
+                d[2] = Cell::from_byte(s[2], style);
+                d[3] = Cell::from_byte(s[3], style);
+            }
+            for (cell, &b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
+                *cell = Cell::from_byte(b, style);
             }
             self.mark_dirty(row);
             self.last_char = Some(run[n - 1] as char);
@@ -1393,7 +1430,7 @@ impl Grid {
         self.alt_active = false;
         self.display_offset = 0;
         for row in self.main.iter_mut().chain(self.alt.iter_mut()) {
-            row.cells.fill(Cell::blank(0));
+            fill_cells(&mut row.cells, Cell::blank(0));
             row.wrapped = false;
         }
         self.cur = Cursor::default();
@@ -1430,7 +1467,7 @@ impl Grid {
 
     /// Drops styles and clusters no cell uses when the tables grew past the limit.
     /// Called between sequences, never in the middle of one.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn maybe_collect_garbage(&mut self) {
         if self.styles.len() > self.gc_limit || self.clusters.items.len() > self.gc_limit {
             self.collect_garbage();
