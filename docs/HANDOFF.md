@@ -93,6 +93,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M10a (shell na janela + links)**: `ctrl+shift+up/down` entre prompts, `ctrl+shift+o` copia a saída do último comando,
+  marcas de status na scrollbar (vermelho = falha; `[shell_integration] marks`), aviso de comando longo/OSC 9/777 com
+  `FlashWindowEx` + ponto na aba (`notify_after_secs = 10`), Ctrl+clique em OSC 8/URL/`caminho:linha:col` (só http/https/
+  file/mailto; `editor` opcional); prints `ui-marks.png`, `ui-link-hover.png`. Ganchos de teste opt-in em qualquer build:
+  `RTERM_FEED=1` (WM_COPYDATA injeta saída num painel) e `RTERM_OPEN_LOG=1` (não abre links). `.exe` 982 KB (66 KB de folga).
 - **M10b (fallback de fonte)**: `core/fallback.rs` + `platform/fonts.rs`; caractere ausente (`GetGlyphIndicesW`) → lista
   `[font] fallback` → Nerd Fonts (PUA) → cadeia por script (Segoe UI Symbol, Fluent/MDL2, Segoe UI Emoji monocromático,
   Yu Gothic/YaHei/Malgun/MS Gothic…); fonte criada sob demanda, glifo ajustado e recortado na célula; `.exe` 940 KB (aviso
@@ -154,9 +159,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M10a** (Sonnet `high`): navegação entre prompts (OSC 133), copiar a saída do último comando, marcas de status na
-  scrollbar, aviso de comando longo (FlashWindowEx + ponto na aba; sem toasts/COM), Ctrl+clique em URL/OSC 8 (ShellExecuteW
-  carregado dinamicamente, só http/https/file/mailto); prints `ui-marks.png`, `ui-link-hover.png`. Display 106/116.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
