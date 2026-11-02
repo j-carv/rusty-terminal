@@ -195,3 +195,489 @@ fn latency_log_reports_the_echo_of_a_key_when_asked() {
     // From the key to the next output (about a second away) and its paint.
     assert!(micros[0] < 3_000_000, "implausible latency: {micros:?}");
 }
+
+// ------------------------------------------------------------------------------- mouse ---
+
+/// `lParam` of a mouse message: client x in the low word, y in the high word (signed).
+fn mouse_lparam(x: i32, y: i32) -> isize {
+    ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize
+}
+
+/// Starts a window that stays up for `ms` and waits for it to appear and settle.
+fn start_window(ms: &str, cmd: &str) -> (std::process::Child, user32::Hwnd) {
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .args(["--measure-ram", ms, "--cmd", cmd])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    (child, hwnd)
+}
+
+/// A child that waits two seconds and then runs `body` once a second for a minute. Under
+/// Wine, `>CON` and `<CON` fail while the pseudo console is still starting ("Invalid function.")
+/// and the failure ends the whole command, so the child must not touch CON right away; the
+/// repetition keeps the child (and its window) alive and lets a test miss a round.
+fn repeating(body: &str) -> String {
+    format!("cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do ({body} & ping.exe -n 2 127.0.0.1 >nul)\"")
+}
+
+fn post(hwnd: user32::Hwnd, msg: u32, wparam: usize, lparam: isize) {
+    // SAFETY: valid window handle; posting plain messages.
+    unsafe { user32::PostMessageW(hwnd, msg, wparam, lparam) };
+}
+
+#[test]
+fn mouse_messages_posted_to_the_window_are_handled_without_trouble() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("2500", "ping.exe -n 61 127.0.0.1");
+    let at = mouse_lparam(30, 30);
+    let wheel = |delta: i16| (delta as u16 as usize) << 16;
+    for (down, up) in [
+        (user32::WM_LBUTTONDOWN, user32::WM_LBUTTONUP),
+        (user32::WM_MBUTTONDOWN, user32::WM_MBUTTONUP),
+        (user32::WM_RBUTTONDOWN, user32::WM_RBUTTONUP),
+    ] {
+        post(hwnd, user32::WM_MOUSEMOVE, 0, at);
+        post(hwnd, down, 1, at);
+        post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(200, 90));
+        post(hwnd, up, 0, mouse_lparam(200, 90));
+    }
+    // The pointer outside the window (negative and huge coordinates) while dragging.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(-40, -40));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(30000, 30000));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(-5, 30000));
+    // Wheels (screen coordinates in lParam), whole notches and fractions.
+    for delta in [120, -120, 15, 15, -240, 1] {
+        post(hwnd, user32::WM_MOUSEWHEEL, wheel(delta), at);
+        post(hwnd, user32::WM_MOUSEHWHEEL, wheel(delta), at);
+    }
+    // Losing the capture or a modal loop in the middle of a drag.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_CAPTURECHANGED, 0, 0);
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+    post(hwnd, user32::WM_CANCELMODE, 0, 0);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("working_set_kb="), "stdout: {stdout:?}");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn selection_drag_outside_scrolls_on_a_timer_that_lives_only_during_the_drag() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("3500", "ping.exe -n 61 127.0.0.1");
+    let inside = mouse_lparam(60, 40);
+    // A plain selection inside the window arms nothing.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(200, 60));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(200, 60));
+    // Dragging above the window arms the scroll timer; coming back, or releasing, kills it.
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, -50));
+    std::thread::sleep(Duration::from_millis(300));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, 60));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, 5000));
+    std::thread::sleep(Duration::from_millis(200));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(60, 5000));
+    // Double and triple click, Shift+click, then a drag cut short by the capture being lost.
+    for (wparam, count) in [(0, 3), (4, 1)] {
+        for _ in 0..count {
+            post(hwnd, user32::WM_LBUTTONDOWN, wparam | 1, inside);
+            post(hwnd, user32::WM_LBUTTONUP, wparam, inside);
+        }
+    }
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, inside);
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, -50));
+    post(hwnd, user32::WM_CAPTURECHANGED, 0, 0);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let scroll_timer: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.ends_with("id=3") || l.contains("SetTimer id=3 "))
+        .collect();
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // Every arm is matched by a kill, in order, and there was at least one of each.
+    assert!(!scroll_timer.is_empty(), "stderr: {stderr}");
+    for pair in scroll_timer.chunks(2) {
+        assert!(pair[0].contains("SetTimer"), "stderr: {stderr}");
+        assert_eq!(
+            pair.get(1),
+            Some(&"rterm: KillTimer id=3"),
+            "stderr: {stderr}"
+        );
+    }
+}
+
+// ----------------------------------------------------------------------------- clipboard ---
+
+use rterm::platform::clipboard;
+
+fn clipboard_text() -> Option<String> {
+    clipboard::get_text(std::ptr::null_mut()).ok().flatten()
+}
+
+/// A window of ours to own the clipboard while the test sets it (the clipboard needs an owner).
+fn clipboard_owner() -> user32::Hwnd {
+    let class = to_wide("STATIC");
+    let title = to_wide("test clipboard owner");
+    let null = std::ptr::null_mut();
+    // SAFETY: NUL-terminated UTF-16 strings; STATIC is a system class.
+    let hwnd = unsafe {
+        user32::CreateWindowExW(
+            0,
+            class.as_ptr(),
+            title.as_ptr(),
+            0,
+            0,
+            0,
+            10,
+            10,
+            null,
+            null,
+            null,
+            null,
+        )
+    };
+    assert!(
+        !hwnd.is_null(),
+        "could not create the clipboard owner window"
+    );
+    hwnd
+}
+
+/// `clicks` presses and releases of the left button at client `(x, y)`.
+fn click_left(hwnd: user32::Hwnd, x: i32, y: i32, clicks: usize) {
+    for _ in 0..clicks {
+        post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(x, y));
+        post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(x, y));
+    }
+}
+
+fn right_click(hwnd: user32::Hwnd, x: i32, y: i32) {
+    post(hwnd, user32::WM_RBUTTONDOWN, 2, mouse_lparam(x, y));
+    post(hwnd, user32::WM_RBUTTONUP, 0, mouse_lparam(x, y));
+}
+
+/// Selects with `clicks` clicks at the pointer positions of a vertical sweep over the first
+/// rows (their height depends on the font), copies with a right click and returns the first
+/// clipboard text for which `accept` holds. The clipboard is emptied first, so a right click
+/// that finds nothing selected pastes nothing.
+fn copy_by_sweeping(
+    hwnd: user32::Hwnd,
+    owner: user32::Hwnd,
+    x: i32,
+    clicks: usize,
+    accept: impl Fn(&str) -> bool,
+) -> Option<String> {
+    sweep_copy(hwnd, owner, (x, clicks), Duration::from_secs(20), accept)
+}
+
+/// [`copy_by_sweeping`] with a time budget; `(x, clicks)` is where and how often to click.
+fn sweep_copy(
+    hwnd: user32::Hwnd,
+    owner: user32::Hwnd,
+    (x, clicks): (i32, usize),
+    budget: Duration,
+    accept: impl Fn(&str) -> bool,
+) -> Option<String> {
+    // Past the double-click time, so the clicks below start a new series.
+    std::thread::sleep(Duration::from_millis(700));
+    let deadline = Instant::now() + budget;
+    while Instant::now() < deadline {
+        for y in (6..110).step_by(6) {
+            clipboard::set_text(owner, "").expect("reset the clipboard");
+            click_left(hwnd, x, y, clicks);
+            right_click(hwnd, x, y);
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                if let Some(text) = clipboard_text().filter(|t| accept(t)) {
+                    return Some(text);
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    None
+}
+
+/// Ends a test that cannot go on: kills the window and fails with what it logged.
+fn give_up(mut child: std::process::Child, what: &str) -> ! {
+    let _ = child.kill();
+    let out = child.wait_with_output().expect("wait for rterm");
+    panic!("{what}; stderr: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// The child prints a marker line and stays alive; `>CON` writes to the console even under
+/// Wine (see BLOCKED.md).
+const MARKER_BODY: &str = "echo MARKERWORD tail>CON";
+
+#[test]
+fn double_click_selects_a_word_and_right_click_copies_it() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", &repeating(MARKER_BODY));
+    // Column 1 of the marker row: the word, without the blank or the rest of the line.
+    let Some(word) = copy_by_sweeping(hwnd, owner, 14, 2, |t| t.contains("MARKERWORD")) else {
+        give_up(child, "double click never reached the clipboard");
+    };
+    assert_eq!(word, "MARKERWORD");
+    // Triple click: the whole line.
+    let Some(line) = copy_by_sweeping(hwnd, owner, 14, 3, |t| t.contains("MARKERWORD")) else {
+        give_up(child, "triple click never reached the clipboard");
+    };
+    assert_eq!(line, "MARKERWORD tail");
+    // SAFETY: valid window handles; closing both ends the child with the window.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clipboard() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", &repeating(MARKER_BODY));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut copied = None;
+    'sweep: while Instant::now() < deadline {
+        for y in (6..110).step_by(6) {
+            clipboard::set_text(owner, "").expect("reset the clipboard");
+            // Press at the first cell of the row, drag across 12 cells, release, copy.
+            post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(5, y));
+            post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, y));
+            post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(110, y));
+            post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(110, y));
+            right_click(hwnd, 110, y);
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                if let Some(t) = clipboard_text().filter(|t| t.contains("MARKER")) {
+                    copied = Some(t);
+                    break 'sweep;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    let Some(text) = copied else {
+        give_up(child, "the dragged selection never reached the clipboard");
+    };
+    // Cells 0 to about 12 of "MARKERWORD tail": the start of the line, on a single line.
+    assert!(text.starts_with("MARKERWORD"), "copied: {text:?}");
+    assert!(
+        !text.contains('\r') && !text.contains('\n'),
+        "copied: {text:?}"
+    );
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+/// Reads one line from the console, then prints it behind a prefix and stays alive.
+const ECHO_CMD: &str =
+    "cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do (set LINE=& set /p LINE=<CON & if defined LINE (echo GOT:!LINE!>CON) else (ping.exe -n 2 127.0.0.1 >nul))\"";
+
+#[test]
+fn right_click_pastes_the_clipboard_into_the_child() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window("40000", ECHO_CMD);
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let mut echoed = None;
+    while echoed.is_none() && Instant::now() < deadline {
+        // Windows line ends in the clipboard become the Enter the child is waiting for.
+        clipboard::set_text(owner, "PASTED123\r\n").expect("set the clipboard");
+        // A click without a drag leaves nothing selected, so the right click pastes.
+        click_left(hwnd, 400, 400, 1);
+        right_click(hwnd, 400, 400);
+        std::thread::sleep(Duration::from_millis(600));
+        let budget = Duration::from_secs(3);
+        echoed = sweep_copy(hwnd, owner, (14, 3), budget, |t| t.contains("GOT:"));
+    }
+    let Some(text) = echoed else {
+        give_up(child, "the pasted line never came back from the child");
+    };
+    assert_eq!(text, "GOT:PASTED123");
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn osc_52_from_the_program_sets_the_clipboard() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let owner = clipboard_owner();
+    clipboard::set_text(owner, "before").expect("set the clipboard");
+    // The child prints an OSC 52 sequence ("osc52-ok" in base64, ended by BEL) to its console.
+    let cmd = repeating("echo \x1b]52;c;b3NjNTItb2s=\x07>CON");
+    let (child, hwnd) = start_window("30000", &cmd);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut seen = None;
+    while seen.is_none() && Instant::now() < deadline {
+        seen = clipboard_text().filter(|t| t != "before");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let Some(text) = seen else {
+        give_up(child, "the OSC 52 request never reached the clipboard");
+    };
+    assert_eq!(text, "osc52-ok");
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn resizing_with_long_scrollback_rewraps_it_on_a_short_timer_that_then_goes_away() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // More lines than a resize rewraps at once (2048 rows), so some are left for the timer.
+    let file = std::env::temp_dir().join("rterm-reflow-test.txt");
+    let text: String = (0..6000)
+        .map(|i| format!("reflow test line {i}\n"))
+        .collect();
+    std::fs::write(&file, text).expect("write the scrollback source");
+    let cmd = repeating(&format!("type {} >CON", file.display()));
+    let (child, hwnd) = start_window("10000", &cmd);
+    std::thread::sleep(Duration::from_millis(3000));
+    let mut rect = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetWindowRect(hwnd, &mut rect) };
+    for extra in [120, 40, 200, 0] {
+        // SAFETY: valid window handle; the call only moves and sizes the window.
+        unsafe {
+            user32::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                rect.width() + extra,
+                rect.height(),
+                user32::SWP_NOZORDER | user32::SWP_NOACTIVATE | user32::SWP_NOMOVE,
+            )
+        };
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&file);
+    let reflow: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.ends_with("id=4") || l.contains("SetTimer id=4 "))
+        .collect();
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // Slices were scheduled, each as a 16 ms one-shot that was killed when it fired, and
+    // none is left armed at the end.
+    assert!(!reflow.is_empty(), "no reflow timer; stderr: {stderr}");
+    for pair in reflow.chunks(2) {
+        assert_eq!(pair[0], "rterm: SetTimer id=4 ms=16", "stderr: {stderr}");
+        assert_eq!(
+            pair.get(1),
+            Some(&"rterm: KillTimer id=4"),
+            "stderr: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn focus_changes_with_focus_reporting_on_are_handled_without_trouble() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // The child turns on focus reporting (mode 1004): each focus change then writes CSI I / CSI O
+    // to it (the bytes themselves are covered by the encoder's tests; a console program cannot
+    // read them back, because the console turns them into focus events).
+    let cmd = repeating("echo \x1b[?1004h>CON");
+    let (child, hwnd) = start_window("3500", &cmd);
+    for _ in 0..3 {
+        post(hwnd, user32::WM_KILLFOCUS, 0, 0);
+        post(hwnd, user32::WM_SETFOCUS, 0, 0);
+    }
+    post(hwnd, user32::WM_KILLFOCUS, 0, 0);
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // The blink timer follows the focus: every arm is matched by a kill and the last event is a kill.
+    let blink: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("Timer id=1"))
+        .collect();
+    assert_eq!(
+        blink.last(),
+        Some(&"rterm: KillTimer id=1"),
+        "stderr: {stderr}"
+    );
+}

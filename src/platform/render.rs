@@ -13,6 +13,7 @@
 use crate::core::config::{Colors, Config};
 use crate::core::grid::{Cell, CursorShape, Grid};
 use crate::core::scrollback::LineBuf;
+use crate::core::selection::Selection;
 use crate::core::style::{attr, Color, Style, Underline};
 use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
 use crate::sys::user32::{self, Hdc, Rect};
@@ -32,6 +33,8 @@ pub struct Theme {
     pub fg: Colorref,
     pub bg: Colorref,
     pub cursor: Colorref,
+    /// Background of selected cells (the text keeps its color).
+    pub selection: Colorref,
     pub palette: [Colorref; 256],
 }
 
@@ -54,6 +57,7 @@ impl Theme {
             fg: rgb(c.foreground.r, c.foreground.g, c.foreground.b),
             bg: rgb(c.background.r, c.background.g, c.background.b),
             cursor: rgb(c.cursor.r, c.cursor.g, c.cursor.b),
+            selection: rgb(c.selection.r, c.selection.g, c.selection.b),
             palette,
         }
     }
@@ -86,6 +90,29 @@ impl Theme {
         }
         (fg, bg)
     }
+}
+
+/// Least contrast ratio (WCAG, 1 to 21) text keeps against the selection background; below it
+/// the text takes the default foreground, so red or dark blue text stays readable when selected.
+const MIN_SELECTION_CONTRAST: f32 = 3.0;
+
+/// Relative luminance of a `COLORREF` (0 to 1).
+fn luminance(c: Colorref) -> f32 {
+    let channel = |shift: u32| {
+        let v = ((c >> shift) & 0xFF) as f32 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(16)
+}
+
+/// WCAG contrast ratio of two colors.
+fn contrast(a: Colorref, b: Colorref) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// Two thirds of `a` plus one third of `b` (the faint look of SGR 2).
@@ -141,6 +168,32 @@ pub fn screen_dpi() -> u32 {
             user32::USER_DEFAULT_SCREEN_DPI
         }
     }
+}
+
+/// Inclusive columns of viewport row `row` that `sel` highlights, `None` for no highlight (no
+/// selection, or a click that has not selected anything yet). Pure bookkeeping: the window
+/// compares it with what was last drawn to know which rows to repaint.
+pub fn row_selection(grid: &Grid, sel: &Selection, row: usize) -> Option<(usize, usize)> {
+    if sel.is_empty() {
+        return None;
+    }
+    let top = grid
+        .screen_top_abs()
+        .saturating_sub(grid.display_offset() as u64);
+    let (lo, hi) = sel.col_range(top + row as u64)?;
+    let last = grid.cols().checked_sub(1)?;
+    (lo <= last).then_some((lo, hi.min(last)))
+}
+
+/// Widens `(lo, hi)` so a wide character is never cut in half.
+fn snap_to_wide(cells: &[Cell], (mut lo, mut hi): (usize, usize)) -> (usize, usize) {
+    if cells.get(lo).is_some_and(|c| c.is_spacer()) {
+        lo = lo.saturating_sub(1);
+    }
+    if cells.get(hi).is_some_and(|c| c.is_wide()) {
+        hi += 1;
+    }
+    (lo, hi.min(cells.len().saturating_sub(1)))
 }
 
 /// The cursor as it should be drawn this frame (absent when hidden or in the off blink phase).
@@ -584,40 +637,45 @@ impl Renderer {
 
     // ----- grid drawing -----
 
-    /// Redraws the listed rows into the back buffer, with the cursor if it lies in one of them.
+    /// Redraws the listed rows into the back buffer, with the cursor if it lies in one of them
+    /// and the selection highlight.
     pub fn draw_rows(
         &mut self,
         grid: &Grid,
         rows: impl IntoIterator<Item = usize>,
         cursor: Option<CursorView>,
+        sel: &Selection,
     ) {
         self.set_reverse(grid.modes.reverse_video);
         for row in rows {
             if row < grid.rows() {
-                self.draw_row(grid, row, cursor.filter(|c| c.row == row));
+                self.draw_row(grid, row, cursor.filter(|c| c.row == row), sel);
             }
         }
     }
 
-    /// Redraws every row.
+    /// Redraws every row, nothing selected.
     pub fn draw_all(&mut self, grid: &Grid, cursor: Option<CursorView>) {
-        self.draw_rows(grid, 0..grid.rows(), cursor);
+        self.draw_rows(grid, 0..grid.rows(), cursor, &Selection::new());
     }
 
     /// Draws viewport row `row`: the live screen, or scrollback when the view is scrolled back.
-    fn draw_row(&mut self, grid: &Grid, row: usize, cursor: Option<CursorView>) {
+    fn draw_row(&mut self, grid: &Grid, row: usize, cursor: Option<CursorView>, sel: &Selection) {
         // `view_row` borrows the buffer together with the grid; taking it out of `self` lets
         // the drawing helpers keep `&mut self`.
         let mut buf = std::mem::take(&mut self.line_buf);
         let (cells, _wrapped) = grid.view_row(row, &mut buf);
+        let picked = row_selection(grid, sel, row).map(|range| snap_to_wide(cells, range));
+        let selected = |c: usize| picked.is_some_and(|(lo, hi)| (lo..=hi).contains(&c));
         let mut col = 0;
         while col < cells.len() {
             let style = cells[col].style;
+            let highlight = selected(col);
             let mut end = col + 1;
-            while end < cells.len() && cells[end].style == style {
+            while end < cells.len() && cells[end].style == style && selected(end) == highlight {
                 end += 1;
             }
-            self.draw_run(grid, row, &cells[col..end], col, style);
+            self.draw_run(grid, row, &cells[col..end], col, (style, highlight));
             col = end;
         }
         if let Some(c) = cursor {
@@ -668,10 +726,26 @@ impl Renderer {
         visible
     }
 
-    /// Draws `cells`, a run of one style that starts at column `start` of viewport row `row`.
-    fn draw_run(&mut self, grid: &Grid, row: usize, cells: &[Cell], start: usize, style_id: u32) {
+    /// Draws `cells`, a run of one style (selected or not) that starts at column `start` of
+    /// viewport row `row`.
+    fn draw_run(
+        &mut self,
+        grid: &Grid,
+        row: usize,
+        cells: &[Cell],
+        start: usize,
+        (style_id, highlight): (u32, bool),
+    ) {
         let style = *grid.style(style_id);
-        let (fg, bg) = self.theme.resolve(&style, self.reverse);
+        let (mut fg, mut bg) = self.theme.resolve(&style, self.reverse);
+        if highlight {
+            // Selected cells get the selection background; text that would be hard to read on
+            // it falls back to the default foreground.
+            bg = self.theme.selection;
+            if contrast(fg, bg) < MIN_SELECTION_CONTRAST {
+                fg = self.theme.fg;
+            }
+        }
         let (x, y) = self.origin(row, start);
         let rect = Rect {
             left: x,
@@ -964,5 +1038,98 @@ mod tests {
     fn cfg_cursor() -> Colorref {
         let c = Config::default().colors.cursor;
         rgb(c.r, c.g, c.b)
+    }
+
+    use crate::core::search::Pos;
+    use crate::core::selection::SelectionMode;
+
+    fn select(grid: &Grid, row: usize, from: usize, to: usize) -> Selection {
+        let top = grid.screen_top_abs() - grid.display_offset() as u64;
+        let mut sel = Selection::new();
+        let line = top + row as u64;
+        sel.start(grid, Pos { line, col: from }, SelectionMode::Simple);
+        sel.update(grid, Pos { line, col: to });
+        sel
+    }
+
+    #[test]
+    fn selected_cells_get_the_selection_background() {
+        let cfg = Config::default();
+        let mut r = Renderer::new(&cfg, 96, Surface::Dib);
+        let (w, h) = r.client_size_for(20, 4);
+        r.resize(w, h);
+        let mut term = Terminal::new(20, 4);
+        term.feed(b"hello world\r\nsecond row");
+        let sel = select(&term.grid, 0, 2, 6);
+        r.draw_rows(&term.grid, 0..4, None, &sel);
+        let (cw, ch) = r.cell_size();
+        let px = r.pixels().expect("dib pixels").to_vec();
+        // Bottom-left pixel of a cell: no glyph reaches it, so it shows the cell background.
+        let bg_at = |row: usize, col: usize| {
+            let (x, y) = r.origin(row, col);
+            let i = (((y + ch - 1) * w + x) * 4) as usize;
+            rgb(px[i + 2], px[i + 1], px[i])
+        };
+        let picked = rgb(0x26, 0x4F, 0x78);
+        let plain = rgb(0x0C, 0x0C, 0x0C);
+        assert!(cw > 1);
+        assert_eq!(bg_at(0, 1), plain);
+        for col in 2..=6 {
+            assert_eq!(bg_at(0, col), picked, "column {col}");
+        }
+        assert_eq!(bg_at(0, 7), plain);
+        assert_eq!(bg_at(1, 2), plain);
+    }
+
+    #[test]
+    fn contrast_follows_wcag() {
+        assert!((contrast(rgb(0, 0, 0), rgb(255, 255, 255)) - 21.0).abs() < 0.01);
+        assert!((contrast(rgb(9, 9, 9), rgb(9, 9, 9)) - 1.0).abs() < 1e-6);
+        // Campbell red on the default selection color is too dim; the default text is not.
+        let selection = rgb(0x26, 0x4F, 0x78);
+        assert!(contrast(rgb(0xC5, 0x0F, 0x1F), selection) < MIN_SELECTION_CONTRAST);
+        assert!(contrast(rgb(0xCC, 0xCC, 0xCC), selection) >= MIN_SELECTION_CONTRAST);
+        assert!(contrast(rgb(0xF2, 0xF2, 0xF2), selection) >= MIN_SELECTION_CONTRAST);
+    }
+
+    #[test]
+    fn a_click_without_a_drag_highlights_nothing() {
+        let mut term = Terminal::new(20, 2);
+        term.feed(b"abc");
+        let top = term.grid.screen_top_abs();
+        let mut sel = Selection::new();
+        sel.start(&term.grid, Pos { line: top, col: 1 }, SelectionMode::Simple);
+        assert_eq!(row_selection(&term.grid, &sel, 0), None);
+        sel.update(&term.grid, Pos { line: top, col: 2 });
+        assert_eq!(row_selection(&term.grid, &sel, 0), Some((1, 2)));
+        sel.clear();
+        assert_eq!(row_selection(&term.grid, &sel, 0), None);
+    }
+
+    #[test]
+    fn a_wide_character_is_never_cut_by_the_highlight() {
+        let mut term = Terminal::new(4, 1);
+        term.feed("a\u{4e2d}".as_bytes());
+        let mut buf = LineBuf::new();
+        let (row, _) = term.grid.view_row(0, &mut buf);
+        // Columns: a, lead of the wide character, its spacer.
+        assert_eq!(snap_to_wide(row, (2, 2)), (1, 2));
+        assert_eq!(snap_to_wide(row, (1, 1)), (1, 2));
+        assert_eq!(snap_to_wide(row, (0, 0)), (0, 0));
+    }
+
+    #[test]
+    fn selection_rows_follow_the_viewport() {
+        let mut term = Terminal::new(10, 3);
+        term.feed(b"A1\r\nB2\r\nC3\r\nD4\r\nE5");
+        // On the live screen D4 is viewport row 1.
+        let sel = select(&term.grid, 1, 0, 1);
+        assert_eq!(row_selection(&term.grid, &sel, 0), None);
+        assert_eq!(row_selection(&term.grid, &sel, 1), Some((0, 1)));
+        assert_eq!(row_selection(&term.grid, &sel, 2), None);
+        // Scrolled back one line it is row 2; the selection stays with the text.
+        term.grid.scroll_display(1);
+        assert_eq!(row_selection(&term.grid, &sel, 1), None);
+        assert_eq!(row_selection(&term.grid, &sel, 2), Some((0, 1)));
     }
 }

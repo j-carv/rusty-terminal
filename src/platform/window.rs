@@ -21,6 +21,16 @@
 //! (`WM_SETCURSOR` keeps it hidden over the client area). IME text comes from
 //! `WM_IME_COMPOSITION` only (see `ime.rs`).
 //!
+//! # Mouse
+//!
+//! Buttons, motion and the wheel are handled in `window/pointer.rs`: reported to the program
+//! when it tracks the mouse (Shift forces local handling), otherwise used here (selection,
+//! wheel scrolls the viewport; see that file's docs). Copy, paste, the smart `Ctrl+C`/`Ctrl+V`
+//! and OSC 52 are in `window/clip.rs`. The selection lives in absolute coordinates; the grid
+//! does not know it, so `State::pending_rows` adds the rows whose highlight differs from what
+//! was drawn to the dirty ones, and typing, output that changes selected text and resizes clear
+//! it (`Selection::validate`).
+//!
 //! # Latency
 //!
 //! Keys are written to the PTY from the message loop as soon as they are decided, and program
@@ -31,9 +41,12 @@
 //! # Timers
 //!
 //! Nothing polls. A timer exists only (a) while the window has focus and the cursor is
-//! visible and blinking (`TIMER_BLINK`, killed on `WM_KILLFOCUS` or when the cursor is hidden)
-//! and (b) as a one-shot 150 ms safety net while synchronized output (`?2026`) holds painting
-//! back (`TIMER_SYNC`). In debug builds every `SetTimer`/`KillTimer` is logged to stderr.
+//! visible and blinking (`TIMER_BLINK`, killed on `WM_KILLFOCUS` or when the cursor is hidden),
+//! (b) as a one-shot 150 ms safety net while synchronized output (`?2026`) holds painting
+//! back (`TIMER_SYNC`), (c) every 50 ms while a selection is dragged above or below the rows
+//! (`TIMER_SCROLL`, see `pointer.rs`) and (d) a one-shot 16 ms timer per slice of scrollback
+//! reflow that a resize left pending (`TIMER_REFLOW`; none when nothing is pending). In debug
+//! builds every `SetTimer`/`KillTimer` is logged to stderr.
 //!
 //! # Re-entrancy
 //!
@@ -42,14 +55,18 @@
 //! made only after the borrow is released, via [`Outcome`]; a message that arrives while the
 //! state is borrowed goes to `DefWindowProcW`.
 
+mod clip;
+mod pointer;
+
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
-use crate::core::input::{self, InputModes};
+use crate::core::input::{self, Button, InputModes};
+use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
-use crate::platform::render::{screen_dpi, CursorView, Renderer, Surface};
+use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
@@ -68,6 +85,13 @@ const WM_PTY: u32 = u32api::WM_APP + 1;
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
+/// Scrolls the view while a selection is dragged above or below the window.
+const TIMER_SCROLL: usize = 3;
+/// One-shot timer that rewraps the old scrollback after a resize, a slice at a time.
+const TIMER_REFLOW: usize = 4;
+const REFLOW_MS: u32 = 16;
+/// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
+const REFLOW_ROWS: usize = 4096;
 const BLINK_MS: u32 = 530;
 /// Font size change of the zoom actions, in points.
 const FONT_STEP_PT: f32 = 1.0;
@@ -130,6 +154,8 @@ struct State {
     blink_on: bool,
     blink_timer: bool,
     sync_timer: bool,
+    /// `TIMER_REFLOW` is armed (old scrollback rows still wait for their new layout).
+    reflow_timer: bool,
     /// The sync-output timeout fired: the next paint ignores mode 2026.
     force_paint: bool,
     /// The cursor as drawn in the back buffer.
@@ -153,6 +179,14 @@ struct State {
     pointer_hidden_at: Option<Point>,
     /// The standard arrow, shown again when the pointer comes back.
     arrow: u32api::Hcursor,
+    /// Buttons, capture and wheel state (see `pointer.rs`).
+    mouse: pointer::MouseState,
+    /// What the smart Ctrl+C / Ctrl+V keys remember (see `clip.rs`).
+    clip: clip::ClipState,
+    /// The text selection (absolute coordinates, so it survives scrolling).
+    selection: Selection,
+    /// Per viewport row, the highlighted columns as last drawn into the back buffer.
+    drawn_sel: Vec<Option<(usize, usize)>>,
 }
 
 thread_local! {
@@ -203,6 +237,8 @@ impl State {
     /// Sends what the user typed: the view returns to the live screen first.
     fn send_user_input(&mut self, bytes: &[u8]) {
         self.hide_pointer();
+        // Typing replaces the selection, as in Windows Terminal.
+        self.selection.clear();
         let grid = &mut self.session.term.grid;
         if grid.display_offset() > 0 {
             grid.scroll_to_bottom();
@@ -239,7 +275,17 @@ impl State {
             u32api::WM_SYSCHAR if self.sys_char_is_text => self.on_char(wparam as u16),
             u32api::WM_SYSDEADCHAR if self.sys_char_is_text => Outcome::handled(),
             u32api::WM_SETCURSOR => self.on_set_cursor(lparam),
-            u32api::WM_MOUSEMOVE => self.on_mouse_move(),
+            u32api::WM_MOUSEMOVE => self.on_pointer_move(wparam, lparam),
+            u32api::WM_LBUTTONDOWN => self.on_button(Button::Left, true, wparam, lparam),
+            u32api::WM_LBUTTONUP => self.on_button(Button::Left, false, wparam, lparam),
+            u32api::WM_MBUTTONDOWN => self.on_button(Button::Middle, true, wparam, lparam),
+            u32api::WM_MBUTTONUP => self.on_button(Button::Middle, false, wparam, lparam),
+            u32api::WM_RBUTTONDOWN => self.on_button(Button::Right, true, wparam, lparam),
+            u32api::WM_RBUTTONUP => self.on_button(Button::Right, false, wparam, lparam),
+            u32api::WM_MOUSEWHEEL => self.on_wheel(wparam, lparam, false),
+            u32api::WM_MOUSEHWHEEL => self.on_wheel(wparam, lparam, true),
+            u32api::WM_CAPTURECHANGED => self.on_capture_lost(),
+            u32api::WM_CANCELMODE => self.on_cancel_mode(),
             u32api::WM_IME_STARTCOMPOSITION => {
                 self.ime.start();
                 self.place_ime();
@@ -304,6 +350,8 @@ impl State {
 
     /// Reacts to terminal state changes; true when a synchronous paint should follow.
     fn after_output(&mut self) -> bool {
+        self.refresh_selection();
+        self.handle_clipboard_requests();
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
@@ -316,8 +364,6 @@ impl State {
             // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
             unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
         }
-        // Clipboard requests (OSC 52) are handled in M5; do not let them pile up.
-        grid.clipboard_requests.clear();
         if self.renderer.set_reverse(grid.modes.reverse_video) {
             grid.mark_all_dirty();
         }
@@ -383,6 +429,8 @@ impl State {
                     ..Outcome::handled()
                 }
             }
+            TIMER_SCROLL => self.on_autoscroll(),
+            TIMER_REFLOW => self.on_reflow_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -432,12 +480,30 @@ impl State {
         self.invalidate_dirty()
     }
 
+    /// Clears the selection when output or a resize invalidated it.
+    fn refresh_selection(&mut self) {
+        if self.selection.is_active() {
+            self.selection.validate(&self.session.term.grid);
+        }
+    }
+
+    /// Viewport rows that need a repaint: the dirty ones, plus the ones whose selection
+    /// highlight differs from what is drawn (the grid knows nothing of the selection).
+    fn pending_rows(&self) -> Vec<usize> {
+        let grid = &self.session.term.grid;
+        (0..grid.rows())
+            .filter(|&r| {
+                let drawn = self.drawn_sel.get(r).copied().flatten();
+                grid.is_dirty(r) || row_selection(grid, &self.selection, r) != drawn
+            })
+            .collect()
+    }
+
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
         let mut run: Option<(usize, usize)> = None;
         let mut any = false;
-        let rows: Vec<usize> = self.session.term.grid.dirty_rows().collect();
-        for row in rows {
+        for row in self.pending_rows() {
             run = match run {
                 Some((first, last)) if last + 1 == row => Some((first, row)),
                 Some((first, last)) => {
@@ -493,9 +559,13 @@ impl State {
         }
         self.force_paint = false;
         let cursor = self.cursor_view();
+        let rows = self.pending_rows();
         let grid = &mut self.session.term.grid;
-        let rows: Vec<usize> = grid.dirty_rows().collect();
-        self.renderer.draw_rows(grid, rows, cursor);
+        self.drawn_sel.resize(grid.rows(), None);
+        for &row in &rows {
+            self.drawn_sel[row] = row_selection(grid, &self.selection, row);
+        }
+        self.renderer.draw_rows(grid, rows, cursor, &self.selection);
         grid.clear_dirty();
         self.drawn_cursor = cursor;
     }
@@ -517,6 +587,8 @@ impl State {
         let grid = &self.session.term.grid;
         if (cols, rows) != (grid.cols(), grid.rows()) {
             self.session.term.resize(cols, rows);
+            self.refresh_selection();
+            self.schedule_reflow();
             // Failure is not fatal: the child just keeps the old size.
             let _ = self.session.pty.resize(cols as u16, rows as u16);
         } else if same_size {
@@ -526,6 +598,35 @@ impl State {
         self.drawn_cursor = None;
         // SAFETY: valid window handle; a null rect invalidates the whole client area.
         unsafe { u32api::InvalidateRect(self.hwnd, null(), 0) };
+    }
+
+    /// Arms the reflow timer when a resize left old scrollback rows with their previous layout.
+    /// With nothing pending there is no timer at all.
+    fn schedule_reflow(&mut self) {
+        if !self.reflow_timer && self.session.term.grid.reflow_pending_rows() > 0 {
+            set_timer(self.hwnd, TIMER_REFLOW, REFLOW_MS);
+            self.reflow_timer = true;
+        }
+    }
+
+    /// `TIMER_REFLOW`: rewraps the next slice of old rows and re-arms until none are left.
+    fn on_reflow_timer(&mut self) -> Outcome {
+        kill_timer(self.hwnd, TIMER_REFLOW);
+        self.reflow_timer = false;
+        let grid = &mut self.session.term.grid;
+        let more = grid.reflow_step(REFLOW_ROWS);
+        // The rewrapped rows only show when the view is scrolled back into them.
+        if grid.display_offset() > 0 {
+            grid.mark_all_dirty();
+        }
+        self.refresh_selection();
+        if more {
+            self.schedule_reflow();
+        }
+        Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        }
     }
 
     fn on_dpi_changed(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
@@ -552,6 +653,9 @@ impl State {
             mods: current_mods(),
         };
         self.sys_char_is_text = false;
+        if let Some(outcome) = self.smart_clipboard_key(&ev) {
+            return KeyRoute::Consumed(outcome);
+        }
         if let (Some(latency), false) = (&mut self.latency, ev.flags.released) {
             latency.key(latency::now());
         }
@@ -594,6 +698,15 @@ impl State {
             }
             Action::ScrollToTop => self.scroll_view(|grid| grid.set_display_offset(usize::MAX)),
             Action::ScrollToBottom => self.scroll_view(|grid| grid.scroll_to_bottom()),
+            // Without a selection the key does nothing (it must not become a Ctrl+C).
+            Action::Copy => {
+                self.copy_selection(false);
+                Some(self.refreshed())
+            }
+            Action::Paste => {
+                self.paste();
+                Some(self.refreshed())
+            }
             _ => {
                 if cfg!(debug_assertions) {
                     eprintln!("rterm: action {action:?} is not implemented yet");
@@ -971,6 +1084,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         blink_on: true,
         blink_timer: false,
         sync_timer: false,
+        reflow_timer: false,
         force_paint: false,
         drawn_cursor: None,
         relayout: false,
@@ -981,6 +1095,10 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         input_log: std::env::var_os("RTERM_INPUT_LOG").is_some_and(|v| v == "1"),
         pointer_hidden_at: None,
         arrow: load_arrow(),
+        mouse: pointer::MouseState::default(),
+        clip: clip::ClipState::default(),
+        selection: Selection::new(),
+        drawn_sel: Vec::new(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.

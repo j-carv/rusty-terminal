@@ -11,6 +11,8 @@ pub type Hpcon = *mut c_void;
 pub type Hresult = i32;
 
 pub const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+/// `GlobalAlloc` flag: movable memory, which is what the clipboard wants.
+pub const GMEM_MOVEABLE: u32 = 0x0002;
 
 pub const WAIT_OBJECT_0: u32 = 0;
 pub const WAIT_TIMEOUT: u32 = 0x102;
@@ -111,6 +113,11 @@ pub struct JobObjectExtendedLimitInformation {
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetLastError() -> u32;
+    pub fn GlobalAlloc(flags: u32, bytes: usize) -> Handle;
+    pub fn GlobalLock(mem: Handle) -> *mut c_void;
+    pub fn GlobalUnlock(mem: Handle) -> Bool;
+    pub fn GlobalSize(mem: Handle) -> usize;
+    pub fn GlobalFree(mem: Handle) -> Handle;
     pub fn QueryPerformanceCounter(count: *mut i64) -> Bool;
     pub fn QueryPerformanceFrequency(freq: *mut i64) -> Bool;
     pub fn LoadLibraryW(name: *const u16) -> Handle;
