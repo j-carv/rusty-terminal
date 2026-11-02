@@ -120,6 +120,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **M7 abas** (Sonnet `high`): sessões múltiplas, barra com várias abas (arrastar, fechar, overflow, atividade, sino),
+  atalhos, detecção pwsh→powershell→cmd, perfis, nova aba no cwd (OSC 7), `bin\` dos utilitários no PATH da sessão +
+  `rusty-unix.ps1`, `/config`/`rconfig` no `rusty-init.ps1`; prints `ui-tabs*.png`. Display 106/116.
+- **Glifos nativos** (Sonnet `medium`): `core/glyphs.rs` + GDI — caixa (U+2500–257F), blocos, sombras, Powerline
+  (U+E0B0–E0BF); prints `ui-glyphs.png` e refaz `m14-prompt-powerline.png`/`config-tui-*.png`. Display 107/117.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
