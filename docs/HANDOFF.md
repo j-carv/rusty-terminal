@@ -42,6 +42,10 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   terminal (fila da UI): glifos powerline/caixa desenhados nativamente, navegação entre prompts e marcas de status
   (OSC 133) na barra de rolagem, nova aba na mesma pasta (OSC 7/9;9), Ctrl+clique em URL/caminho, aviso quando um comando
   longo termina numa aba em segundo plano, modo quake (atalho global), opacidade da janela, paleta de comandos.
+- **Produto em inglês, sem "dicas" na tela** (pedido do usuário, sessão 2): todo texto que o usuário vê no terminal, na TUI de
+  configurações, no prompt, nos utilitários e no instalador ("Open in Rusty") fica em inglês; nada de banners, dicas ou textos
+  explicativos na tela (na TUI só um `? help` discreto; o init do PowerShell não imprime nada). Os prints mostram sessões reais
+  e limpas, sem títulos nem instruções dentro do terminal. A documentação do repositório continua em português.
 - **Configurações interativas** (pedido do usuário, sessão 2): TUI `rusty-config` (bin `src/bin/rusty-config.rs`, schema
   + edição do arquivo preservando comentários em `src/core/settings.rs`), visual Rusty Dark/ferrugem; abre com `Ctrl+,`
   (janela pequena do Rusty rodando a TUI — integração no UI.2), `rusty config` e `/config` no PowerShell; o terminal
