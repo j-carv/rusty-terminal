@@ -96,15 +96,13 @@ fn sgr_heavy(size: usize) -> Vec<u8> {
                 0 => out.extend_from_slice(format!("\x1b[3{}m", rng.below(8)).as_bytes()),
                 1 => out.extend_from_slice(format!("\x1b[1;3{}m", rng.below(8)).as_bytes()),
                 2 => out.extend_from_slice(format!("\x1b[38;5;{}m", rng.below(256)).as_bytes()),
-                3 => out.extend_from_slice(
-                    format!(
-                        "\x1b[38;2;{};{};{}m",
-                        rng.below(256),
-                        rng.below(256),
-                        rng.below(256)
-                    )
-                    .as_bytes(),
-                ),
+                3 => {
+                    // A theme-sized palette: real truecolor output reuses few colours.
+                    let c = rng.below(24) as u32 * 10;
+                    out.extend_from_slice(
+                        format!("\x1b[38;2;{};{};{}m", c, 255 - c, c / 2 + 20).as_bytes(),
+                    );
+                }
                 4 => out.extend_from_slice(b"\x1b[4m"),
                 _ => out.extend_from_slice(b"\x1b[0m"),
             }

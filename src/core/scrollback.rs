@@ -427,6 +427,24 @@ impl Scrollback {
         self.blocks.push_front(block);
     }
 
+    /// Fast path of [`Self::encode`] for a line of ASCII cells in a single style (what
+    /// `cat` of a text file produces). Returns false, leaving `rec` unfinished, otherwise.
+    fn encode_plain(&mut self, cells: &[Cell], wrapped: bool) -> bool {
+        let style = cells.first().map_or(0, |c| c.style);
+        if !cells.iter().all(|c| c.style == style && c.ch < 0x80) {
+            return false;
+        }
+        let rec = &mut self.rec;
+        rec.clear();
+        let nruns = u64::from(!cells.is_empty());
+        write_varint(rec, (nruns << 1) | u64::from(wrapped));
+        if nruns == 1 {
+            write_varint(rec, u64::from(style));
+        }
+        rec.extend(cells.iter().map(|c| c.ch as u8));
+        true
+    }
+
     /// Builds the record of one line in `self.rec`.
     ///
     /// Record: `varint((nruns << 1) | wrapped)`, then for each style run `varint(style)`
@@ -442,12 +460,19 @@ impl Scrollback {
             }
         }
         let cells = &cells[..end];
+        if self.encode_plain(cells, wrapped) {
+            return;
+        }
         self.runs.clear();
-        for c in cells {
-            match self.runs.last_mut() {
-                Some(r) if r.1 == c.style => r.0 += 1,
-                _ => self.runs.push((1, c.style)),
-            }
+        let mut start = 0;
+        while start < cells.len() {
+            let style = cells[start].style;
+            let n = cells[start..]
+                .iter()
+                .position(|c| c.style != style)
+                .unwrap_or(cells.len() - start);
+            self.runs.push((n as u32, style));
+            start += n;
         }
         let rec = &mut self.rec;
         rec.clear();
@@ -461,11 +486,17 @@ impl Scrollback {
         let mut i = 0;
         while i < cells.len() {
             let c = cells[i];
-            i += 1;
             if c.ch < 0x80 {
-                rec.push(c.ch as u8);
+                // Plain ASCII is by far the common case: copy the whole stretch at once.
+                let n = cells[i..]
+                    .iter()
+                    .position(|c| c.ch >= 0x80)
+                    .unwrap_or(cells.len() - i);
+                rec.extend(cells[i..i + n].iter().map(|c| c.ch as u8));
+                i += n;
                 continue;
             }
+            i += 1;
             let flags = (c.ch & FLAG_MASK) >> 21;
             let ch = char::from_u32(c.ch & PAYLOAD_MASK);
             if let (0, Some(ch)) = (flags, ch) {
@@ -674,6 +705,24 @@ fn emit(out: &mut Vec<u8>, lits: &[u8], matched: Option<(usize, usize)>) {
     }
 }
 
+/// Length of the common prefix of `a` and `b` (`b` is the shorter one, being the tail
+/// of the input), compared eight bytes at a time.
+fn match_len(a: &[u8], b: &[u8]) -> usize {
+    let mut n = 0;
+    while n + 8 <= b.len() {
+        let x = u64::from_le_bytes(a[n..n + 8].try_into().unwrap_or([0; 8]))
+            ^ u64::from_le_bytes(b[n..n + 8].try_into().unwrap_or([0; 8]));
+        if x != 0 {
+            return n + (x.trailing_zeros() / 8) as usize;
+        }
+        n += 8;
+    }
+    while n < b.len() && a[n] == b[n] {
+        n += 1;
+    }
+    n
+}
+
 fn lz_compress(src: &[u8], out: &mut Vec<u8>, table: &mut [u32]) {
     out.clear();
     table.fill(0);
@@ -685,10 +734,7 @@ fn lz_compress(src: &[u8], out: &mut Vec<u8>, table: &mut [u32]) {
         if cand != 0 {
             let c = cand - 1;
             if i - c <= MAX_DISTANCE && src[c..c + 4] == src[i..i + 4] {
-                let mut m = 4;
-                while i + m < src.len() && src[c + m] == src[i + m] {
-                    m += 1;
-                }
+                let m = 4 + match_len(&src[c + 4..], &src[i + 4..]);
                 emit(out, &src[anchor..i], Some((i - c, m)));
                 i += m;
                 anchor = i;
@@ -926,6 +972,20 @@ mod tests {
             let _ = lz_decompress(&junk, 1000, &mut back);
             let mut cells = Vec::new();
             decode_record(&junk, &mut cells);
+        }
+    }
+
+    #[test]
+    fn match_len_agrees_with_a_byte_loop() {
+        let a: Vec<u8> = (0..40u8).collect();
+        for len in 0..=40 {
+            for diff in 0..=len {
+                let mut b = a[..len].to_vec();
+                if diff < len {
+                    b[diff] ^= 0x55;
+                }
+                assert_eq!(match_len(&a, &b), diff.min(len), "len {len} diff {diff}");
+            }
         }
     }
 
