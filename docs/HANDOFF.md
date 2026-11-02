@@ -150,6 +150,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **M10a** (Sonnet `high`): navegação entre prompts (OSC 133), copiar a saída do último comando, marcas de status na
+  scrollbar, aviso de comando longo (FlashWindowEx + ponto na aba; sem toasts/COM), Ctrl+clique em URL/OSC 8 (ShellExecuteW
+  carregado dinamicamente, só http/https/file/mailto); prints `ui-marks.png`, `ui-link-hover.png`. Display 106/116.
+- **M10b** (Sonnet `high`): fallback de fonte sob demanda no GDI (`GetGlyphIndicesW`, cadeia por script, fontes criadas sob
+  demanda, glifo centrado na célula); print `ui-fallback.png`. Display 107/117.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
