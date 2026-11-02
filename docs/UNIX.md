@@ -60,6 +60,23 @@ Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, o
 | `nl` | `-b a\|t\|n\|pREGEX -n ln\|rn\|rz -w -s -v -i -l -p` |
 | `rev` | |
 
+### Grupo 3: arquivos
+
+| Comando | Opções |
+| --- | --- |
+| `find` | caminhos e expressão com `( ) ! -not -a -and -o -or`; testes `-name -iname -path -ipath -wholename -regex -iregex -type f,d,l,p,s,b,c -size [+-]N[bcwkMG] -mtime -atime -ctime -mmin -amin -cmin -newer -empty -perm [-/]MODO -links -true -false`; ações `-print -print0 -printf -ls -delete -exec CMD {} ; -exec CMD {} + -execdir -ok -prune -quit`; opções `-maxdepth -mindepth -depth -xdev -L -H -P`. Sem ação, `-print`. |
+| `xargs` | `-0 -d DELIM -n N -L N -I STR -i[STR] -r -t -s N -E STR -a ARQ -P N` (`-P` roda em sequência); comando padrão `echo`; status 123/124/125/126/127 como no GNU; os filhos recebem stdin vazio |
+| `du` | `-a -s -h -k -m -b -c -d N --max-depth -L -x -0 -S -B TAM --apparent-size --si`; cada arquivo com hard link conta uma vez |
+| `df` | `-h -H -k -P -T -a -B TAM --total` e operandos; Linux lê `/proc/self/mounts`, Windows lista as unidades (`C:`) |
+| `ln` | `-s -f -n -v -T -t DIR -r`; sem `-s` cria hard link; sem privilégio de link simbólico no Windows o erro explica |
+| `stat` | formato padrão do GNU, `-c FORMATO` (`%a %A %b %B %d %D %f %F %g %G %h %i %n %N %o %s %t %T %u %U %w %W %x %X %y %Y %z %Z`), `--printf`, `-t`, `-L` |
+| `date` | `+FORMATO` (flags `- _ 0 ^ #`, larguras, `%N`), `-u -d TEXTO -r ARQ -I[FMT] -R --rfc-3339=FMT` (TEXTO: `@N`, `AAAA-MM-DD[ HH:MM[:SS]]`, ISO 8601 com fuso, `MM/DD/AAAA`, `now today yesterday tomorrow noon midnight`, `N dias/semanas/meses/anos [ago]`, `next/last UNIDADE`) |
+| `tree` | `-a -d -L N -I PAD -P PAD -f -F -C -n -A --dirsfirst --noreport --charset=ascii` (não é POSIX; sem `-s`/`-h`) |
+
+`find` e `du` percorrem os diretórios na ordem crua do sistema de arquivos, como o GNU (`cp -r` segue a ordem dos inodes; `rm -r` e `grep -r`
+a ordem crua). Arquivos de mesmo hard link só são contados uma vez pelo `du`. No Windows o `find` considera `-name` sem distinção de
+maiúsculas.
+
 O `grep` usa um **motor de regex próprio** (`utils/src/regex/`): BRE/ERE POSIX com as extensões do GNU (`\+ \? \|` no BRE,
 `\w \W \s \S \b \B \< \>`, classes `[[:alpha:]]`, `{m,n}`), compilado para um NFA de Thompson e simulado como uma Pike VM
 com semântica *leftmost-longest* (a do POSIX): tempo proporcional a `texto x programa`, sem *backtracking* catastrófico
@@ -83,6 +100,7 @@ casa consigo mesmo).
   soltos (Windows) são convertidos com perda.
 - Não há `--help` detalhado (`rusty-utils --list` e este documento são a referência), nem tradução de mensagens.
 - `ls` não implementa `-D`, `-Z`, `--dired`, `--hyperlink`; `cp`/`mv` não têm `--backup`, `--reflink`, `-l`/`-s`.
+- `date`: o nome do fuso fora de UTC aparece como deslocamento (`-03`), não como a sigla (`BRT`); `%Z` com `TZ=GMT` mostra `UTC`.
 - `grep`: `\d` e `\D` valem como dígito (o GNU os trata como `d`); sem `-P`, `-T`, `-z`, `-U` efetivo nem as cores `sl`/`cx`/`rv`;
   `--color` sozinho é `auto` (no `ls` é `always`); a mensagem de arquivo binário vai para stderr, como no grep 3.5+.
   Em arquivos CRLF (só no Windows) o `\r` antes do `\n` não conta para `$`, mas é impresso de volta.

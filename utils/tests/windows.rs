@@ -375,3 +375,79 @@ fn text_tools_work_on_windows() {
     assert_eq!(t.code, 0);
     assert!(d.0.join("copy.txt").exists());
 }
+
+#[test]
+fn find_tree_du_work_with_windows_paths() {
+    let d = Dir::new();
+    d.file("a.rs", "x");
+    d.file("sub/b.rs", "y");
+    d.file("sub/deep/c.txt", "zz");
+    // The wildcard after -name is a pattern, not a file name to expand.
+    let mut lines: Vec<String> = ru("find . -name *.rs", &d.0)
+        .out
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [".\\a.rs".to_string(), ".\\sub\\b.rs".to_string()]
+            .map(|s| s
+                .replace(".\\a.rs", "./a.rs")
+                .replace(".\\sub\\b.rs", "./sub\\b.rs"))
+            .map(|s| s.replace('/', "\\"))
+    );
+    // A wildcard before the first expression is expanded.
+    assert_eq!(ru("find sub* -maxdepth 0", &d.0).out, "sub\n");
+    let mut lines: Vec<String> = ru("find sub\\ -type f", &d.0)
+        .out
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(lines, ["sub\\b.rs", "sub\\deep\\c.txt"]);
+    assert_eq!(ru("find . -name c.txt -exec cat {} \";\"", &d.0).out, "zz");
+    assert_eq!(
+        ru("find . -name c.txt -printf \"%P|%s\\n\"", &d.0).out,
+        "sub\\deep\\c.txt|2\n"
+    );
+    let t = ru("tree --charset=ascii sub", &d.0).out;
+    assert_eq!(
+        t,
+        "sub\n|-- b.rs\n`-- deep\n    `-- c.txt\n\n1 directory, 2 files\n"
+    );
+    assert_eq!(
+        ru("du -b sub\\deep\\c.txt", &d.0).out,
+        "2\tsub\\deep\\c.txt\n"
+    );
+}
+
+#[test]
+fn stat_date_df_and_hard_links() {
+    let d = Dir::new();
+    d.file("f.txt", "hello");
+    assert_eq!(
+        ru("stat -c \"%s %F %n\" f.txt", &d.0).out,
+        "5 regular file f.txt\n"
+    );
+    assert_eq!(ru("stat -c %a f.txt", &d.0).out, "644\n");
+    assert_eq!(ru("date -u -d @86400 +%F", &d.0).out, "1970-01-02\n");
+    assert_eq!(ru("date -d @0 -R", &d.0).code, 0);
+    assert_eq!(ru("date -d garbage", &d.0).code, 1);
+    let df = ru("df", &d.0).out;
+    assert!(df.starts_with("Filesystem"), "{df}");
+    assert!(
+        df.lines().skip(1).any(|l| l.trim_end().ends_with('\\')),
+        "{df}"
+    );
+    assert_eq!(ru("ln f.txt g.txt", &d.0).code, 0);
+    assert_eq!(ru("stat -c %h g.txt", &d.0).out, "2\n");
+    assert_eq!(ru("ln f.txt g.txt", &d.0).code, 1);
+    // Symbolic links need a privilege that may be missing: either they work or the error says why.
+    let r = ru("ln -s f.txt s.txt", &d.0);
+    assert!(
+        r.code == 0 || r.err.contains("failed to create symbolic link 's.txt'"),
+        "{}",
+        r.err
+    );
+}

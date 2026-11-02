@@ -28,7 +28,8 @@ fn list_version_and_help() {
     for n in [
         "ls", "cat", "head", "tail", "wc", "pwd", "echo", "touch", "mkdir", "rm", "cp", "mv",
         "which", "clear", "true", "false", "basename", "dirname", "realpath", "env", "sleep",
-        "yes", "seq", "grep", "sort", "uniq", "cut", "tr", "tee", "nl", "rev",
+        "yes", "seq", "grep", "sort", "uniq", "cut", "tr", "tee", "nl", "rev", "find", "xargs",
+        "du", "df", "ln", "stat", "date", "tree",
     ] {
         assert!(names.contains(&n), "missing {n}");
     }

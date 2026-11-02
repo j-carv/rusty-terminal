@@ -297,6 +297,15 @@ pub fn dir_names_walk_order(dir: &str) -> io::Result<Vec<String>> {
     Ok(items.into_iter().map(|(_, n)| n).collect())
 }
 
+/// Names in a directory in raw directory order (what `find`, `du`, `rm -r` and `grep -r` follow).
+pub fn dir_names_raw(dir: &str) -> io::Result<Vec<String>> {
+    let mut v = Vec::new();
+    for e in fs::read_dir(dir)? {
+        v.push(e?.file_name().to_string_lossy().into_owned());
+    }
+    Ok(v)
+}
+
 /// Owner name of a uid: `/etc/passwd` on Unix, `USERNAME` on Windows.
 pub fn user_name(uid: u32) -> String {
     name_from_file("/etc/passwd", uid)

@@ -294,6 +294,7 @@ fn field(
         'V' => n(iso_week(tm).1 as i64, 2, '0'),
         'G' => n(iso_week(tm).0, 1, '0'),
         'g' => n(iso_week(tm).0.rem_euclid(100), 2, '0'),
+        'q' => ((tm.mon - 1) / 3 + 1).to_string(),
         'a' => DAYS[tm.wday as usize][..3].to_string(),
         'A' => DAYS[tm.wday as usize].to_string(),
         'b' | 'h' => MONTHS[tm.mon as usize - 1][..3].to_string(),
@@ -340,7 +341,7 @@ pub fn parse_date(s: &str, now: i64, utc_mode: bool) -> Option<i64> {
             local_epoch(y, mo, d, h, mi, sec)
         }
     };
-    let mut base = now;
+    let mut rel: Vec<(i64, &str)> = Vec::new();
     let mut i = 0;
     let mut have_time = false;
     let mut explicit_zone: Option<i64> = None;
@@ -364,7 +365,7 @@ pub fn parse_date(s: &str, now: i64, utc_mode: bool) -> Option<i64> {
             have_time = true;
         } else if matches!(lw.as_str(), "now" | "today") {
         } else if lw == "yesterday" || lw == "tomorrow" {
-            base += if lw == "yesterday" { -86_400 } else { 86_400 };
+            rel.push((if lw == "yesterday" { -1 } else { 1 }, "day"));
         } else if lw == "midnight" || lw == "noon" {
             time_part = (if lw == "noon" { 12 } else { 0 }, 0, 0);
             have_time = true;
@@ -380,7 +381,7 @@ pub fn parse_date(s: &str, now: i64, utc_mode: bool) -> Option<i64> {
                 n = -n;
                 used += 1;
             }
-            base = add_units(base, words[unit_i], n, off_now)?;
+            rel.push((n, words[unit_i]));
             i = used;
             continue;
         } else {
@@ -388,19 +389,26 @@ pub fn parse_date(s: &str, now: i64, utc_mode: bool) -> Option<i64> {
         }
         i += 1;
     }
-    if date_part.is_none() && !have_time {
-        return Some(base);
-    }
-    let (y, mo, d) = date_part.unwrap_or_else(|| {
-        let t = tm_at(now, off_now);
-        (t.year, t.mon, t.day)
-    });
-    let (h, mi, sec) = time_part;
-    let epoch = match explicit_zone {
-        Some(z) => epoch_of(y, mo, d, h, mi, sec, z),
-        None => off_at(y, mo, d, h, mi, sec),
+    let epoch = if date_part.is_none() && !have_time {
+        now
+    } else {
+        let (y, mo, d) = date_part.unwrap_or_else(|| {
+            let t = tm_at(now, off_now);
+            (t.year, t.mon, t.day)
+        });
+        let (h, mi, sec) = time_part;
+        match explicit_zone {
+            Some(z) => epoch_of(y, mo, d, h, mi, sec, z),
+            None => off_at(y, mo, d, h, mi, sec),
+        }
     };
-    Some(epoch + (base - now))
+    let off = if explicit_zone == Some(0) && utc_mode {
+        0
+    } else {
+        off_now
+    };
+    rel.into_iter()
+        .try_fold(epoch, |e, (n, unit)| add_units(e, unit, n, off))
 }
 
 type IsoParts = ((i64, u32, u32), Option<(u32, u32, u32)>, Option<i64>);
@@ -520,26 +528,37 @@ fn unit_word(w: &str) -> Option<&'static str> {
     })
 }
 
+/// Adds `n` units. Days and larger go through the calendar (keeping the wall clock time, and a
+/// day that does not exist rolls over: Jan 31 + 1 month = Mar 2 or 3), smaller ones add seconds.
 fn add_units(epoch: i64, unit: &str, n: i64, off: i64) -> Option<i64> {
     let unit = unit_word(unit)?;
     let secs = match unit {
-        "second" => 1,
-        "minute" => 60,
-        "hour" => 3600,
-        "day" => 86_400,
-        "week" => 7 * 86_400,
-        "fortnight" => 14 * 86_400,
-        _ => 0,
+        "second" => Some(1),
+        "minute" => Some(60),
+        "hour" => Some(3600),
+        _ => None,
     };
-    if secs != 0 {
-        return Some(epoch + n * secs);
+    if let Some(s) = secs {
+        return Some(epoch + n * s);
     }
     let t = tm_at(epoch, off);
-    let total = t.year * 12 + (t.mon as i64 - 1) + if unit == "month" { n } else { n * 12 };
-    let (y, mo) = (total.div_euclid(12), (total.rem_euclid(12) + 1) as u32);
-    // Day overflow rolls into the next month, like GNU date (Jan 31 + 1 month = Mar 3).
-    let days = days_from_civil(y, mo, 1) + t.day as i64 - 1;
-    Some(days * 86_400 + (epoch + off).rem_euclid(86_400) - off)
+    let (y, mo, extra_days) = match unit {
+        "day" => (t.year, t.mon, n),
+        "week" => (t.year, t.mon, 7 * n),
+        "fortnight" => (t.year, t.mon, 14 * n),
+        _ => {
+            let total = t.year * 12 + (t.mon as i64 - 1) + if unit == "month" { n } else { n * 12 };
+            (total.div_euclid(12), (total.rem_euclid(12) + 1) as u32, 0)
+        }
+    };
+    let days = days_from_civil(y, mo, 1) + t.day as i64 - 1 + extra_days;
+    let wall = days * 86_400 + (t.hour * 3600 + t.min * 60 + t.sec) as i64;
+    // Back from wall clock time to an instant in the zone of the original time.
+    Some(if off == 0 {
+        wall
+    } else {
+        wall - local_offset(wall - off)
+    })
 }
 
 #[cfg(test)]

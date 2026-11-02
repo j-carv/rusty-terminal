@@ -424,7 +424,7 @@ fn needs_shell_quote(name: &str) -> bool {
     })
 }
 
-fn shell_quote(name: &str, escape: bool, always: bool) -> String {
+pub fn shell_quote(name: &str, escape: bool, always: bool) -> String {
     let has_ctrl = escape && name.chars().any(char::is_control);
     if !always && !has_ctrl && !needs_shell_quote(name) {
         return name.to_string();
