@@ -1,0 +1,11 @@
+//! Pure model of Luau mods: the manifest, the events the host sends, the requests a mod makes
+//! back, the widgets of its popups, and its stored data.
+//!
+//! Nothing here runs Luau or touches the OS. The VM and the host glue use these types as data,
+//! which keeps every rule (limits, permissions, validation) testable without a terminal.
+
+pub mod actions;
+pub mod events;
+pub mod manifest;
+pub mod store;
+pub mod widgets;
