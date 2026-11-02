@@ -184,7 +184,8 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   núcleo, key up/down com scan code e estado de controle na janela, `docs/KEYS.md`) — maior bloqueio para usar o Rusty
   como janela diária do PowerShell; **paridade Windows** (`verify.ps1`/`bench.ps1` iguais ao `.sh` com checador estático,
   log de pânico em `%LOCALAPPDATA%\Rusty\crash.log`, `docs/WINDOWS-CHECKLIST.md`).
-Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
+Respondida (2026-11-02): o usuário quer imagens em **alta resolução** — protocolo gráfico do kitty + sixel, inflate/PNG próprios, logo RUSTY em alta resolução no `rusty-config` (com fallback para o logo em texto); em andamento num worktree.
+(Histórico) Pergunta ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
