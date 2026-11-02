@@ -93,6 +93,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M10b (fallback de fonte)**: `core/fallback.rs` + `platform/fonts.rs`; caractere ausente (`GetGlyphIndicesW`) → lista
+  `[font] fallback` → Nerd Fonts (PUA) → cadeia por script (Segoe UI Symbol, Fluent/MDL2, Segoe UI Emoji monocromático,
+  Yu Gothic/YaHei/Malgun/MS Gothic…); fonte criada sob demanda, glifo ajustado e recortado na célula; `.exe` 940 KB (aviso
+  > 900 KiB); print `ui-fallback.png`. Limite: planos suplementares (emoji, U+F0000+) sem checagem de cobertura.
 - **M6 concluído (UI da busca)**: caixa flutuante por painel (`ctrl+shift+f`; Enter/F3/↓ próxima, Shift+Enter/↑ anterior,
   Alt+C maiúsculas, Esc fecha), destaques (atual em laranja), marcas na scrollbar, contagem até 999 com orçamento (timer só
   enquanto incompleta); prints `ui-search*.png`. **M9** (config/temas/atalhos/hot reload) coberto pelo UI.2 + rusty-config.
@@ -153,8 +157,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M10a** (Sonnet `high`): navegação entre prompts (OSC 133), copiar a saída do último comando, marcas de status na
   scrollbar, aviso de comando longo (FlashWindowEx + ponto na aba; sem toasts/COM), Ctrl+clique em URL/OSC 8 (ShellExecuteW
   carregado dinamicamente, só http/https/file/mailto); prints `ui-marks.png`, `ui-link-hover.png`. Display 106/116.
-- **M10b** (Sonnet `high`): fallback de fonte sob demanda no GDI (`GetGlyphIndicesW`, cadeia por script, fontes criadas sob
-  demanda, glifo centrado na célula); print `ui-fallback.png`. Display 107/117.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
