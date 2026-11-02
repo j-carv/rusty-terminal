@@ -9,7 +9,8 @@
 #[path = "../build/rsrc.rs"]
 mod rsrc;
 
-const ICO: &[u8] = include_bytes!("../res/rterm.ico");
+const ICO: &[u8] = include_bytes!("../res/rterm-rusted.ico");
+const ICO_FORGED: &[u8] = include_bytes!("../res/rterm-forged.ico");
 const MANIFEST: &str = include_str!("../res/rterm.manifest");
 
 fn rd16(b: &[u8], at: usize) -> u16 {
@@ -68,7 +69,8 @@ fn walk(sec: &[u8]) -> Vec<Leaf> {
 
 fn sample() -> rsrc::Resources {
     let mut r = rsrc::Resources::default();
-    r.add_icon(1, ICO).unwrap();
+    r.add_icon(1, 1, ICO).unwrap();
+    r.add_icon(2, 7, ICO_FORGED).unwrap();
     r.add(rsrc::RT_MANIFEST, 1, MANIFEST.as_bytes().to_vec());
     r.add(
         rsrc::RT_VERSION,
@@ -123,8 +125,8 @@ fn every_data_entry_has_a_relocation_and_points_at_its_blob() {
     let nrel = rd16(&obj, 20 + 32) as usize;
     let reloc_at = 60 + size;
     let leaves = walk(sec);
-    // 6 icon images + 1 group + manifest + version.
-    assert_eq!(leaves.len(), 9);
+    // 2 x (6 icon images + 1 group) + manifest + version.
+    assert_eq!(leaves.len(), 16);
     assert_eq!(nrel, leaves.len());
     for (i, leaf) in leaves.iter().enumerate() {
         assert_eq!(leaf.lang, 0x0409);
@@ -160,12 +162,66 @@ fn directory_is_sorted_by_type_then_id() {
     assert_eq!(keys, sorted, "the loader binary-searches these tables");
     assert_eq!(keys[0], (rsrc::RT_ICON, 1));
     assert_eq!(*keys.last().unwrap(), (rsrc::RT_MANIFEST, 1));
+    let mut unique = keys.clone();
+    unique.dedup();
+    assert_eq!(unique, keys, "no (type, id) collides");
+}
+
+/// Both groups: the group ids, their `RT_ICON` members, and that nothing overlaps.
+#[test]
+fn two_icon_groups_have_disjoint_members_and_the_right_images() {
+    let obj = sample().to_coff(&rsrc::arch_for("x86_64").unwrap());
+    let size = rd32(&obj, 20 + 16) as usize;
+    let sec = &obj[60..60 + size];
+    let leaves = walk(sec);
+    let blob = |ty, id| {
+        let l = leaves
+            .iter()
+            .find(|l| l.ty == ty && l.id == id)
+            .unwrap_or_else(|| panic!("resource ({ty}, {id}) missing"));
+        &sec[l.data..l.data + l.size]
+    };
+    let groups: Vec<u16> = leaves
+        .iter()
+        .filter(|l| l.ty == rsrc::RT_GROUP_ICON)
+        .map(|l| l.id)
+        .collect();
+    assert_eq!(
+        groups,
+        [1, 2],
+        "group 1 = rusted (default), group 2 = forged"
+    );
+    let mut seen = Vec::new();
+    for (group_id, ico, ids) in [(1, ICO, 1..=6u16), (2, ICO_FORGED, 7..=12u16)] {
+        let group = blob(rsrc::RT_GROUP_ICON, group_id);
+        assert_eq!((rd16(group, 0), rd16(group, 2)), (0, 1));
+        let count = rd16(group, 4) as usize;
+        assert_eq!(count, 6);
+        assert_eq!(rd16(ico, 4) as usize, count);
+        for i in 0..count {
+            let id = rd16(group, 6 + 14 * i + 12);
+            assert!(
+                ids.contains(&id),
+                "group {group_id}: RT_ICON {id} out of range"
+            );
+            assert!(!seen.contains(&id), "RT_ICON {id} used by two groups");
+            seen.push(id);
+            // The member is the image of the matching .ico entry, byte for byte.
+            let e = 6 + 16 * i;
+            let (len, off) = (rd32(ico, e + 8) as usize, rd32(ico, e + 12) as usize);
+            assert_eq!(blob(rsrc::RT_ICON, id), &ico[off..off + len]);
+        }
+    }
+    assert_ne!(ICO, ICO_FORGED, "the two icons are different");
+    assert_eq!(seen.len(), 12);
+    let icons = leaves.iter().filter(|l| l.ty == rsrc::RT_ICON).count();
+    assert_eq!(icons, 12, "no stray RT_ICON");
 }
 
 #[test]
 fn icon_group_lists_every_size_and_images_match() {
     let mut r = rsrc::Resources::default();
-    r.add_icon(1, ICO).unwrap();
+    r.add_icon(1, 1, ICO).unwrap();
     let obj = r.to_coff(&rsrc::arch_for("x86_64").unwrap());
     let size = rd32(&obj, 20 + 16) as usize;
     let sec = &obj[60..60 + size];
@@ -308,6 +364,7 @@ mod win {
     extern "system" {
         fn GetObjectW(obj: *mut c_void, size: i32, out: *mut c_void) -> i32;
         fn DeleteObject(obj: *mut c_void) -> i32;
+        fn GetBitmapBits(bmp: *mut c_void, count: i32, out: *mut c_void) -> i32;
     }
 
     #[link(name = "version")]
@@ -400,12 +457,99 @@ mod win {
     }
 
     #[test]
+    fn group_icon_two_exists_and_every_icon_image_is_present() {
+        let m = Module::open();
+        let group = m.resource(RT_GROUP_ICON, 2).expect("RT_GROUP_ICON id 2");
+        let count = u16::from_le_bytes([group[4], group[5]]) as usize;
+        assert_eq!(count, 6);
+        for i in 0..count {
+            let id = u16::from_le_bytes([group[6 + 14 * i + 12], group[6 + 14 * i + 13]]);
+            assert!(
+                (7..=12).contains(&id),
+                "group 2 member {id} overlaps group 1"
+            );
+            assert!(
+                m.resource(RT_ICON, id as usize).is_some(),
+                "RT_ICON {id} missing"
+            );
+        }
+        assert!(m.resource(RT_GROUP_ICON, 3).is_none());
+    }
+
+    #[test]
+    fn group_one_is_the_rusted_icon_and_group_two_the_forged_one() {
+        let m = Module::open();
+        for (group_id, ico) in [(1, super::ICO), (2, super::ICO_FORGED)] {
+            let group = m.resource(RT_GROUP_ICON, group_id).unwrap();
+            for i in 0..6 {
+                let id = u16::from_le_bytes([group[6 + 14 * i + 12], group[6 + 14 * i + 13]]);
+                let e = 6 + 16 * i;
+                let rd =
+                    |at: usize| u32::from_le_bytes(ico[at..at + 4].try_into().unwrap()) as usize;
+                let (len, off) = (rd(e + 8), rd(e + 12));
+                assert_eq!(
+                    m.resource(RT_ICON, id as usize).unwrap(),
+                    &ico[off..off + len],
+                    "group {group_id} image {i} differs from its .ico"
+                );
+            }
+        }
+    }
+
+    /// Colour bitmap bits (BGRA) of the icon loaded from `group` at `size` px.
+    fn icon_pixels(m: &Module, group: usize, size: i32) -> Vec<u8> {
+        // SAFETY: `m.0` is a live module and `group` a MAKEINTRESOURCE group icon id.
+        let icon = unsafe { LoadImageW(m.0, group, IMAGE_ICON, size, size, 0) };
+        assert!(
+            !icon.is_null(),
+            "LoadImageW group {group} failed at {size} px"
+        );
+        let mut info = IconInfo {
+            is_icon: 0,
+            x_hotspot: 0,
+            y_hotspot: 0,
+            mask: null_mut(),
+            color: null_mut(),
+        };
+        // SAFETY: `icon` is live and `info` writable.
+        assert_ne!(unsafe { GetIconInfo(icon, &mut info) }, 0);
+        let mut buf = vec![0u8; (size * size * 4) as usize];
+        // SAFETY: `info.color` is a bitmap created by GetIconInfo; `buf` has room for the
+        // whole 32-bit bitmap. All handles are released once.
+        let got = unsafe {
+            let got = GetBitmapBits(info.color, buf.len() as i32, buf.as_mut_ptr().cast());
+            DeleteObject(info.color);
+            DeleteObject(info.mask);
+            DestroyIcon(icon);
+            got
+        };
+        assert_eq!(got as usize, buf.len(), "bitmap bits at {size} px");
+        buf
+    }
+
+    #[test]
+    fn both_groups_load_at_every_size_and_differ_from_each_other() {
+        let m = Module::open();
+        for size in [16, 32, 48, 256] {
+            let rusted = icon_pixels(&m, 1, size);
+            let forged = icon_pixels(&m, 2, size);
+            assert_ne!(rusted, forged, "groups 1 and 2 look the same at {size} px");
+        }
+    }
+
+    #[test]
     fn icon_loads_at_every_size_from_the_resource() {
         let m = Module::open();
-        for size in [16, 20, 24, 32, 48, 256] {
-            // SAFETY: `m.0` is a live module and 1 is MAKEINTRESOURCE(1), the group icon.
-            let icon = unsafe { LoadImageW(m.0, 1, IMAGE_ICON, size, size, 0) };
-            assert!(!icon.is_null(), "LoadImageW failed at {size} px");
+        for (group, size) in [1usize, 2]
+            .into_iter()
+            .flat_map(|g| [16, 20, 24, 32, 48, 256].map(move |s| (g, s)))
+        {
+            // SAFETY: `m.0` is a live module and `group` is MAKEINTRESOURCE(1 or 2).
+            let icon = unsafe { LoadImageW(m.0, group, IMAGE_ICON, size, size, 0) };
+            assert!(
+                !icon.is_null(),
+                "LoadImageW group {group} failed at {size} px"
+            );
             let mut info = IconInfo {
                 is_icon: 0,
                 x_hotspot: 0,

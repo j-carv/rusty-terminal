@@ -89,10 +89,16 @@ impl Resources {
         self.items.entry(ty).or_default().insert(id, data);
     }
 
-    /// Adds an `.ico` file as `RT_ICON` ids 1..=N plus one `RT_GROUP_ICON` with id `group_id`.
+    /// Adds an `.ico` file as `RT_ICON` ids `first_icon_id..first_icon_id+N` plus one
+    /// `RT_GROUP_ICON` with id `group_id`.
     /// The group directory is the ICONDIR with each 16-byte entry's file offset replaced by the
     /// 2-byte id of its `RT_ICON` resource (the 14-byte GRPICONDIRENTRY).
-    pub fn add_icon(&mut self, group_id: u16, ico: &[u8]) -> Result<(), String> {
+    pub fn add_icon(
+        &mut self,
+        group_id: u16,
+        first_icon_id: u16,
+        ico: &[u8],
+    ) -> Result<(), String> {
         if rd16(ico, 0)? != 0 || rd16(ico, 2)? != 1 {
             return Err("not an .ico file".into());
         }
@@ -108,7 +114,7 @@ impl Resources {
             let image = ico
                 .get(offset..offset + size)
                 .ok_or("icon image out of range")?;
-            let id = i + 1;
+            let id = first_icon_id + i;
             self.add(RT_ICON, id, image.to_vec());
             group.extend_from_slice(&ico[e..e + 12]); // w, h, colors, reserved, planes, bits, size
             put16(&mut group, id);

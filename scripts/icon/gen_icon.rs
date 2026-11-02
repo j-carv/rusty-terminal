@@ -1,4 +1,4 @@
-//! Generates `res/rterm.ico`, the Rusty icon: an original "rust" mark (a metal plate with a `>_`
+//! Generates the Rusty icons (`res/rterm-rusted.ico` and `res/rterm-forged.ico`): an original "rust" mark (a metal plate with a `>_`
 //! prompt in the Rusty Dark palette; no logo, letter or animal of any other product). Std only, no external tools. The output is committed, so builds never run it.
 //!
 //! ```text
@@ -7,7 +7,7 @@
 //! rustc --test scripts/icon/gen_icon.rs -o /tmp/gen_icon_test && /tmp/gen_icon_test
 //! ```
 //!
-//! Variants (the committed `res/rterm.ico` is `b`: `gen_icon b res/rterm.ico`):
+//! Variants (committed: `a` = `res/rterm-rusted.ico`, the default, group 1; `b` = `res/rterm-forged.ico`, group 2):
 //! - `a`: riveted oxidised plate: oxide-red to bright-rust gradient, bevelled edge, rust streaks,
 //!   four rivets, warm off-white prompt with a drop shadow.
 //! - `b`: forged iron: charred plate with a heat glow and cracks, glowing rust rim, prompt that
