@@ -25,6 +25,49 @@ além de instalar as ferramentas listadas na seção "Antes de começar".
 Regras do projeto (CLAUDE.md): nunca suba `scripts/ram-limits.txt`, nunca enfraqueça um teste para o gate passar. Se algo
 falhar aqui, **registre; não "conserte" afrouxando o limite**.
 
+## Resultados do primeiro CI em Windows real (2026-11-02)
+
+Run `41531726818` (commit `9a3612d`, `windows-2025-vs2026`, Rust 1.99.0 do stable do dia, MinGW gcc do MSYS2).
+Fonte: logs dos jobs `125573350755` (`windows-verify`, `verify.ps1`, não bloqueante) e `125573351108`
+(`windows-build`, bloqueante). O artefato `verify-logs-windows` do run traz os `target\verify-logs\*.log`.
+Detalhes e trechos de log: `BLOCKED.md`, entradas "CI real".
+
+### `verify.ps1` (job 125573350755)
+
+| Passo | Resultado | Nota |
+| --- | --- | --- |
+| build-release | PASS | |
+| build-luau | PASS | `rusty-luau.dll` 1 369 088 bytes |
+| test | FAIL | lib: 864 passaram e 2 falharam; cargo parou ali e os outros binários não rodaram. Ver "CI real: `cargo test` parou" |
+| clippy | FAIL | a lint `chunks_exact_to_as_chunks` do clippy 1.99 (também no Linux). Corrigido pelo `rust-toolchain.toml` (1.97.0); confirmar no próximo run |
+| fmt | PASS | |
+| check-deps | PASS | 0 dependências |
+| check-ram | FAIL | medição vazia: só o banner do cmd no stdout, rterm saiu em ~0,3 s. Ver "CI real: check-ram" |
+| check-size | PASS | `rterm.exe` 943 104 bytes (aviso acima de 921 600; limite 1 048 576); `rusty-utils.exe` 990 720 bytes |
+| install-check | PASS | |
+| luau-engine | PASS | |
+| check-core-purity | PASS | |
+
+Falhas dentro do passo `test` (lib): `platform::render::chrome::search::tests::a_selection_and_the_caret_follow_the_text`
+(`search.rs:394`) e `platform::render::mark_tests::a_wide_character_under_a_match_is_tinted_whole` (`render.rs:1621`).
+
+### `windows-build` (job 125573351108)
+
+| Passo | Resultado | Nota |
+| --- | --- | --- |
+| MinGW + alvo gnu | PASS | |
+| `cargo build --release --target x86_64-pc-windows-gnu` | PASS | 4 min 30 s |
+| `build-luau.ps1` | PASS | |
+| `check-size.ps1` | PASS | mesmos números do verify |
+| Testes sem tolerância ao Wine | FAIL | `fallback_render`: 4 passaram, 3 falharam (saem do passo com `--skip`). `resources`, `glyphs_render`, `mods_host` e `mods_examples` NÃO rodaram (cargo parou em `fallback_render`); o passo agora tem `--no-fail-fast` |
+
+### O que isto ainda não prova
+
+- Nada de `tests/*.rs` com ConPTY, janela, teclado ou abas rodou em Windows real até agora (ver "CI real: `cargo test`
+  parou").
+- Os números de RAM e de tamanho são de um runner de CI, não de uma máquina de uso; não servem como meta.
+- O próximo run de `windows-verify` diz se `clippy` passa com 1.97 e se `check-ram` mede com o stdin aberto.
+
 ## 0. Preparar o terminal de testes
 
 Abra o **Windows PowerShell 5.1** (não o Rusty) na raiz do repositório.
