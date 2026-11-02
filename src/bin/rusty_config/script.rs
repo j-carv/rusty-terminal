@@ -123,7 +123,8 @@ fn named_or_char(name: &str) -> Result<Key, String> {
 /// The scripts behind `--demo <name>`: each reaches one screen from a fresh start.
 pub fn demo(name: &str) -> Option<&'static str> {
     Some(match name {
-        "main" => "",
+        "main" => "3,down,down",
+        "theme" => "",
         "themes" => "enter",
         "color" => "down,enter",
         "font" => "3,enter",
@@ -224,6 +225,7 @@ mod tests {
     fn every_demo_script_parses() {
         for name in [
             "main",
+            "theme",
             "themes",
             "color",
             "font",

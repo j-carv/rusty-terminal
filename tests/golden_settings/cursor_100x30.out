@@ -9,8 +9,8 @@ cursor 29,99 pending-wrap
  ╭──────────────────────╮ ╭─ Cursor ──────────────────────────────────────────────────────── 1/2 ─╮
  │                      │ │                                                                       │
  │  ◐ Theme & colors    │ │▌   Shape                               Block   Bar   Underline        │
- │                      │ │  ◆ Blink                              ●━━  Off                        │
- │  ▦ ANSI palette      │ │                                                                       │
+ │                      │ │                                                                       │
+ │  ▦ ANSI palette      │ │  ◆ Blink                              ●━━  Off                        │
  │                      │ │                                                                       │
  │  A Font           ◆1 │ │                                                                       │
  │                      │ │                                                                       │
@@ -133,15 +133,7 @@ r8 c2-23 fg=#0f1115 bg=#0f1115
 r8 c24 fg=#2a2f38 bg=#0f1115
 r8 c25 fg=#16181d bg=#16181d
 r8 c26 fg=#e8743b bg=#0f1115
-r8 c27-28 fg=#0f1115 bg=#0f1115
-r8 c29 fg=#e8743b bg=#0f1115
-r8 c30 fg=#0f1115 bg=#0f1115
-r8 c31-35 fg=#d7dae0 bg=#0f1115
-r8 c36-65 fg=#0f1115 bg=#0f1115
-r8 c66-68 fg=#8b93a1 bg=#0f1115 bold
-r8 c69-70 fg=#0f1115 bg=#0f1115
-r8 c71-73 fg=#8b93a1 bg=#0f1115
-r8 c74-97 fg=#0f1115 bg=#0f1115
+r8 c27-97 fg=#0f1115 bg=#0f1115
 r8 c98 fg=#e8743b bg=#0f1115
 r8 c99 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
@@ -154,7 +146,15 @@ r9 c18-23 fg=#0f1115 bg=#0f1115
 r9 c24 fg=#2a2f38 bg=#0f1115
 r9 c25 fg=#16181d bg=#16181d
 r9 c26 fg=#e8743b bg=#0f1115
-r9 c27-97 fg=#0f1115 bg=#0f1115
+r9 c27-28 fg=#0f1115 bg=#0f1115
+r9 c29 fg=#e8743b bg=#0f1115
+r9 c30 fg=#0f1115 bg=#0f1115
+r9 c31-35 fg=#d7dae0 bg=#0f1115
+r9 c36-65 fg=#0f1115 bg=#0f1115
+r9 c66-68 fg=#8b93a1 bg=#0f1115 bold
+r9 c69-70 fg=#0f1115 bg=#0f1115
+r9 c71-73 fg=#8b93a1 bg=#0f1115
+r9 c74-97 fg=#0f1115 bg=#0f1115
 r9 c98 fg=#e8743b bg=#0f1115
 r9 c99 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d

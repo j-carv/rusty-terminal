@@ -31,8 +31,8 @@ rusty-config: edit the Rusty settings
 
 Usage: rusty-config [options]
   --config <path>    config file (default: $RUSTY_CONFIG, or the Rusty config folder)
-  --demo <screen>    open already on a screen: main, themes, color, font, edit, capture,
-                     conflict, search, confirm, help, light, shortcuts
+  --demo <screen>    open already on a screen: main, theme, themes, color, font, edit,
+                     capture, conflict, search, confirm, help, light, shortcuts
   --script <events>  headless: apply comma-separated events (see script.rs), then exit
   --size <WxH>       terminal size for --script and --dump (default 100x30)
   --dump             with --script: print the final screen as text

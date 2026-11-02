@@ -3,7 +3,7 @@
 //! same [`Painter`].
 
 use super::app::{slider_span, App, Focus, Hit, Hits, Mode, ToastKind};
-use super::layout::Layout;
+use super::layout::{row_step, Layout};
 use super::palette::Ui;
 use super::screen::{Buffer, Rect, Style};
 use rterm::core::chrome::palette::blend;
@@ -281,10 +281,12 @@ impl Painter<'_> {
 
     fn rows(&mut self, rows: &[&'static Setting]) {
         let list = self.layout.list;
+        let step = row_step(list.h, rows.len());
         let visible = list.h.min(rows.len().saturating_sub(self.app.scroll));
-        for k in 0..visible {
+        let shown = if step == 2 { rows.len() } else { visible };
+        for k in 0..shown {
             let index = self.app.scroll + k;
-            self.row(index, rows[index], list.y + k);
+            self.row(index, rows[index], list.y + k * step);
         }
         self.scrollbar(rows.len());
     }

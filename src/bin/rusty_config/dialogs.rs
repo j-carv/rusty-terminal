@@ -216,7 +216,7 @@ impl Painter<'_> {
             rgb[channel] = (i * 255 / (track.w - 1)) as u8;
             let tone = Rgb::new(rgb[0], rgb[1], rgb[2]);
             let (ch, style) = if i == knob {
-                ('●', Style::new(ui.fg).bold().on(tone))
+                ('●', Style::new(ui.fg).bold().on(ui.panel))
             } else {
                 ('━', Style::new(tone).on(ui.panel))
             };

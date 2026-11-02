@@ -5,10 +5,10 @@ cursor 17,59 pending-wrap
   ‹ ▢ Window ›                             ○ ○ ○ ○ ● ○ ○ ○
  ╭─ Window ───────────────────────────────────────── 1/3 ─╮
  │▌   Columns                   ━●────────────  120 cols  │
+ │                                                        │
  │    Rows                      ━●─────────────  30 rows  │
+ │                                                        │
  │    Padding                   ━●──────────────  4 px    │
- │                                                        │
- │                                                        │
  │                                                        │
  │                                                        │
  │                                                        │
@@ -75,28 +75,20 @@ r3 c58 fg=#e8743b bg=#0f1115
 r3 c59 fg=#16181d bg=#16181d
 r4 c0 fg=#16181d bg=#16181d
 r4 c1 fg=#e8743b bg=#0f1115
-r4 c2-5 fg=#0f1115 bg=#0f1115
-r4 c6-9 fg=#d7dae0 bg=#0f1115
-r4 c10-31 fg=#0f1115 bg=#0f1115
-r4 c32 fg=#e8743b bg=#0f1115
-r4 c33 fg=#e8743b bg=#0f1115 bold
-r4 c34-46 fg=#3b3f46 bg=#0f1115
-r4 c47-48 fg=#0f1115 bg=#0f1115
-r4 c49-55 fg=#d7dae0 bg=#0f1115 bold
-r4 c56-57 fg=#0f1115 bg=#0f1115
+r4 c2-57 fg=#0f1115 bg=#0f1115
 r4 c58 fg=#e8743b bg=#0f1115
 r4 c59 fg=#16181d bg=#16181d
 r5 c0 fg=#16181d bg=#16181d
 r5 c1 fg=#e8743b bg=#0f1115
 r5 c2-5 fg=#0f1115 bg=#0f1115
-r5 c6-12 fg=#d7dae0 bg=#0f1115
-r5 c13-31 fg=#0f1115 bg=#0f1115
+r5 c6-9 fg=#d7dae0 bg=#0f1115
+r5 c10-31 fg=#0f1115 bg=#0f1115
 r5 c32 fg=#e8743b bg=#0f1115
 r5 c33 fg=#e8743b bg=#0f1115 bold
-r5 c34-47 fg=#3b3f46 bg=#0f1115
-r5 c48-49 fg=#0f1115 bg=#0f1115
-r5 c50-53 fg=#d7dae0 bg=#0f1115 bold
-r5 c54-57 fg=#0f1115 bg=#0f1115
+r5 c34-46 fg=#3b3f46 bg=#0f1115
+r5 c47-48 fg=#0f1115 bg=#0f1115
+r5 c49-55 fg=#d7dae0 bg=#0f1115 bold
+r5 c56-57 fg=#0f1115 bg=#0f1115
 r5 c58 fg=#e8743b bg=#0f1115
 r5 c59 fg=#16181d bg=#16181d
 r6 c0 fg=#16181d bg=#16181d
@@ -106,7 +98,15 @@ r6 c58 fg=#e8743b bg=#0f1115
 r6 c59 fg=#16181d bg=#16181d
 r7 c0 fg=#16181d bg=#16181d
 r7 c1 fg=#e8743b bg=#0f1115
-r7 c2-57 fg=#0f1115 bg=#0f1115
+r7 c2-5 fg=#0f1115 bg=#0f1115
+r7 c6-12 fg=#d7dae0 bg=#0f1115
+r7 c13-31 fg=#0f1115 bg=#0f1115
+r7 c32 fg=#e8743b bg=#0f1115
+r7 c33 fg=#e8743b bg=#0f1115 bold
+r7 c34-47 fg=#3b3f46 bg=#0f1115
+r7 c48-49 fg=#0f1115 bg=#0f1115
+r7 c50-53 fg=#d7dae0 bg=#0f1115 bold
+r7 c54-57 fg=#0f1115 bg=#0f1115
 r7 c58 fg=#e8743b bg=#0f1115
 r7 c59 fg=#16181d bg=#16181d
 r8 c0 fg=#16181d bg=#16181d

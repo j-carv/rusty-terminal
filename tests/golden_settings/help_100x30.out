@@ -9,14 +9,14 @@ cursor 29,99 pending-wrap
  ╭──────────────────────╮ ╭─ Theme & colors ──────────────────────────────────────────────── 1/5 ─╮
  │                      │ │                                                                       │
  │▌ ◐ Theme & colors   ╭─ Keyboard ─────────────────────────────────────────╮███████              │
- │                     │                                                    │ccc                  │
- │  ▦ ANSI palette     │  ↑ ↓   j k       Move                              │c0c                  │
- │                     │  ← →   h l       Adjust, or switch list            │fff                  │
- │  A Font           ◆1│  Shift ← →       Adjust in big steps               │f78                  │
+ │                     │                                                    │                     │
+ │  ▦ ANSI palette     │  ↑ ↓   j k       Move                              │ccc                  │
+ │                     │  ← →   h l       Adjust, or switch list            │                     │
+ │  A Font           ◆1│  Shift ← →       Adjust in big steps               │c0c                  │
  │                     │  Tab             Switch sidebar and list           │                     │
- │  ▮ Cursor         ◆1│  Enter  Space    Edit or toggle                    │                     │
+ │  ▮ Cursor         ◆1│  Enter  Space    Edit or toggle                    │fff                  │
  │                     │  Backspace       Reset to default                  │                     │
- │  ▢ Window           │  /               Search all settings               │                     │
+ │  ▢ Window           │  /               Search all settings               │f78                  │
  │                     │  1 – 8           Jump to a category                │                     │
  │  ↕ Scrolling        │  Ctrl+S          Save                              │                     │
  │                     │  Esc  q          Quit                              │                     │
@@ -132,8 +132,7 @@ r8 c2-22 fg=#08090b bg=#08090b
 r8 c23 fg=#e8743b bg=#0f1115
 r8 c24-75 fg=#0f1115 bg=#0f1115
 r8 c76 fg=#e8743b bg=#0f1115
-r8 c77-79 fg=#727377 bg=#08090b
-r8 c80-97 fg=#08090b bg=#08090b
+r8 c77-97 fg=#08090b bg=#08090b
 r8 c98 fg=#16191e bg=#08090b
 r8 c99 fg=#0c0d0f bg=#0c0d0f
 r9 c0 fg=#0c0d0f bg=#0c0d0f
@@ -164,8 +163,7 @@ r10 c35-41 fg=#0f1115 bg=#0f1115
 r10 c42-63 fg=#8b93a1 bg=#0f1115
 r10 c64-75 fg=#0f1115 bg=#0f1115
 r10 c76 fg=#e8743b bg=#0f1115
-r10 c77-79 fg=#727377 bg=#08090b
-r10 c80-97 fg=#08090b bg=#08090b
+r10 c77-97 fg=#08090b bg=#08090b
 r10 c98 fg=#16191e bg=#08090b
 r10 c99 fg=#0c0d0f bg=#0c0d0f
 r11 c0 fg=#0c0d0f bg=#0c0d0f
@@ -215,7 +213,8 @@ r13 c38-41 fg=#0f1115 bg=#0f1115
 r13 c42-55 fg=#8b93a1 bg=#0f1115
 r13 c56-75 fg=#0f1115 bg=#0f1115
 r13 c76 fg=#e8743b bg=#0f1115
-r13 c77-97 fg=#08090b bg=#08090b
+r13 c77-79 fg=#727377 bg=#08090b
+r13 c80-97 fg=#08090b bg=#08090b
 r13 c98 fg=#16191e bg=#08090b
 r13 c99 fg=#0c0d0f bg=#0c0d0f
 r14 c0 fg=#0c0d0f bg=#0c0d0f
@@ -245,7 +244,8 @@ r15 c27-41 fg=#0f1115 bg=#0f1115
 r15 c42-60 fg=#8b93a1 bg=#0f1115
 r15 c61-75 fg=#0f1115 bg=#0f1115
 r15 c76 fg=#e8743b bg=#0f1115
-r15 c77-97 fg=#08090b bg=#08090b
+r15 c77-79 fg=#727377 bg=#08090b
+r15 c80-97 fg=#08090b bg=#08090b
 r15 c98 fg=#16191e bg=#08090b
 r15 c99 fg=#0c0d0f bg=#0c0d0f
 r16 c0 fg=#0c0d0f bg=#0c0d0f

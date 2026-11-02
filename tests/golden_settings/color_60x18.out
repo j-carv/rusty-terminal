@@ -5,8 +5,8 @@ cursor 17,59 pending-wrap
   ‹ ◐ Theme & colors ›                     ● ○ ○ ○ ○ ○ ○ ○
  ╭─ T╭─ Color — Text ─────────────────────────────────╮5 ─╮
  │   │                                                │   │
- │▌  │                                                │   │
- │   │                    #cccccc                     │   │
+ │   │                                                │   │
+ │▌  │                    #cccccc                     │   │
  │   │                                                │   │
  │   │                                                │   │
  │   │ ▸ R  ━━━━━━━━━━━━━━━━━━━━━━━━━━━●━━━━━━━  204  │   │
@@ -72,19 +72,19 @@ r3 c58 fg=#16191e bg=#08090b
 r3 c59 fg=#0c0d0f bg=#0c0d0f
 r4 c0 fg=#0c0d0f bg=#0c0d0f
 r4 c1 fg=#16191e bg=#08090b
-r4 c2 fg=#7b3d1f bg=#101316
-r4 c3-4 fg=#08090b bg=#101316
+r4 c2-4 fg=#08090b bg=#08090b
 r4 c5 fg=#e8743b bg=#0f1115
 r4 c6-7 fg=#0f1115 bg=#0f1115
 r4 c8-21 fg=#cccccc bg=#cccccc
 r4 c22-53 fg=#0f1115 bg=#0f1115
 r4 c54 fg=#e8743b bg=#0f1115
-r4 c55-57 fg=#08090b bg=#101316
+r4 c55-57 fg=#08090b bg=#08090b
 r4 c58 fg=#16191e bg=#08090b
 r4 c59 fg=#0c0d0f bg=#0c0d0f
 r5 c0 fg=#0c0d0f bg=#0c0d0f
 r5 c1 fg=#16191e bg=#08090b
-r5 c2-4 fg=#08090b bg=#08090b
+r5 c2 fg=#7b3d1f bg=#101316
+r5 c3-4 fg=#08090b bg=#101316
 r5 c5 fg=#e8743b bg=#0f1115
 r5 c6-7 fg=#0f1115 bg=#0f1115
 r5 c8-21 fg=#cccccc bg=#cccccc
@@ -94,7 +94,7 @@ r5 c26-32 fg=#d7dae0 bg=#1f232a
 r5 c33-50 fg=#0f1115 bg=#1f232a
 r5 c51-53 fg=#0f1115 bg=#0f1115
 r5 c54 fg=#e8743b bg=#0f1115
-r5 c55-57 fg=#08090b bg=#08090b
+r5 c55-57 fg=#08090b bg=#101316
 r5 c58 fg=#16191e bg=#08090b
 r5 c59 fg=#0c0d0f bg=#0c0d0f
 r6 c0 fg=#0c0d0f bg=#0c0d0f
@@ -153,7 +153,7 @@ r8 c35 fg=#accccc bg=#0f1115
 r8 c36 fg=#b4cccc bg=#0f1115
 r8 c37 fg=#bbcccc bg=#0f1115
 r8 c38 fg=#c3cccc bg=#0f1115
-r8 c39 fg=#d7dae0 bg=#cacccc bold
+r8 c39 fg=#d7dae0 bg=#0f1115 bold
 r8 c40 fg=#d2cccc bg=#0f1115
 r8 c41 fg=#d9cccc bg=#0f1115
 r8 c42 fg=#e1cccc bg=#0f1115
@@ -202,7 +202,7 @@ r9 c35 fg=#ccaccc bg=#0f1115
 r9 c36 fg=#ccb4cc bg=#0f1115
 r9 c37 fg=#ccbbcc bg=#0f1115
 r9 c38 fg=#ccc3cc bg=#0f1115
-r9 c39 fg=#d7dae0 bg=#cccacc bold
+r9 c39 fg=#d7dae0 bg=#0f1115 bold
 r9 c40 fg=#ccd2cc bg=#0f1115
 r9 c41 fg=#ccd9cc bg=#0f1115
 r9 c42 fg=#cce1cc bg=#0f1115
@@ -251,7 +251,7 @@ r10 c35 fg=#ccccac bg=#0f1115
 r10 c36 fg=#ccccb4 bg=#0f1115
 r10 c37 fg=#ccccbb bg=#0f1115
 r10 c38 fg=#ccccc3 bg=#0f1115
-r10 c39 fg=#d7dae0 bg=#ccccca bold
+r10 c39 fg=#d7dae0 bg=#0f1115 bold
 r10 c40 fg=#ccccd2 bg=#0f1115
 r10 c41 fg=#ccccd9 bg=#0f1115
 r10 c42 fg=#cccce1 bg=#0f1115

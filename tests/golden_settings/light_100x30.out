@@ -9,14 +9,14 @@ cursor 29,99 pending-wrap
  ╭──────────────────────╮ ╭─ Theme & colors ──────────────────────────────────────────────── 1/5 ─╮
  │                      │ │                                                                       │
  │▌ ◐ Theme & colors ◆1 │ │▌ ◆ Theme                              Rusty Light  ████████           │
- │                      │ │    Text                               ▐████▌ #1f2328                  │
- │  ▦ ANSI palette      │ │    Background                         ▐████▌ #fafaf8                  │
- │                      │ │    Cursor color                       ▐████▌ #c4521a                  │
- │  A Font           ◆1 │ │    Selection color                    ▐████▌ #ecd0c0                  │
  │                      │ │                                                                       │
- │  ▮ Cursor         ◆1 │ │                                                                       │
+ │  ▦ ANSI palette      │ │    Text                               ▐████▌ #1f2328                  │
  │                      │ │                                                                       │
- │  ▢ Window            │ │                                                                       │
+ │  A Font           ◆1 │ │    Background                         ▐████▌ #fafaf8                  │
+ │                      │ │                                                                       │
+ │  ▮ Cursor         ◆1 │ │    Cursor color                       ▐████▌ #c4521a                  │
+ │                      │ │                                                                       │
+ │  ▢ Window            │ │    Selection color                    ▐████▌ #ecd0c0                  │
  │                      │ │                                                                       │
  │  ↕ Scrolling         │ │                                                                       │
  │                      │ │                                                                       │
@@ -143,13 +143,7 @@ r8 c2-23 fg=#e6e8ec bg=#e6e8ec
 r8 c24 fg=#d0d4db bg=#e6e8ec
 r8 c25 fg=#fafaf8 bg=#fafaf8
 r8 c26 fg=#c4521a bg=#e6e8ec
-r8 c27-30 fg=#e6e8ec bg=#e6e8ec
-r8 c31-34 fg=#1f2328 bg=#e6e8ec
-r8 c35-65 fg=#e6e8ec bg=#e6e8ec
-r8 c66-71 fg=#1f2328 bg=#e6e8ec
-r8 c72 fg=#e6e8ec bg=#e6e8ec
-r8 c73-79 fg=#1f2328 bg=#e6e8ec
-r8 c80-97 fg=#e6e8ec bg=#e6e8ec
+r8 c27-97 fg=#e6e8ec bg=#e6e8ec
 r8 c98 fg=#c4521a bg=#e6e8ec
 r8 c99 fg=#fafaf8 bg=#fafaf8
 r9 c0 fg=#fafaf8 bg=#fafaf8
@@ -163,9 +157,9 @@ r9 c24 fg=#d0d4db bg=#e6e8ec
 r9 c25 fg=#fafaf8 bg=#fafaf8
 r9 c26 fg=#c4521a bg=#e6e8ec
 r9 c27-30 fg=#e6e8ec bg=#e6e8ec
-r9 c31-40 fg=#1f2328 bg=#e6e8ec
-r9 c41-65 fg=#e6e8ec bg=#e6e8ec
-r9 c66-71 fg=#fafaf8 bg=#e6e8ec
+r9 c31-34 fg=#1f2328 bg=#e6e8ec
+r9 c35-65 fg=#e6e8ec bg=#e6e8ec
+r9 c66-71 fg=#1f2328 bg=#e6e8ec
 r9 c72 fg=#e6e8ec bg=#e6e8ec
 r9 c73-79 fg=#1f2328 bg=#e6e8ec
 r9 c80-97 fg=#e6e8ec bg=#e6e8ec
@@ -177,13 +171,7 @@ r10 c2-23 fg=#e6e8ec bg=#e6e8ec
 r10 c24 fg=#d0d4db bg=#e6e8ec
 r10 c25 fg=#fafaf8 bg=#fafaf8
 r10 c26 fg=#c4521a bg=#e6e8ec
-r10 c27-30 fg=#e6e8ec bg=#e6e8ec
-r10 c31-42 fg=#1f2328 bg=#e6e8ec
-r10 c43-65 fg=#e6e8ec bg=#e6e8ec
-r10 c66-71 fg=#c4521a bg=#e6e8ec
-r10 c72 fg=#e6e8ec bg=#e6e8ec
-r10 c73-79 fg=#1f2328 bg=#e6e8ec
-r10 c80-97 fg=#e6e8ec bg=#e6e8ec
+r10 c27-97 fg=#e6e8ec bg=#e6e8ec
 r10 c98 fg=#c4521a bg=#e6e8ec
 r10 c99 fg=#fafaf8 bg=#fafaf8
 r11 c0 fg=#fafaf8 bg=#fafaf8
@@ -199,9 +187,9 @@ r11 c24 fg=#d0d4db bg=#e6e8ec
 r11 c25 fg=#fafaf8 bg=#fafaf8
 r11 c26 fg=#c4521a bg=#e6e8ec
 r11 c27-30 fg=#e6e8ec bg=#e6e8ec
-r11 c31-45 fg=#1f2328 bg=#e6e8ec
-r11 c46-65 fg=#e6e8ec bg=#e6e8ec
-r11 c66-71 fg=#ecd0c0 bg=#e6e8ec
+r11 c31-40 fg=#1f2328 bg=#e6e8ec
+r11 c41-65 fg=#e6e8ec bg=#e6e8ec
+r11 c66-71 fg=#fafaf8 bg=#e6e8ec
 r11 c72 fg=#e6e8ec bg=#e6e8ec
 r11 c73-79 fg=#1f2328 bg=#e6e8ec
 r11 c80-97 fg=#e6e8ec bg=#e6e8ec
@@ -228,7 +216,13 @@ r13 c23 fg=#e6e8ec bg=#e6e8ec
 r13 c24 fg=#d0d4db bg=#e6e8ec
 r13 c25 fg=#fafaf8 bg=#fafaf8
 r13 c26 fg=#c4521a bg=#e6e8ec
-r13 c27-97 fg=#e6e8ec bg=#e6e8ec
+r13 c27-30 fg=#e6e8ec bg=#e6e8ec
+r13 c31-42 fg=#1f2328 bg=#e6e8ec
+r13 c43-65 fg=#e6e8ec bg=#e6e8ec
+r13 c66-71 fg=#c4521a bg=#e6e8ec
+r13 c72 fg=#e6e8ec bg=#e6e8ec
+r13 c73-79 fg=#1f2328 bg=#e6e8ec
+r13 c80-97 fg=#e6e8ec bg=#e6e8ec
 r13 c98 fg=#c4521a bg=#e6e8ec
 r13 c99 fg=#fafaf8 bg=#fafaf8
 r14 c0 fg=#fafaf8 bg=#fafaf8
@@ -250,7 +244,13 @@ r15 c12-23 fg=#e6e8ec bg=#e6e8ec
 r15 c24 fg=#d0d4db bg=#e6e8ec
 r15 c25 fg=#fafaf8 bg=#fafaf8
 r15 c26 fg=#c4521a bg=#e6e8ec
-r15 c27-97 fg=#e6e8ec bg=#e6e8ec
+r15 c27-30 fg=#e6e8ec bg=#e6e8ec
+r15 c31-45 fg=#1f2328 bg=#e6e8ec
+r15 c46-65 fg=#e6e8ec bg=#e6e8ec
+r15 c66-71 fg=#ecd0c0 bg=#e6e8ec
+r15 c72 fg=#e6e8ec bg=#e6e8ec
+r15 c73-79 fg=#1f2328 bg=#e6e8ec
+r15 c80-97 fg=#e6e8ec bg=#e6e8ec
 r15 c98 fg=#c4521a bg=#e6e8ec
 r15 c99 fg=#fafaf8 bg=#fafaf8
 r16 c0 fg=#fafaf8 bg=#fafaf8

@@ -5,14 +5,14 @@ cursor 17,59 pending-wrap
   ‹ ◐ Theme & colors ›                     ● ○ ○ ○ ○ ○ ○ ○
  ╭─ Theme & colors ───────────────────────────────── 1/5 ─╮
  │▌   Theme                     Campbell  ████████        │
+ │                                                        │
  │    Text                      ▐████▌ #cccccc            │
+ │                                                        │
  │    Background                ▐████▌ #0c0c0c            │
+ │                                                        │
  │    Cursor color              ▐████▌ #ffffff            │
+ │                                                        │
  │    Selection color           ▐████▌ #264f78            │
- │                                                        │
- │                                                        │
- │                                                        │
- │                                                        │
  │                                                        │
  │                                                        │
  ├────────────────────────────────────────────────────────┤
@@ -80,21 +80,15 @@ r3 c58 fg=#2a2f38 bg=#0f1115
 r3 c59 fg=#16181d bg=#16181d
 r4 c0 fg=#16181d bg=#16181d
 r4 c1 fg=#2a2f38 bg=#0f1115
-r4 c2-5 fg=#0f1115 bg=#0f1115
-r4 c6-9 fg=#d7dae0 bg=#0f1115
-r4 c10-31 fg=#0f1115 bg=#0f1115
-r4 c32-37 fg=#cccccc bg=#0f1115
-r4 c38 fg=#0f1115 bg=#0f1115
-r4 c39-45 fg=#d7dae0 bg=#0f1115
-r4 c46-57 fg=#0f1115 bg=#0f1115
+r4 c2-57 fg=#0f1115 bg=#0f1115
 r4 c58 fg=#2a2f38 bg=#0f1115
 r4 c59 fg=#16181d bg=#16181d
 r5 c0 fg=#16181d bg=#16181d
 r5 c1 fg=#2a2f38 bg=#0f1115
 r5 c2-5 fg=#0f1115 bg=#0f1115
-r5 c6-15 fg=#d7dae0 bg=#0f1115
-r5 c16-31 fg=#0f1115 bg=#0f1115
-r5 c32-37 fg=#0c0c0c bg=#0f1115
+r5 c6-9 fg=#d7dae0 bg=#0f1115
+r5 c10-31 fg=#0f1115 bg=#0f1115
+r5 c32-37 fg=#cccccc bg=#0f1115
 r5 c38 fg=#0f1115 bg=#0f1115
 r5 c39-45 fg=#d7dae0 bg=#0f1115
 r5 c46-57 fg=#0f1115 bg=#0f1115
@@ -102,21 +96,15 @@ r5 c58 fg=#2a2f38 bg=#0f1115
 r5 c59 fg=#16181d bg=#16181d
 r6 c0 fg=#16181d bg=#16181d
 r6 c1 fg=#2a2f38 bg=#0f1115
-r6 c2-5 fg=#0f1115 bg=#0f1115
-r6 c6-17 fg=#d7dae0 bg=#0f1115
-r6 c18-31 fg=#0f1115 bg=#0f1115
-r6 c32-37 fg=#ffffff bg=#0f1115
-r6 c38 fg=#0f1115 bg=#0f1115
-r6 c39-45 fg=#d7dae0 bg=#0f1115
-r6 c46-57 fg=#0f1115 bg=#0f1115
+r6 c2-57 fg=#0f1115 bg=#0f1115
 r6 c58 fg=#2a2f38 bg=#0f1115
 r6 c59 fg=#16181d bg=#16181d
 r7 c0 fg=#16181d bg=#16181d
 r7 c1 fg=#2a2f38 bg=#0f1115
 r7 c2-5 fg=#0f1115 bg=#0f1115
-r7 c6-20 fg=#d7dae0 bg=#0f1115
-r7 c21-31 fg=#0f1115 bg=#0f1115
-r7 c32-37 fg=#264f78 bg=#0f1115
+r7 c6-15 fg=#d7dae0 bg=#0f1115
+r7 c16-31 fg=#0f1115 bg=#0f1115
+r7 c32-37 fg=#0c0c0c bg=#0f1115
 r7 c38 fg=#0f1115 bg=#0f1115
 r7 c39-45 fg=#d7dae0 bg=#0f1115
 r7 c46-57 fg=#0f1115 bg=#0f1115
@@ -129,7 +117,13 @@ r8 c58 fg=#2a2f38 bg=#0f1115
 r8 c59 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
 r9 c1 fg=#2a2f38 bg=#0f1115
-r9 c2-57 fg=#0f1115 bg=#0f1115
+r9 c2-5 fg=#0f1115 bg=#0f1115
+r9 c6-17 fg=#d7dae0 bg=#0f1115
+r9 c18-31 fg=#0f1115 bg=#0f1115
+r9 c32-37 fg=#ffffff bg=#0f1115
+r9 c38 fg=#0f1115 bg=#0f1115
+r9 c39-45 fg=#d7dae0 bg=#0f1115
+r9 c46-57 fg=#0f1115 bg=#0f1115
 r9 c58 fg=#2a2f38 bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
@@ -139,7 +133,13 @@ r10 c58 fg=#2a2f38 bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d
 r11 c0 fg=#16181d bg=#16181d
 r11 c1 fg=#2a2f38 bg=#0f1115
-r11 c2-57 fg=#0f1115 bg=#0f1115
+r11 c2-5 fg=#0f1115 bg=#0f1115
+r11 c6-20 fg=#d7dae0 bg=#0f1115
+r11 c21-31 fg=#0f1115 bg=#0f1115
+r11 c32-37 fg=#264f78 bg=#0f1115
+r11 c38 fg=#0f1115 bg=#0f1115
+r11 c39-45 fg=#d7dae0 bg=#0f1115
+r11 c46-57 fg=#0f1115 bg=#0f1115
 r11 c58 fg=#2a2f38 bg=#0f1115
 r11 c59 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d

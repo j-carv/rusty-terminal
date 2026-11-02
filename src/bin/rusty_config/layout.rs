@@ -35,6 +35,15 @@ pub struct Layout {
     pub status: Rect,
 }
 
+/// Rows between settings: 2 (a blank row between them) when every setting still fits, else 1.
+pub fn row_step(list_h: usize, count: usize) -> usize {
+    if count > 1 && 2 * count - 1 <= list_h {
+        2
+    } else {
+        1
+    }
+}
+
 /// The layout for `w` x `h`, or `None` below [`MIN_SIZE`].
 pub fn compute(w: usize, h: usize) -> Option<Layout> {
     if w < MIN_SIZE.0 || h < MIN_SIZE.1 {
@@ -89,6 +98,16 @@ pub fn compute(w: usize, h: usize) -> Option<Layout> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_lists_get_a_blank_row_between_settings() {
+        assert_eq!(row_step(19, 5), 2);
+        assert_eq!(row_step(19, 10), 2);
+        assert_eq!(row_step(19, 11), 1);
+        assert_eq!(row_step(19, 1), 1);
+        assert_eq!(row_step(11, 7), 1);
+        assert_eq!(row_step(11, 6), 2);
+    }
 
     #[test]
     fn too_small_has_no_layout() {

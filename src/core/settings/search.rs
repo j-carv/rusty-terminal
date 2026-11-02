@@ -30,8 +30,9 @@ fn folded(text: &str) -> Vec<char> {
     text.chars().map(fold).collect()
 }
 
-/// Matches `word` as a subsequence of `text`. Returns the score and the matched positions.
-fn match_word(word: &[char], text: &[char]) -> Option<(i32, Vec<usize>)> {
+/// Matches `word` in `text`: as a substring, or (unless `exact`) as a subsequence. Returns the
+/// score and the matched positions.
+fn match_word(word: &[char], text: &[char], exact: bool) -> Option<(i32, Vec<usize>)> {
     if word.is_empty() {
         return Some((0, Vec::new()));
     }
@@ -42,6 +43,9 @@ fn match_word(word: &[char], text: &[char]) -> Option<(i32, Vec<usize>)> {
         let bonus = if at_boundary { 40 } else { 20 };
         let score = 100 + bonus - start as i32;
         return Some((score, (start..start + word.len()).collect()));
+    }
+    if exact {
+        return None;
     }
     let mut positions = Vec::with_capacity(word.len());
     let mut from = 0;
@@ -55,12 +59,12 @@ fn match_word(word: &[char], text: &[char]) -> Option<(i32, Vec<usize>)> {
 }
 
 /// Score of `query` against one field: the sum over its words, or `None` if a word fails.
-fn match_field(words: &[Vec<char>], text: &str) -> Option<(i32, Vec<usize>)> {
+fn match_field(words: &[Vec<char>], text: &str, exact: bool) -> Option<(i32, Vec<usize>)> {
     let text = folded(text);
     let mut total = 0;
     let mut marks = Vec::new();
     for word in words {
-        let (score, positions) = match_word(word, &text)?;
+        let (score, positions) = match_word(word, &text, exact)?;
         total += score;
         marks.extend(positions);
     }
@@ -84,7 +88,7 @@ fn score_setting(words: &[Vec<char>], setting: &Setting) -> Option<(i32, Vec<usi
     let mut best: Option<i32> = None;
     let mut label_marks = Vec::new();
     for (i, (text, weight)) in fields.iter().enumerate() {
-        let Some((score, marks)) = match_field(words, text) else {
+        let Some((score, marks)) = match_field(words, text, i == 3) else {
             continue;
         };
         if i == 0 {
@@ -99,7 +103,7 @@ fn score_setting(words: &[Vec<char>], setting: &Setting) -> Option<(i32, Vec<usi
 /// How well `query` matches one piece of text, for filtering plain lists (fonts, themes).
 pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
     let words: Vec<Vec<char>> = query.split_whitespace().map(folded).collect();
-    match_field(&words, text).map(|(score, _)| score)
+    match_field(&words, text, false).map(|(score, _)| score)
 }
 
 /// Settings matching `query`, best first (ties keep schema order). An empty query lists all.

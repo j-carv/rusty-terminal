@@ -18,8 +18,17 @@ use std::path::{Path, PathBuf};
 const GOLDEN_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden_settings");
 const SHOWN_PATH: &str = "~/.config/rusty/rusty.conf";
 
+/// A config path no test shares and no test leaves behind in the repository.
+fn scratch_path() -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir()
+        .join(format!("rusty-config-ui-app-{}-{n}", std::process::id()))
+        .join("rusty.conf")
+}
+
 fn app_with(text: &str, size: (usize, usize)) -> App {
-    App::new(Store::new(text), PathBuf::from(SHOWN_PATH), size)
+    App::new(Store::new(text), scratch_path(), size)
 }
 
 fn run(app: &mut App, keys: &str) {
@@ -43,7 +52,10 @@ fn snapshot_of(frame: &Buffer) -> String {
 
 fn golden(name: &str, app: &mut App) {
     let (w, h) = app.size;
+    // The header shows the path: use a fixed one so the files do not depend on the machine.
+    let real = std::mem::replace(&mut app.path, PathBuf::from(SHOWN_PATH));
     let actual = snapshot_of(&app.render());
+    app.path = real;
     let path = Path::new(GOLDEN_DIR).join(format!("{name}_{w}x{h}.out"));
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
         fs::create_dir_all(GOLDEN_DIR).unwrap();
@@ -510,7 +522,7 @@ fn clicking_categories_rows_and_toggles() {
     assert_eq!(app.cats[app.cat].label(), "Cursor");
     // The second row is the Blink toggle: its value area toggles it.
     app.render();
-    let row_y = app.layout().unwrap().list.y + 1;
+    let row_y = app.layout().unwrap().list.y + 2;
     click(&mut app, 70, row_y);
     assert_eq!(app.store.plain(setting("cursor", "blink")), "false");
     assert_eq!(app.sel, 1);
@@ -533,7 +545,7 @@ fn clicking_categories_rows_and_toggles() {
 fn dragging_a_slider_sets_the_value() {
     let mut app = screen("", (100, 30), "3,down,down");
     app.render();
-    let y = app.layout().unwrap().list.y + 2;
+    let y = app.layout().unwrap().list.y + 4;
     let (track, _) = (26..100)
         .filter_map(|x| app.hits.at(x, y))
         .find(|(_, h)| matches!(h, super::app::Hit::Slider(2)))

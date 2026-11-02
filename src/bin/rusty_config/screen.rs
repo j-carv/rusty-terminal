@@ -332,38 +332,34 @@ fn write_run(
     end
 }
 
+/// Brings the terminal to the colours and attributes of `cell`. One parameter group per
+/// sequence (`38;2;r;g;b` and `48;2;r;g;b` separately): the simplest form, which even the
+/// weakest console parsers read correctly.
 fn set_sgr(out: &mut String, current: &mut Option<Sgr>, cell: &Cell) {
     let want = (cell.fg, cell.bg, cell.attrs);
+    let (mut send_fg, mut send_bg) = (true, true);
     match *current {
         Some(have) if have == want => return,
         Some((fg, bg, attrs)) if attrs == cell.attrs => {
-            out.push_str("\x1b[");
-            let mut first = true;
-            if fg != cell.fg {
-                let _ = write!(out, "38;2;{};{};{}", cell.fg.r, cell.fg.g, cell.fg.b);
-                first = false;
-            }
-            if bg != cell.bg {
-                if !first {
-                    out.push(';');
-                }
-                let _ = write!(out, "48;2;{};{};{}", cell.bg.r, cell.bg.g, cell.bg.b);
-            }
-            out.push('m');
+            send_fg = fg != cell.fg;
+            send_bg = bg != cell.bg;
         }
         _ => {
-            out.push_str("\x1b[0");
+            out.push_str("\x1b[0m");
             for (flag, code) in [(BOLD, 1), (DIM, 2), (ITALIC, 3), (UNDERLINE, 4)] {
                 if cell.attrs & flag != 0 {
-                    let _ = write!(out, ";{code}");
+                    let _ = write!(out, "\x1b[{code}m");
                 }
             }
-            let _ = write!(
-                out,
-                ";38;2;{};{};{};48;2;{};{};{}m",
-                cell.fg.r, cell.fg.g, cell.fg.b, cell.bg.r, cell.bg.g, cell.bg.b
-            );
         }
+    }
+    if send_fg {
+        let c = cell.fg;
+        let _ = write!(out, "\x1b[38;2;{};{};{}m", c.r, c.g, c.b);
+    }
+    if send_bg {
+        let c = cell.bg;
+        let _ = write!(out, "\x1b[48;2;{};{};{}m", c.r, c.g, c.b);
     }
     *current = Some(want);
 }
