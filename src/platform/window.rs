@@ -67,7 +67,7 @@ mod search;
 mod shellint;
 mod tabs;
 
-use crate::core::config::{Action, Config, ConfigError, IconChoice};
+use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::layout::{self, Dir, Tabs};
@@ -76,6 +76,7 @@ use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
+use crate::platform::perf;
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::platform::shell;
@@ -89,7 +90,7 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::Duration;
@@ -103,6 +104,9 @@ const WM_MEASURE: u32 = u32api::WM_APP + 2;
 const WM_CONFIG: u32 = u32api::WM_APP + 3;
 /// Posted when a profile is picked in the "+" menu; the `wparam` is its number (from 1).
 const WM_NEW_TAB: u32 = u32api::WM_APP + 4;
+/// Posted by the first paint: the work that is not needed for the first frame (the icons, the
+/// config watcher).
+const WM_DEFERRED: u32 = u32api::WM_APP + 5;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
@@ -143,6 +147,8 @@ pub struct Options {
     /// The config file in use (`--config`, else the default file): watched for changes and
     /// passed on to new windows when it exists.
     pub config_path: Option<PathBuf>,
+    /// The text of the config file as applied at start (`None` when there is no valid file).
+    pub config_text: Option<String>,
     /// `--cwd`: directory the shell starts in.
     pub cwd: Option<PathBuf>,
     /// `--size`: initial window size in cells (columns, rows), over the config's.
@@ -275,8 +281,10 @@ struct State {
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
     config_text: Option<String>,
-    /// Watches the config directory; dropped with the state.
-    _watcher: Option<Watcher>,
+    /// Watches the config directory (started after the first frame); dropped with the state.
+    watcher: Option<Watcher>,
+    /// The first paint has posted `WM_DEFERRED`.
+    deferred_posted: bool,
     dwm: Dwm,
 }
 
@@ -342,6 +350,7 @@ impl State {
     }
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
+        perf::trace_message(msg);
         match msg {
             WM_PTY => self.on_pty_message(wparam as u32),
             WM_NEW_TAB => {
@@ -352,6 +361,7 @@ impl State {
                 }
             }
             WM_MEASURE => self.on_measure(),
+            WM_DEFERRED => self.on_deferred(),
             WM_CONFIG => self.on_config_changed(),
             u32api::WM_PAINT => {
                 self.on_paint();
@@ -421,6 +431,7 @@ impl State {
     fn on_pty(&mut self) -> Outcome {
         // Cleared first: a chunk arriving from now on posts a new message.
         self.wake.store(false, Ordering::Release);
+        let begin = perf::pty_begin();
         let mut fed = 0;
         let mut ended = false;
         loop {
@@ -444,6 +455,7 @@ impl State {
         if let (Some(latency), true) = (&mut self.latency, fed > 0) {
             latency.output();
         }
+        perf::pty_fed(begin, fed);
         let update = self.after_output();
         self.deliver_alerts(self.cur);
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
@@ -679,8 +691,17 @@ impl State {
         };
         // SAFETY: valid window handle and a live PAINTSTRUCT; paired with EndPaint below.
         let hdc = unsafe { u32api::BeginPaint(self.hwnd, &mut ps) };
+        let begin = perf::pty_begin();
+        perf::mark("paint_begin");
         self.render_dirty();
+        perf::mark("paint_rendered");
         self.renderer.blit(hdc, &ps.paint);
+        perf::painted(begin);
+        if !self.deferred_posted {
+            self.deferred_posted = true;
+            // SAFETY: plain call; posting to our own window.
+            unsafe { u32api::PostMessageW(self.hwnd, WM_DEFERRED, 0, 0) };
+        }
         if let Some(micros) = self
             .latency
             .as_mut()
@@ -1075,6 +1096,23 @@ impl State {
         }
     }
 
+    // ----- work after the first frame -----
+
+    /// `WM_DEFERRED`: what the first frame did not need. The icons are loaded (the window class
+    /// has none, so the taskbar and the strip show them a moment later), the config watcher
+    /// starts, and the file is compared with what is running in case it changed meanwhile.
+    fn on_deferred(&mut self) -> Outcome {
+        self.apply_icons();
+        perf::mark_late("icons");
+        self.watcher = watch_config(self.config_path.as_deref(), self.hwnd);
+        perf::mark_late("watcher");
+        let reload = self.on_config_changed();
+        Outcome {
+            update: true,
+            ..reload
+        }
+    }
+
     // ----- RAM measurement -----
 
     fn on_measure(&mut self) -> Outcome {
@@ -1189,12 +1227,9 @@ fn load_arrow() -> u32api::Hcursor {
     load_system_cursor(IDC_ARROW)
 }
 
-fn system_metric(index: i32) -> i32 {
-    // SAFETY: plain call with one integer.
-    unsafe { u32api::GetSystemMetrics(index) }
-}
-
-fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
+/// Registers the window class. It has no icon: loading the two sizes costs milliseconds before
+/// the first frame, so `WM_DEFERRED` sets them with `WM_SETICON` right after it.
+fn register_class() -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
@@ -1206,12 +1241,12 @@ fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
         cls_extra: 0,
         wnd_extra: 0,
         instance,
-        icon: frame::load_icon(icon, system_metric(u32api::SM_CXICON)),
+        icon: null_mut(),
         cursor,
         background: null_mut(),
         menu_name: null(),
         class_name: class_name.as_ptr(),
-        icon_small: frame::load_icon(icon, system_metric(u32api::SM_CXSMICON)),
+        icon_small: null_mut(),
     };
     // SAFETY: `class` is fully initialized and `class_name` outlives the call.
     if unsafe { u32api::RegisterClassExW(&class) } == 0 {
@@ -1263,14 +1298,31 @@ pub(crate) fn default_cursor_sequence(config: &Config) -> String {
 /// Opens the window, runs the child on a pseudo console and pumps messages until the window
 /// closes (the user closed it, the child exited, or the RAM measurement finished).
 pub fn run(config: &Config, options: &Options) -> io::Result<()> {
+    let mut layout = Tabs::default();
+    let first_id = layout.new_tab(String::new()).value();
+    let first_key = layout.active().map_or(first_id, |t| t.id());
+    // The first shell starts on a thread of its own, at the size the config gives the window,
+    // while this one makes the window (no `--split`: those tabs are sized from the layout).
+    let early = options
+        .splits
+        .first()
+        .is_none_or(Vec::is_empty)
+        .then(|| EarlyShell::start(config, options, first_id));
     let dpi_api = DpiApi::load();
     // Refusal (older Windows) only means the system scales the window; not an error.
     dpi_api.enable_per_monitor_v2();
-    let class_name = register_class(config.window.icon)?;
+    perf::mark("dpi");
+    let class_name = register_class()?;
+    perf::mark("class");
     let hwnd = create_window(&class_name)?;
+    perf::mark("window");
+    if let Some(early) = &early {
+        early.window_ready(hwnd);
+    }
 
     let dpi = dpi_api.dpi_for_window(hwnd).unwrap_or_else(screen_dpi);
     let renderer = Renderer::new(config, dpi, Surface::Window);
+    perf::mark("renderer");
     let (cols, rows) = options
         .size
         .unwrap_or((config.window.cols, config.window.rows));
@@ -1294,34 +1346,25 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
                 | u32api::SWP_FRAMECHANGED,
         )
     };
+    perf::mark("setpos");
     let dwm = Dwm::load();
     frame::apply_dwm(&dwm, hwnd, &config.colors);
+    perf::mark("dwm");
 
-    // The first tab: `--cmd` as written, else the default shell the way `[shell]` says.
-    let first = match &options.cmd {
-        Some(cmd) => tabs::TabSpec {
-            launch: shell::Launch {
-                cmdline: cmd.clone(),
-                path_prefix: None,
-            },
-            cwd: options.cwd.clone(),
-            title: shell::display_name(cmd),
-            icon: None,
-        },
-        None => {
-            let launch = shell::launch_for(&config.shell, None);
-            let title = shell::display_name(&launch.cmdline);
-            tabs::TabSpec {
-                launch,
-                cwd: options.cwd.clone(),
-                title,
-                icon: None,
+    // The first tab: `--cmd` as written, else the default shell the way `[shell]` says. Without
+    // `--split` it was started by `EarlyShell` while the window was being made.
+    let (first, early_pane) = match early {
+        Some(early) => match early.finish() {
+            Ok((spec, pane)) => (spec, Some(pane)),
+            Err(e) => {
+                // SAFETY: valid window handle.
+                unsafe { u32api::DestroyWindow(hwnd) };
+                return Err(e);
             }
-        }
+        },
+        None => (first_spec(config, &options.cmd, &options.cwd), None),
     };
-    let mut layout = Tabs::default();
-    let first_id = layout.new_tab(first.title.clone()).value();
-    let first_key = layout.active().map_or(first_id, |t| t.id());
+    layout.set_title(0, first.title.clone());
     let first_launch = first.launch.clone();
     // `--split` panes: the tree is built first, so every pane starts at the size it keeps.
     let mut specs = vec![first];
@@ -1339,28 +1382,33 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             icon: None,
         });
     }
-    let mut sizes = panes::initial_sizes(&layout, &renderer, (cw, ch));
-    if !first_splits.is_empty() {
-        // A scripting aid (the screenshots): Wine's console host does not implement
-        // ResizePseudoConsole and wraps coloured lines early in a narrow console, so the panes
-        // start with a wide console and the window shrinks their grids at once.
-        for size in &mut sizes {
-            size.0 = size.0.max(200);
-        }
-    }
+    let mut spawned = IdMap::new();
     let ids = layout.active().map(|t| t.pane_ids()).unwrap_or_default();
     let focus = layout.active().map_or(first_id, |t| t.focused().value());
-    let mut spawned = IdMap::new();
-    for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
-        match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
-            Ok(pane) => spawned.insert(id.value(), pane),
-            Err(e) => {
-                // SAFETY: valid window handle.
-                unsafe { u32api::DestroyWindow(hwnd) };
-                return Err(e);
+    if let Some(pane) = early_pane {
+        spawned.insert(first_id, pane);
+    } else {
+        let mut sizes = panes::initial_sizes(&layout, &renderer, (cw, ch));
+        if !first_splits.is_empty() {
+            // A scripting aid (the screenshots): Wine's console host does not implement
+            // ResizePseudoConsole and wraps coloured lines early in a narrow console, so the
+            // panes start with a wide console and the window shrinks their grids at once.
+            for size in &mut sizes {
+                size.0 = size.0.max(200);
             }
-        };
+        }
+        for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
+            match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
+                Ok(pane) => spawned.insert(id.value(), pane),
+                Err(e) => {
+                    // SAFETY: valid window handle.
+                    unsafe { u32api::DestroyWindow(hwnd) };
+                    return Err(e);
+                }
+            };
+        }
     }
+    perf::mark("spawn");
     let Some(tabs::Parked {
         session,
         selection,
@@ -1385,6 +1433,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             unsafe { u32api::PostMessageW(target as Hwnd, WM_MEASURE, 0, 0) };
         });
     }
+    perf::mark("pre_state");
     let mut state = State {
         hwnd,
         config: config.clone(),
@@ -1430,15 +1479,17 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         hand: load_system_cursor(IDC_HAND),
         links,
         config_path: options.config_path.clone(),
-        config_text: applied_text(options.config_path.as_deref()),
-        _watcher: watch_config(options.config_path.as_deref(), hwnd),
+        config_text: options.config_text.clone(),
+        watcher: None,
+        deferred_posted: false,
         dwm,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
+    perf::mark("state_built");
     state.on_size(client.width(), client.height());
-    state.apply_icons();
+    perf::mark("on_size");
     // The window is called what its tab is called (the shell sets a title of its own later).
     state.apply_window_title();
     // More tabs from the command line start in the background, so the first one stays active.
@@ -1464,6 +1515,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         }
         state.switch_to(0);
     }
+    perf::mark("state");
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
     // SAFETY: valid window handle. SetFocus makes the cursor solid even when no window
@@ -1472,10 +1524,94 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         u32api::ShowWindow(hwnd, u32api::SW_SHOW);
         u32api::SetFocus(hwnd);
     }
+    perf::mark("shown");
     message_loop();
+    perf::summary();
     // Drops the session: the child is killed and the pseudo console closed.
     STATE.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+/// What the first tab runs: `--cmd` as written, else the default shell the way `[shell]` says.
+fn first_spec(config: &Config, cmd: &Option<String>, cwd: &Option<PathBuf>) -> tabs::TabSpec {
+    match cmd {
+        Some(cmd) => tabs::TabSpec {
+            launch: shell::Launch {
+                cmdline: cmd.clone(),
+                path_prefix: None,
+            },
+            cwd: cwd.clone(),
+            title: shell::display_name(cmd),
+            icon: None,
+        },
+        None => {
+            let launch = shell::launch_for(&config.shell, None);
+            let title = shell::display_name(&launch.cmdline);
+            tabs::TabSpec {
+                launch,
+                cwd: cwd.clone(),
+                title,
+                icon: None,
+            }
+        }
+    }
+}
+
+/// The first shell, started on its own thread before the window exists: finding the shell and
+/// creating the pseudo console and the process take longer than the window does, so the two
+/// run side by side. The session starts at the size the config gives the window (the grid the
+/// first layout computes is that size; `relayout_panes` fixes it if the window ends up
+/// different). Its notifier reads the window handle from a cell that [`EarlyShell::window_ready`]
+/// fills; output that arrives before that stays in the channel, and the `WM_PTY` posted by
+/// [`EarlyShell::finish`] picks it up.
+struct EarlyShell {
+    hwnd: Arc<AtomicUsize>,
+    pane: u32,
+    thread: std::thread::JoinHandle<io::Result<(tabs::TabSpec, tabs::Parked)>>,
+}
+
+impl EarlyShell {
+    fn start(config: &Config, options: &Options, pane: u32) -> EarlyShell {
+        let hwnd = Arc::new(AtomicUsize::new(0));
+        let size = options
+            .size
+            .unwrap_or((config.window.cols, config.window.rows));
+        let size = (size.0 as u16, size.1 as u16);
+        let (cell, config) = (hwnd.clone(), config.clone());
+        let (cmd, cwd) = (options.cmd.clone(), options.cwd.clone());
+        let thread = std::thread::spawn(move || {
+            let spec = first_spec(&config, &cmd, &cwd);
+            let parked = tabs::spawn_tab_early(cell, &config, pane, &spec, size)?;
+            Ok((spec, parked))
+        });
+        EarlyShell { hwnd, pane, thread }
+    }
+
+    fn window_ready(&self, hwnd: Hwnd) {
+        self.hwnd.store(hwnd as usize, Ordering::Release);
+    }
+
+    /// Waits for the session and asks for one `WM_PTY` for whatever it said (or that it ended)
+    /// before the window handle was known.
+    fn finish(self) -> io::Result<(tabs::TabSpec, tabs::Parked)> {
+        let (spec, parked) = self
+            .thread
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the shell start-up thread panicked")))?;
+        if !parked.wake.swap(true, Ordering::AcqRel) {
+            // SAFETY: plain call; the window exists, and the message waits in its queue until
+            // the loop runs.
+            unsafe {
+                u32api::PostMessageW(
+                    self.hwnd.load(Ordering::Acquire) as Hwnd,
+                    WM_PTY,
+                    self.pane as usize,
+                    0,
+                )
+            };
+        }
+        Ok((spec, parked))
+    }
 }
 
 fn split_dir(right: bool) -> Dir {
@@ -1484,13 +1620,6 @@ fn split_dir(right: bool) -> Dir {
     } else {
         Dir::Horizontal
     }
-}
-
-/// The text of the config file when it is valid, i.e. what is running now.
-fn applied_text(path: Option<&std::path::Path>) -> Option<String> {
-    let text = std::fs::read_to_string(path?).ok()?;
-    let (_, diags) = crate::core::config::parse_report(&text);
-    (!diags.iter().any(ConfigError::is_error)).then_some(text)
 }
 
 /// Starts the config watcher; every burst of changes in the directory posts `WM_CONFIG`.
@@ -1533,6 +1662,7 @@ fn message_loop() {
         if r <= 0 {
             break;
         }
+        perf::message(msg.message);
         if is_key_message(msg.message) {
             if let KeyRoute::Consumed(outcome) = route_key(&msg) {
                 run_deferred(msg.hwnd, &outcome);

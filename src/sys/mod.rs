@@ -43,6 +43,8 @@ extern "system" {
 pub struct MemoryUsage {
     /// `WorkingSetSize`: resident pages, including shared DLL pages.
     pub working_set: usize,
+    /// `PeakWorkingSetSize`: the largest working set so far.
+    pub peak_working_set: usize,
     /// `PagefileUsage`: committed private bytes (what Task Manager calls commit size).
     pub private: usize,
 }
@@ -67,6 +69,7 @@ pub fn memory_usage() -> Option<MemoryUsage> {
     let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) };
     (ok != 0).then_some(MemoryUsage {
         working_set: c.working_set_size,
+        peak_working_set: c.peak_working_set_size,
         private: c.pagefile_usage,
     })
 }

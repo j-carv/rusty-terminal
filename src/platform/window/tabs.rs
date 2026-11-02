@@ -35,7 +35,7 @@ use crate::sys::to_wide;
 use crate::sys::user32::{self as u32api, Hwnd};
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -121,6 +121,38 @@ pub(super) fn spawn_tab(
 ) -> io::Result<Parked> {
     let wake = Arc::new(AtomicBool::new(false));
     let notifier = tab_notifier(hwnd, id, wake.clone());
+    start_tab(notifier, wake, config, spec, (cols, rows))
+}
+
+/// [`spawn_tab`] for a session started before the window exists (see `EarlyShell`): the
+/// notifier posts to the window handle in `hwnd` once that is not 0. Output that arrives before
+/// stays queued, and whoever stores the handle posts one `WM_PTY` after the session is back.
+pub(super) fn spawn_tab_early(
+    hwnd: Arc<AtomicUsize>,
+    config: &Config,
+    id: u32,
+    spec: &TabSpec,
+    size: (u16, u16),
+) -> io::Result<Parked> {
+    let wake = Arc::new(AtomicBool::new(false));
+    let flag = wake.clone();
+    let notifier: crate::platform::pty::Notifier = Box::new(move || {
+        let target = hwnd.load(Ordering::Acquire);
+        if target != 0 && !flag.swap(true, Ordering::AcqRel) {
+            // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
+            unsafe { u32api::PostMessageW(target as Hwnd, WM_PTY, id as usize, 0) };
+        }
+    });
+    start_tab(notifier, wake, config, spec, size)
+}
+
+fn start_tab(
+    notifier: crate::platform::pty::Notifier,
+    wake: Arc<AtomicBool>,
+    config: &Config,
+    spec: &TabSpec,
+    (cols, rows): (u16, u16),
+) -> io::Result<Parked> {
     let pty = SpawnSpec {
         cmdline: &spec.launch.cmdline,
         cwd: spec.cwd.as_deref(),
