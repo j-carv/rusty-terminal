@@ -36,6 +36,12 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   zero crates, regex própria, testes diferenciais contra o GNU coreutils), instalado com hard links em
   `%LOCALAPPDATA%\Programs\Rusty\bin`; nas sessões do Rusty o terminal prefixa o PATH e remove os aliases conflitantes
   do PowerShell (`utils/shell/rusty-unix.ps1`). Ver `docs/UNIX.md` e a seção M13 do `PROGRESS.md`.
+- **QoL estilo Oh My Posh** (pedido do usuário, sessão 2): prompt próprio `rusty-prompt` (workspace `prompt/`, git lido
+  direto do `.git` sem processo, temas rusty/powerline/minimal) + `shell/rusty-init.ps1` (OSC 133/OSC 7, PSReadLine com
+  predição e cores do tema, `z` com frecência). Ver `docs/PROMPT.md` e a seção M14 do `PROGRESS.md`. QoL do lado do
+  terminal (fila da UI): glifos powerline/caixa desenhados nativamente, navegação entre prompts e marcas de status
+  (OSC 133) na barra de rolagem, nova aba na mesma pasta (OSC 7/9;9), Ctrl+clique em URL/caminho, aviso quando um comando
+  longo termina numa aba em segundo plano, modo quake (atalho global), opacidade da janela, paleta de comandos.
 - **Ícone**: original, remetendo a ferrugem/metal oxidado; proibido usar o logo da linguagem Rust (engrenagem com R) ou o
   Ferris/caranguejo.
 - **Limite de uso:** se o limite de 5h estiver perto de 90%, parar tudo, atualizar este arquivo e
@@ -68,6 +74,8 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **M12.4 ícone novo** (Sonnet `high`, continuação do M12 A): ícone original de metal oxidado com `>_`, 3 variantes. Display 107.
+- **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
+  `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
