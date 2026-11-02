@@ -42,11 +42,19 @@ pub enum Permission {
     FsRead,
     /// Start programs and type into them: new tabs and splits, `send_text`.
     Spawn,
+    /// Read what is shown in the panes: the `output_line` event, and the text reads
+    /// (`rusty.pane.text`, `last_output`, `selection`). Reading text is never free.
+    PaneText,
 }
 
 impl Permission {
     /// Every permission, in bit order.
-    pub const ALL: [Permission; 3] = [Permission::Clipboard, Permission::FsRead, Permission::Spawn];
+    pub const ALL: [Permission; 4] = [
+        Permission::Clipboard,
+        Permission::FsRead,
+        Permission::Spawn,
+        Permission::PaneText,
+    ];
 
     /// The name a manifest uses, such as `"fs_read"`.
     pub fn name(self) -> &'static str {
@@ -54,6 +62,7 @@ impl Permission {
             Permission::Clipboard => "clipboard",
             Permission::FsRead => "fs_read",
             Permission::Spawn => "spawn",
+            Permission::PaneText => "pane_text",
         }
     }
 
@@ -550,6 +559,26 @@ mod tests {
         assert!(!spawn_only.allows(&Action::RunAction("paste".into())));
         assert_eq!(
             Action::CopyText("x".into()).check(spawn_only),
+            Err(Refusal::Denied(Permission::Clipboard))
+        );
+    }
+
+    #[test]
+    fn pane_text_is_a_permission_of_its_own() {
+        let reader = only(Permission::PaneText);
+        assert!(reader.has(Permission::PaneText));
+        assert!(!reader.has(Permission::Spawn));
+        // Reading text opens no other gate: typing and copying still need their own permissions.
+        assert_eq!(
+            Action::SendText {
+                pane: 1,
+                text: "x".into()
+            }
+            .check(reader),
+            Err(Refusal::Denied(Permission::Spawn))
+        );
+        assert_eq!(
+            Action::CopyText("x".into()).check(reader),
             Err(Refusal::Denied(Permission::Clipboard))
         );
     }

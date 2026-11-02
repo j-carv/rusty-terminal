@@ -4,7 +4,9 @@
 //! subscribed to costs one bit test. Subscriptions are explicit: nothing is delivered by default,
 //! `output_line` included, since it fires for every line of output.
 
-use crate::core::config::KeyChord;
+use super::actions::{Permission, Permissions};
+use super::value::Value;
+use crate::core::config::{KeyChord, KeyName};
 
 /// A tab, as the host numbers it. Ids are not reused while a mod may still hold one.
 pub type TabId = u32;
@@ -84,6 +86,21 @@ impl EventKind {
     /// The kind with this Luau name, if there is one.
     pub fn from_name(name: &str) -> Option<EventKind> {
         EventKind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// The permission a mod needs to subscribe to this kind, if any. Only `output_line` carries
+    /// what is shown in a pane, so only it needs one.
+    pub fn permission(self) -> Option<Permission> {
+        match self {
+            EventKind::OutputLine => Some(Permission::PaneText),
+            _ => None,
+        }
+    }
+
+    /// The permission a mod with `granted` lacks to subscribe to this kind, if it lacks one.
+    pub fn missing(self, granted: Permissions) -> Option<Permission> {
+        self.permission()
+            .filter(|permission| !granted.has(*permission))
     }
 
     fn bit(self) -> u32 {
@@ -174,6 +191,65 @@ pub enum Event {
 }
 
 impl Event {
+    /// The table a mod receives for this event: its fields by name (docs/MODS.md, section 8).
+    /// A field the host does not know yet is left out, and so is one that is absent (nil).
+    pub fn payload(&self) -> Value {
+        let fields: Vec<(&str, Value)> = match self {
+            Event::Startup | Event::Shutdown | Event::ConfigReloaded => Vec::new(),
+            Event::TabOpened(tab) | Event::TabClosed(tab) | Event::TabFocused(tab) => {
+                vec![("tab", number(*tab))]
+            }
+            Event::PaneOpened(at) | Event::PaneClosed(at) | Event::PaneFocused(at) => {
+                vec![("pane", number(at.pane)), ("tab", number(at.tab))]
+            }
+            Event::Resize(size) => vec![
+                ("pane", number(size.pane)),
+                ("cols", number(u32::from(size.cols))),
+                ("rows", number(u32::from(size.rows))),
+            ],
+            Event::TitleChanged(title) => vec![
+                ("pane", number(title.pane)),
+                ("title", Value::Str(title.title.clone())),
+            ],
+            Event::Bell(pane) | Event::CommandStarted(pane) => vec![("pane", number(*pane))],
+            Event::CwdChanged(cwd) => vec![
+                ("pane", number(cwd.pane)),
+                ("cwd", Value::Str(cwd.cwd.clone())),
+            ],
+            Event::CommandFinished(end) => {
+                let mut fields = vec![
+                    ("pane", number(end.pane)),
+                    ("duration_ms", Value::Number(end.duration_ms as f64)),
+                ];
+                if let Some(code) = end.exit_code {
+                    fields.push(("exit_code", Value::Number(f64::from(code))));
+                }
+                fields
+            }
+            Event::Key(press) => vec![
+                ("pane", number(press.pane)),
+                ("key", Value::Str(key_name(press.chord.key))),
+                ("ctrl", Value::Bool(press.chord.ctrl)),
+                ("alt", Value::Bool(press.chord.alt)),
+                ("shift", Value::Bool(press.chord.shift)),
+            ],
+            Event::SelectionChanged(change) => vec![
+                ("pane", number(change.pane)),
+                ("active", Value::Bool(change.active)),
+            ],
+            Event::OutputLine(line) => vec![
+                ("pane", number(line.pane)),
+                ("text", Value::Str(line.text.clone())),
+            ],
+        };
+        Value::Map(
+            fields
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), value))
+                .collect(),
+        )
+    }
+
     /// The kind of this event, which decides who listens to it.
     pub fn kind(&self) -> EventKind {
         match self {
@@ -292,10 +368,158 @@ impl Subscriptions {
     }
 }
 
+/// A pane, tab or other id as a number.
+fn number(id: u32) -> Value {
+    Value::Number(f64::from(id))
+}
+
+/// The name a key has in `[keys]` and in mods (`a`, `f12`, `pageup`, `plus`...).
+fn key_name(key: KeyName) -> String {
+    let named = match key {
+        KeyName::Char(c) => return c.to_string(),
+        KeyName::F(n) => return format!("f{n}"),
+        KeyName::Up => "up",
+        KeyName::Down => "down",
+        KeyName::Left => "left",
+        KeyName::Right => "right",
+        KeyName::Tab => "tab",
+        KeyName::Enter => "enter",
+        KeyName::Escape => "escape",
+        KeyName::Space => "space",
+        KeyName::Backspace => "backspace",
+        KeyName::Home => "home",
+        KeyName::End => "end",
+        KeyName::PageUp => "pageup",
+        KeyName::PageDown => "pagedown",
+        KeyName::Insert => "insert",
+        KeyName::Delete => "delete",
+        KeyName::Plus => "plus",
+        KeyName::Minus => "minus",
+        KeyName::Comma => "comma",
+        KeyName::Period => "period",
+    };
+    named.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::config::KeyName;
+
+    fn field<'a>(payload: &'a Value, name: &str) -> Option<&'a Value> {
+        match payload {
+            Value::Map(pairs) => pairs.iter().find(|(key, _)| key == name).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn payloads_carry_the_fields_of_docs_mods_section_8() {
+        let tab = Event::TabOpened(3).payload();
+        assert_eq!(field(&tab, "tab"), Some(&Value::Number(3.0)));
+        assert_eq!(field(&tab, "cwd"), None);
+
+        let finished = Event::CommandFinished(CommandEnd {
+            pane: 2,
+            exit_code: None,
+            duration_ms: 750,
+        })
+        .payload();
+        assert_eq!(field(&finished, "duration_ms"), Some(&Value::Number(750.0)));
+        assert_eq!(field(&finished, "exit_code"), None);
+        let failed = Event::CommandFinished(CommandEnd {
+            pane: 2,
+            exit_code: Some(-1),
+            duration_ms: 0,
+        })
+        .payload();
+        assert_eq!(field(&failed, "exit_code"), Some(&Value::Number(-1.0)));
+
+        let key = Event::Key(KeyPress {
+            pane: 4,
+            chord: KeyChord {
+                ctrl: true,
+                alt: false,
+                shift: true,
+                key: KeyName::F(12),
+            },
+        })
+        .payload();
+        assert_eq!(field(&key, "key"), Some(&Value::Str("f12".into())));
+        assert_eq!(field(&key, "ctrl"), Some(&Value::Bool(true)));
+        assert_eq!(field(&key, "shift"), Some(&Value::Bool(true)));
+
+        let text = Event::OutputLine(OutputLine {
+            pane: 1,
+            text: "ok".into(),
+        })
+        .payload();
+        assert_eq!(field(&text, "text"), Some(&Value::Str("ok".into())));
+        assert_eq!(Event::Startup.payload(), Value::Map(Vec::new()));
+    }
+
+    #[test]
+    fn every_payload_is_a_valid_value() {
+        let events = [
+            Event::Startup,
+            Event::Shutdown,
+            Event::TabOpened(1),
+            Event::TabClosed(1),
+            Event::TabFocused(1),
+            Event::PaneOpened(PaneRef { tab: 1, pane: 2 }),
+            Event::PaneClosed(PaneRef { tab: 1, pane: 2 }),
+            Event::PaneFocused(PaneRef { tab: 1, pane: 2 }),
+            Event::Resize(PaneSize {
+                pane: 2,
+                cols: 80,
+                rows: 24,
+            }),
+            Event::TitleChanged(PaneTitle {
+                pane: 2,
+                title: "build".into(),
+            }),
+            Event::Bell(2),
+            Event::CwdChanged(PaneCwd {
+                pane: 2,
+                cwd: "C:\\src".into(),
+            }),
+            Event::CommandStarted(2),
+            Event::CommandFinished(CommandEnd {
+                pane: 2,
+                exit_code: Some(0),
+                duration_ms: 5,
+            }),
+            Event::SelectionChanged(SelectionChange {
+                pane: 2,
+                active: true,
+            }),
+            Event::ConfigReloaded,
+            Event::OutputLine(OutputLine {
+                pane: 2,
+                text: "line".into(),
+            }),
+        ];
+        for event in events {
+            let payload = event.payload();
+            assert!(super::super::value::encode(&payload).is_ok(), "{event:?}");
+        }
+    }
+
+    #[test]
+    fn only_output_lines_need_a_permission() {
+        for kind in EventKind::ALL {
+            let expected = (kind == EventKind::OutputLine).then_some(Permission::PaneText);
+            assert_eq!(kind.permission(), expected, "{kind:?}");
+        }
+        let none = Permissions::default();
+        assert_eq!(
+            EventKind::OutputLine.missing(none),
+            Some(Permission::PaneText)
+        );
+        assert_eq!(EventKind::TabOpened.missing(none), None);
+        let reader = none.with(Permission::PaneText);
+        assert_eq!(EventKind::OutputLine.missing(reader), None);
+    }
 
     #[test]
     fn all_lists_every_kind_once_in_bit_order() {

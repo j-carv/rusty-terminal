@@ -41,7 +41,7 @@ especificação, que pedem confirmação. Cada uma aparece também no ponto do t
 | Sandbox | Sem `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`, `getfenv`, `setfenv`. `require` próprio, só para a pasta do mod. |
 | Memória | 8 MB por VM (`memory_mb`, padrão 8). Estourou: mod desativado. |
 | Tempo | 20 ms por callback (`budget_ms`, padrão 20). Estourou: callback abortado e mod desativado, com notificação. |
-| Permissões | Declaradas no `mod.ini`: `clipboard`, `fs_read`, `spawn`. Sem rede, em nenhuma hipótese. |
+| Permissões | Declaradas no `mod.ini`: `clipboard`, `fs_read`, `spawn`, `pane_text`. Sem rede, em nenhuma hipótese. |
 | Timers | Não existem a menos que o mod chame `rusty.timer.every` ou `rusty.timer.after` (opt-in). |
 | Onde ficam | `%APPDATA%\Rusty\mods\<nome>\` com `mod.ini` e `init.luau`. |
 | Habilitação | `[mods] enabled = a, b` no `rusty.conf`, e uma seção por mod (`[mods.<nome>]`) para as configurações, editável no `rusty-config`. |
@@ -126,7 +126,7 @@ O nome da pasta é o nome do mod, e tem de ser igual ao campo `name`.
 | `description` | sim | | Texto em inglês, até 160 caracteres. |
 | `main` | não | `init.luau` | Caminho relativo dentro da pasta, terminando em `.luau`, sem `..`. |
 | `api` | sim | | Inteiro. Precisa ser `1` (seção 11). |
-| `permissions` | não | vazio | Lista separada por vírgula: `clipboard`, `fs_read`, `spawn`. Vazia = nenhuma. |
+| `permissions` | não | vazio | Lista separada por vírgula: `clipboard`, `fs_read`, `spawn`, `pane_text`. Vazia = nenhuma. |
 | `memory_mb` | não | 8 | 1 a 32. |
 | `budget_ms` | não | 20 | 1 a 200. |
 
@@ -447,7 +447,8 @@ rusty.pane.send_text(text: string, pane: number?) -> boolean
 -- Exige a permissão `spawn` (decisão D2).
 ```
 
-Leitura de texto de painel **não exige permissão** nesta versão (pendência P7).
+Ler texto de painel (`pane.text`, `last_output`, `selection`) e assinar `output_line` exigem a permissão
+`pane_text` (decisão P7). Sem ela, a chamada é erro de execução (decisão D11) e a assinatura é recusada.
 
 ### 9.5 Ambiente: hora, sistema e variáveis
 
@@ -812,8 +813,9 @@ instalado faria; ele tenta:
 - **`spawn` é execução arbitrária**: um mod com `spawn` pode rodar qualquer programa com os privilégios do usuário, e
   esses programas podem usar a rede. A permissão é a declaração disso, e o `rusty-config` mostra o aviso. Não instale
   mods com `spawn` de fontes em que você não confia.
-- **Leitura do texto dos painéis é livre** (pendência P7). Um mod habilitado pode ler tudo que aparece nos painéis,
-  inclusive senhas que apareçam na tela. Confiança é a mesma exigida para instalar um programa.
+- **Leitura do texto dos painéis exige `pane_text`** (decisão P7). Mesmo com a permissão, um mod pode ler tudo que
+  aparece nos painéis, inclusive senhas que apareçam na tela. A permissão é a declaração disso, e o `rusty-config`
+  mostra o aviso. Confiança é a mesma exigida para instalar um programa.
 - **Não há assinatura de mods.** Instalar um mod é copiar uma pasta. Confie na origem.
 - **Um mod pode mentir sobre si mesmo** (`description`, `author`); o nome na UI é o nome da pasta.
 
@@ -893,7 +895,8 @@ porque esta tarefa é só de documentação.
 - **P5. Processo em primeiro plano.** `rusty.pane.process_name` precisa de captura de processos (Toolhelp32) com
   bindings escritos à mão em `src/sys/`. É uma API nova do Win32, com `// SAFETY:`.
 - **P6. Escopo de `fs_read` (decisão D1).** Confirmar que as pastas de projeto dos painéis entram no escopo, como descrito.
-- **P7. Leitura do texto dos painéis.** Hoje livre. Pode virar uma permissão nova (`pane_text`) se preferirem.
+- **P7. Leitura do texto dos painéis.** Decidido: exige a permissão `pane_text` (núcleo: `Permission::PaneText`,
+  `EventKind::missing`). Confirmar.
 - **P8. Abrir URL sem gesto (decisão D3).** Confirmar a restrição.
 - **P9. Fontes da especificação.** Pedido mencionava um parágrafo "Luau mods" e as regras em `docs/HANDOFF.md`, e um
   `docs/KEYS.md`. No ramo `wip/luau-mods` o `HANDOFF.md` não tem esse parágrafo, e o `KEYS.md` não existe (existe no ramo
