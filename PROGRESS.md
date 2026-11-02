@@ -347,6 +347,13 @@ O código quente é o mesmo (instruções iguais até a 7ª casa); as diferença
 - **`opt-level`** (árvore atual): `"z"` 698 880; `"s"` 754 688; `2` 867 328 (`rterm.exe` sem o `use` de `pty.rs`). `"s"` custa -16% a -25% de vazão (a 206, b 106, c 125, d 185
   MB/s, instruções +10% a +19%); `1` é maior (872 960) **e** mais lento (196/98/126/168). Fica `2`. A diferença `2` -> `"s"` cresceu de 80 KB (M11) para 112 KB conforme o código cresceu: a maior parte
   está em `platform/`, `config` e `main`, que não são caminho quente.
+- **`"s"` + `#[inline(always)]` nos helpers quentes** (a pista mais promissora, não commitada): o callgrind mostra que a perda do `"s"` vem de funções pequenas que ele deixa de inlinar
+  (`mark_dirty_range`, `clear_fragment`, `maybe_collect_garbage`, `fix_wide`, `push_utf8`, `write_varint`, `joins_previous`, `sync_pen`, `char_width`, `push_group`, `group`,
+  `commit_param`, `param`, `raw`, `finish_params`, `arg`: +10% a +19% de instruções). Com `#[inline(always)]` nessas 16 e `mark_dirty_range` por palavra (testado contra a definição linha a linha),
+  `"s"` dá 791 552 contra 914 944 do `2` com as mesmas anotações (-123 KB) e instruções +12% (a), +5% (b), 0% (c), +3% (d), mas MB/s a 224 (-11%), b 119 (-6%), c 155 (+5%), d 219 (-13%): o `.exe` cai
+  ~13% e ainda sobra uma perda de vazão acima de 10% em duas cargas. Em d o callgrind (instruções, previsões de desvio, cache) é praticamente igual ao do `2` e mesmo assim o tempo é 13% pior; não
+  consegui identificar o ciclo extra sem `perf` (sampling com gdb ficou ralo demais). Próximo passo para quem quiser: contadores de hardware no Windows/Linux real, e `#[inline(always)]` em
+  `StyleTable::intern`/`FastMap::get`, `Vec<u8>::extend_from_slice` em `scrollback::emit` (trocar por `reserve` + cópia) e `Scrollback::push`.
 - **Dividir em crates** (núcleo quente `rterm-engine` em `opt-level = 2`, o resto em `"s"`): protótipo em cópia (selection/search/snapshot precisam ir junto, por `impl Grid` e campos privados; vt, grid,
   scrollback, style, width, input não dependem de config). Com `lto = true` o `.exe` ficou em 777 728, mas o LTO total re-otimiza tudo no nível do crate final e a carga a caiu para 215 MB/s (-14%,
   `Scrollback::push` voltou às 62 M de instruções do `"s"`); com `lto = "thin"` 821 248 e a = 205 (-19%); sem LTO o `.exe` fica em 1 506 816. Além disso `[dependencies]` deixaria de estar vazio
