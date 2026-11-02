@@ -286,8 +286,8 @@ só com a janela em foco (regra do projeto). Cursor sem foco: contorno de 1 px e
 - **Bordas:** `border_hit` devolve a borda ou canto; a camada de janela o converte em `HTTOP`…`HTBOTTOMRIGHT`.
   Maximizada não há bordas. A borda superior fica dentro da faixa, por cima dos 4 px de margem.
 - **Roda do mouse:** sobre a faixa rola as abas em overflow; sobre o painel rola o scrollback.
-- **Atalhos:** `Ctrl+T` nova aba, `Ctrl+W` fecha, `Ctrl+Tab`/`Ctrl+Shift+Tab` próxima/anterior, `Ctrl+1..9` seleciona
-  (já definidos na configuração).
+- **Atalhos:** os padrões reais estão em 6.2 (`Ctrl+Shift+T` nova aba, `Ctrl+Tab` percorre, `Ctrl+Alt+1..9` seleciona); este texto
+  da especificação original (`Ctrl+T`, `Ctrl+W`, `Ctrl+1..9`) não vale mais.
 - **Foco da janela:** sem foco a faixa escurece levemente (texto das abas e dos botões em 60%).
 
 ## 6. Notas para a camada de janela
@@ -334,8 +334,9 @@ A faixa segue o que está escrito nas seções 4 e 5; o que mudou ou foi decidid
 
 - **Poucos elementos, nenhum extra.** Ícone, título, "×" (só na ativa e no hover) e o "+". Sem contador, selo, rótulo ou botão
   novo. O clique direito no "+" abre o menu de perfis (`TrackPopupMenu`); o menu de contexto da aba (renomear, duplicar) não existe.
-- **Ícone da aba.** Todas mostram o ícone do aplicativo. Em aba estreita (menos de 56 px sobrando para o título) o ícone some e o
-  título ganha o espaço.
+- **Ícone da aba.** Todas mostram o ícone do aplicativo, a menos que o perfil peça outro (`[profile.<nome>] icon = rusted | forged
+  | <arquivo.ico>`, carregado no tamanho do DPI na primeira vez que a aba é pintada). Em aba estreita (menos de 56 px sobrando para
+  o título) o ícone some e o título ganha o espaço.
 - **Atividade e sino no lugar do ícone.** O ponto de 6 px (`accent`) e o sino de 11 px (`muted`, vence o ponto) são desenhados à mão
   (sem fonte) no lugar do ícone, então o título não anda quando aparecem. Saída de uma aba nova nos primeiros 1,5 s é o shell
   subindo, não atividade. Ativar a aba apaga os dois.

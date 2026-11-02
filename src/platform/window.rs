@@ -1193,6 +1193,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             },
             cwd: options.cwd.clone(),
             title: shell::display_name(cmd),
+            icon: None,
         },
         None => {
             let launch = shell::launch_for(&config.shell, None);
@@ -1201,6 +1202,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
                 launch,
                 cwd: options.cwd.clone(),
                 title,
+                icon: None,
             }
         }
     };
@@ -1236,7 +1238,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         config: config.clone(),
         tabs: layout,
         parked: HashMap::new(),
-        info: HashMap::from([(first_id, tabs::TabInfo::new())]),
+        info: HashMap::from([(first_id, tabs::TabInfo::new(None))]),
         session,
         renderer,
         wake,
@@ -1271,6 +1273,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
     state.on_size(client.width(), client.height());
     state.apply_icons();
+    // The window is called what its tab is called (the shell sets a title of its own later).
+    state.apply_window_title();
     // More tabs from the command line start in the background, so the first one stays active.
     for cmd in &options.tabs {
         let spec = tabs::TabSpec {
@@ -1280,6 +1284,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             },
             cwd: options.cwd.clone(),
             title: shell::display_name(cmd),
+            icon: None,
         };
         if let Err(e) = state.open_tab(&spec, false) {
             eprintln!("rterm: cannot open a tab: {e}");

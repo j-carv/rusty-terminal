@@ -51,10 +51,76 @@ pub(super) struct ChromeState {
     pub drag: Option<TabDrag>,
     /// Wheel notches over the strip (they scroll the tabs).
     pub wheel: WheelAccumulator,
+    /// The icons that profiles ask for, loaded when first drawn.
+    pub tab_icons: TabIcons,
     /// Application icon (small size) drawn in the tab; null when the executable has none.
     pub icon_small: Handle,
     /// Application icon (big size) for the taskbar and Alt+Tab.
     icon_big: Handle,
+}
+
+/// The small icons of the tabs whose profile names one (`rusted`, `forged` or an `.ico` file),
+/// loaded the first time they are drawn at the size of the current DPI and kept until the DPI
+/// changes. The handles are ours (`DestroyIcon`).
+#[derive(Default)]
+pub(super) struct TabIcons {
+    size: i32,
+    loaded: Vec<(String, Handle)>,
+}
+
+impl TabIcons {
+    /// The icon `key` names at `size` pixels; null when it cannot be loaded (the tab then
+    /// shows the application icon).
+    pub(super) fn get(&mut self, key: &str, size: i32) -> Handle {
+        if size != self.size {
+            self.clear();
+            self.size = size;
+        }
+        if let Some((_, handle)) = self.loaded.iter().find(|(k, _)| k == key) {
+            return *handle;
+        }
+        let handle = match key.to_ascii_lowercase().as_str() {
+            "rusted" => load_icon(IconChoice::Rusted, size),
+            "forged" => load_icon(IconChoice::Forged, size),
+            _ => load_icon_file(key, size),
+        };
+        self.loaded.push((key.to_string(), handle));
+        handle
+    }
+
+    /// Destroys every loaded icon (they are loaded again when needed).
+    pub(super) fn clear(&mut self) {
+        for (_, handle) in self.loaded.drain(..) {
+            if !handle.is_null() {
+                // SAFETY: an icon we loaded and nothing draws any more.
+                unsafe { u32api::DestroyIcon(handle) };
+            }
+        }
+    }
+}
+
+impl Drop for TabIcons {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// Loads the icon file at `path` at `size` x `size` pixels; null when it is missing or not an
+/// icon. The caller owns the handle.
+fn load_icon_file(path: &str, size: i32) -> Handle {
+    let wide = crate::sys::to_wide(path);
+    // SAFETY: `wide` is NUL-terminated UTF-16 that outlives the call; LR_LOADFROMFILE makes
+    // the name a path; failure returns null.
+    unsafe {
+        u32api::LoadImageW(
+            null_mut(),
+            wide.as_ptr(),
+            u32api::IMAGE_ICON,
+            size,
+            size,
+            u32api::LR_LOADFROMFILE,
+        )
+    }
 }
 
 /// A tab pressed with the left button.
@@ -86,6 +152,7 @@ impl ChromeState {
             scroll: 0,
             drag: None,
             wheel: WheelAccumulator::default(),
+            tab_icons: TabIcons::default(),
             icon_small: null_mut(),
             icon_big: null_mut(),
         }
@@ -230,10 +297,18 @@ impl State {
             .drag
             .filter(|d| d.started)
             .map(|d| (d.index, d.x - d.grab_dx));
+        let small = DPI_API.with(|api| api.system_metric(u32api::SM_CXSMICON, self.renderer.dpi()));
+        let tab_icons: Vec<Handle> = (0..self.tab_count())
+            .map(|i| match self.tab_icon_key(i) {
+                Some(key) => self.chrome.tab_icons.get(&key, small),
+                None => null_mut(),
+            })
+            .collect();
         let view = StripView {
             layout: &layout,
             tabs: &tabs,
             icon: self.chrome.icon_small,
+            tab_icons: &tab_icons,
             hover: self.chrome.hover,
             pressed: self.chrome.pressed,
             focused: self.focused,
@@ -445,6 +520,7 @@ impl State {
         });
         let choice = self.config.window.icon;
         let (big, small) = (load_icon(choice, big_px), load_icon(choice, small_px));
+        self.chrome.tab_icons.clear();
         if cfg!(debug_assertions) {
             let loaded = !big.is_null() && !small.is_null();
             eprintln!("rterm: icon {choice:?} {big_px}/{small_px} px loaded={loaded}");
@@ -688,6 +764,24 @@ pub(super) fn show_system_menu(hwnd: Hwnd, x: i32, y: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_profile_icon_file_is_loaded_once_per_size_and_a_missing_one_is_null() {
+        let path = std::env::temp_dir().join(format!("rterm-icon-{}.ico", std::process::id()));
+        std::fs::write(&path, include_bytes!("../../../res/rterm-forged.ico")).expect("write");
+        let key = path.display().to_string();
+        let mut icons = TabIcons::default();
+        let first = icons.get(&key, 16);
+        assert!(!first.is_null(), "the icon file did not load");
+        assert_eq!(icons.get(&key, 16), first, "loaded again for the same size");
+        // Another size (a DPI change) drops what was loaded and loads at the new size.
+        assert!(!icons.get(&key, 24).is_null());
+        assert_eq!(icons.loaded.len(), 1);
+        assert!(icons.get(r"C:\no\such\icon.ico", 24).is_null());
+        icons.clear();
+        assert!(icons.loaded.is_empty());
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn hit_codes_follow_the_design() {

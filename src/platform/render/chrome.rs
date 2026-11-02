@@ -83,6 +83,9 @@ pub struct StripView<'a> {
     pub tabs: &'a [TabView<'a>],
     /// Application icon drawn at the left of each tab (null for none).
     pub icon: Handle,
+    /// A tab's own icon (a profile's `icon`), indexed like `tabs`; null (or past the end) means
+    /// the application icon.
+    pub tab_icons: &'a [Handle],
     /// Control under the pointer.
     pub hover: Hit,
     /// Control being pressed.
@@ -616,7 +619,13 @@ impl Renderer {
             None => (t.text.x as i32, t.text.w as i32),
         };
         // The icon is dropped before the title gets too short to read.
-        let with_icon = !v.icon.is_null() && room > icon + gap + scale(MIN_TITLE_PX, self.dpi);
+        let handle = v
+            .tab_icons
+            .get(t.index)
+            .copied()
+            .filter(|h| !h.is_null())
+            .unwrap_or(v.icon);
+        let with_icon = !handle.is_null() && room > icon + gap + scale(MIN_TITLE_PX, self.dpi);
         if let Some((slot, kind)) = t.indicator {
             let slot_w = if with_icon { icon } else { slot.w as i32 };
             self.paint_indicator(slot, slot_w, kind, under);
@@ -629,7 +638,7 @@ impl Renderer {
                     self.dc,
                     left,
                     y,
-                    v.icon,
+                    handle,
                     icon,
                     icon,
                     0,
@@ -826,6 +835,134 @@ mod tests {
         assert!(side > 0.0 && side < 1.0, "{side}");
     }
 
+    /// A DIB renderer with the strip metrics at 96 DPI, `w` pixels wide.
+    fn strip_renderer(w: i32) -> Renderer {
+        let mut r = Renderer::new(&Config::default(), 96, Surface::Dib);
+        r.metrics = crate::core::chrome::ChromeMetrics::default().scaled(96);
+        r.resize(w, 120);
+        r
+    }
+
+    fn pixel(r: &Renderer, w: i32, x: u32, y: u32) -> Rgb {
+        let px = r.pixels().expect("pixels");
+        let i = ((y as i32 * w + x as i32) * 4) as usize;
+        Rgb::new(px[i + 2], px[i + 1], px[i])
+    }
+
+    fn views(n: usize, mark: impl Fn(usize) -> (bool, bool)) -> Vec<TabView<'static>> {
+        (0..n)
+            .map(|i| TabView {
+                title: "tab",
+                active: i == 0,
+                activity: mark(i).0,
+                bell: mark(i).1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_background_tab_shows_a_dot_or_a_bell_where_the_icon_would_be() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        // Tab 0 is active; 1 has new output; 2 rang the bell (which wins over the dot); 3 has neither.
+        let tabs = views(4, |i| (i == 1 || i == 2, i == 2));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let centre = |i: usize| {
+            let (slot, kind) = layout.tabs[i].indicator.expect("a mark");
+            ((slot.x + slot.w / 2, slot.y + slot.h / 2), kind)
+        };
+        let ((dx, dy), kind) = centre(1);
+        assert_eq!(kind, crate::core::chrome::Indicator::Activity);
+        assert_eq!(
+            pixel(&r, w, dx, dy),
+            pal.accent,
+            "the dot is the accent colour"
+        );
+        let ((bx, by), kind) = centre(2);
+        assert_eq!(kind, crate::core::chrome::Indicator::Bell);
+        assert_eq!(pixel(&r, w, bx, by), pal.muted, "the bell is muted");
+        // Marks are small: a few pixels away from the centre the tab shows again.
+        assert_ne!(pixel(&r, w, dx + 8, dy), pal.accent);
+        assert!(layout.tabs[0].indicator.is_none() && layout.tabs[3].indicator.is_none());
+    }
+
+    #[test]
+    fn overflow_arrows_light_up_only_when_there_is_more_to_scroll_to() {
+        let w = 700;
+        let mut r = strip_renderer(w);
+        let tabs = views(9, |_| (false, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        assert!(layout.overflow && !layout.can_scroll_left && layout.can_scroll_right);
+        let (left, right) = (layout.scroll_left.unwrap(), layout.scroll_right.unwrap());
+        let mut view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::ScrollRight,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let edge = |a: PxRect| (a.x + 3, a.y + a.h / 2);
+        let (rx, ry) = edge(right);
+        assert_eq!(
+            pixel(&r, w, rx, ry),
+            pal.hover,
+            "the enabled arrow lights up"
+        );
+        // The arrow with nothing behind it stays dark even under the pointer.
+        view.hover = Hit::ScrollLeft;
+        r.paint_strip(&view);
+        let (lx, ly) = edge(left);
+        assert_eq!(pixel(&r, w, lx, ly), pal.strip);
+    }
+
+    #[test]
+    fn a_dragged_tab_floats_over_the_strip_with_a_rim_and_leaves_its_slot_empty() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        let tabs = views(3, |_| (false, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let slot = layout.tabs[0].rect;
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: Some((0, 400)),
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let y = slot.y + slot.h / 2;
+        // Its slot is empty, the tab sits where the pointer took it, 90% over the strip.
+        assert_eq!(pixel(&r, w, slot.x + 4, y), pal.strip);
+        let body = blend(pal.background, pal.strip, 230);
+        assert_eq!(pixel(&r, w, 400 + slot.w / 2, y), body);
+        // A one pixel rim outside its left edge.
+        assert_eq!(pixel(&r, w, 399, y), pal.border);
+    }
+
     /// Paints a strip into an off-screen buffer and checks a few landmark pixels.
     #[test]
     fn strip_paints_tab_caption_buttons_and_hover_states() {
@@ -846,6 +983,7 @@ mod tests {
             layout: &layout,
             tabs: &tabs,
             icon: null_mut(),
+            tab_icons: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,

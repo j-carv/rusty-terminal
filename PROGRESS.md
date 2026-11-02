@@ -229,10 +229,10 @@ Prioridade do usuário: janela moderna e bonita (Fluent, escura, calma). Especif
 
 - [x] (a) Spec + geometria pura: `docs/DESIGN.md`, `src/core/chrome.rs` (faixa de título, abas com overflow, hit-test, bordas de redimensionar, padding, `grid_fit`, scrollbar overlay, reordenação de abas, `ellipsize`) e `src/core/chrome/palette.rs` (paletas Rusty Dark/Light com contraste WCAG testado). As paletas agora são temas embutidos (UI.2a).
 - [x] (b) UI.2: moldura própria + tema + padding + scrollbar desenhados na janela (`WM_NCCALCSIZE`, `HTMAXBUTTON`, DWM, fonte Cascadia), ícone configurável, hot reload, `Ctrl+,`, `--cwd`/`--size` (ver "Notas do UI.2" abaixo).
-- [ ] (c) Abas (M7) na faixa de título.
+- [x] (c) Abas (M7) na faixa de título (ver "M7 — Abas" abaixo).
 - [ ] (d) Visual dos splits (M8): divisória de 1 px, borda de foco de acento.
 - [ ] (e) Caixa de busca (M6 UI).
-- [~] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`: feitos `ui-chrome`, `ui-hover-close`, `ui-scrollbar`, `ui-scrollbar-hover`, `ui-light`, `ui-forged-icon` (`scripts/demo/ui-shots.sh`); faltam os das abas, splits e busca.
+- [~] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`: feitos `ui-chrome`, `ui-hover-close`, `ui-scrollbar`, `ui-scrollbar-hover`, `ui-light`, `ui-forged-icon` (`scripts/demo/ui-shots.sh`) e `ui-tabs`, `ui-tabs-hover`, `ui-tabs-drag`, `ui-tabs-overflow` (`scripts/demo/ui-tabs.sh`); faltam os dos splits e da busca.
 
 Notas do UI.2 (commits UI.2a a UI.2f):
 - **Arquivos.** `platform/render/chrome.rs` (pintura da faixa, botões, scrollbar; cantos arredondados por varredura com borda misturada, linhas com anti-aliasing por distância, glifos Segoe Fluent -> MDL2 -> linhas), `platform/window/frame.rs` (NCCALCSIZE/NCHITTEST/GETMINMAXINFO, hover, cliques da faixa, menu do sistema, ícones, DWM), `window/scrollbar.rs`, `window/reload.rs`, `platform/theme.rs` (paleta da faixa para qualquer tema), `platform/watch.rs` (vigia da pasta da config), `platform/spawn.rs` (outra janela Rusty: "+" e configurações), `sys/dwmapi.rs`.
@@ -433,3 +433,63 @@ Notas e pendências do M13:
 - Provas: `tests/glyphs_render.rs` (pixels em 96/144/192 DPI), `scripts/demo/glyph-shots.sh` → `docs/screenshots/ui-glyphs.png`;
   refeitos `m14-prompt-powerline.png` e `config-tui-*.png`.
 - Pendente: ícones Nerd Font (U+F000+ etc.) continuam dependendo da fonte; `▀▄` etc. em negrito não ficam mais grossos.
+
+## M7 — Abas (concluído; validar no Windows real: ver o fim da seção)
+
+Abas de verdade: cada uma é uma sessão (PTY + `vt::Terminal` + seleção + barra de rolagem). A faixa fica calma: ícone, título,
+"×" só na ativa e no hover, um "+"; nada de contador, selo, rótulo ou botão extra. Prints: `docs/screenshots/ui-tabs.png`,
+`ui-tabs-hover.png`, `ui-tabs-drag.png`, `ui-tabs-overflow.png` (`scripts/demo/ui-tabs.sh`). Decisões visuais em `docs/DESIGN.md` §6.2.
+
+- [x] M7.0: base (config, perfis, `shell.rs`, PTY com prefixo de PATH, contagem de descartes, esquema do rusty-config), do trabalho parcial revisado.
+- [x] Multi-sessão (`window/tabs.rs`): dados da aba ativa nos campos de sempre do `State`, as outras em `parked` por id de painel;
+      trocar de aba troca os campos e repinta tudo. Um notificador por sessão posta `WM_PTY` com o id (coalescência por sessão); aba em
+      segundo plano continua lendo o PTY e só pinta a faixa (ponto de atividade / sino). Resize vale para todas. Fechar derruba a
+      sessão (pseudoconsole fechado, filho morto, thread junta); a última aba fecha a janela; o filho que sai fecha a própria aba.
+- [x] Faixa: estados ativa/inativa/hover, "×", clique do meio, clique ativa ao pressionar, arrastar para reordenar (`drag_target` +
+      `Tabs::move_tab` + `SetCapture`, `Esc` desfaz, aba flutuante com filete), setas de overflow, roda sobre a faixa, `scroll_to_reveal`,
+      título por OSC 0/2 (caminho de executável vira o nome do shell), ponto e sino no lugar do ícone, "+" com menu de perfis no clique
+      direito (`TrackPopupMenu`), duplo clique na faixa vazia maximiza, título da janela = o da aba ativa, ícone por perfil.
+- [x] Teclado: `new_tab` (`ctrl+shift+t`), `close_tab`, `close_pane` (`ctrl+shift+w`; um painel por aba até o M8), `next_tab`/`prev_tab`
+      (`ctrl+tab`, `ctrl+shift+tab`), `move_tab_left/right` (`ctrl+shift+pageup/pagedown`), `select_tab_1..9` (`ctrl+alt+1..9`, 9 = última),
+      `new_tab_profile_1..9` (`ctrl+shift+1..9`). Cada ação tem linha no esquema do rusty-config (`tests/settings_sync.rs` verde).
+- [x] Shells e perfis: `[shell] program = auto` (pwsh, depois powershell, depois cmd; `PATH` e pastas padrão); `[profile.<nome>]` com `command`,
+      `cwd`, `title`, `icon`; sem perfis o menu "+" lista os shells encontrados.
+- [x] Nova aba na mesma pasta: `grid.cwd` (OSC 7/9;9) da aba ativa, senão `cwd` do perfil, senão a home (pasta que não existe é pulada).
+- [x] Comandos Unix nas sessões: `[shell] unix_tools` (PATH do filho com `bin\` na frente), `unix_aliases` (pwsh/powershell com
+      `-NoLogo -NoExit -Command ". '<rusty-unix.ps1>'"`, mesclando os argumentos do usuário), `rusty_prompt` (também o `rusty-init.ps1`).
+      `shell/rusty-init.ps1` ganhou `rconfig` e o Enter para `/config` (`RUSTY_NO_CONFIG=1`); `scripts/prompt-check.py` confere os dois.
+- [x] Prints de cada passo visual, sessões reais em inglês e sem legendas; `scripts/demo/poke.rs` ganhou `tabmove` e `tabdrag`.
+
+Chaves e ações novas (seção, chave, tipo, padrão): `[shell] program` texto `auto` (era `cmd.exe`); `[shell] unix_tools` bool `true`;
+`[shell] unix_aliases` bool `true`; `[shell] rusty_prompt` bool `false`; `[profile.<nome>]` com `command` (obrigatória), `cwd`, `title`,
+`icon` (`rusted`, `forged` ou um `.ico`), texto livre (sem linha no esquema: o nome é do usuário, `tests/settings_sync.rs` confere que
+a TUI deixa as seções em paz); ações `select_tab_1..9`, `new_tab_profile_1..9` e os padrões de `move_tab_left/right`. Opção de linha de
+comando `--tab <linha>` (repetível, abas em segundo plano; serve a scripts e às demos).
+
+Decisões:
+- **Troca de campos em vez de `Vec<Tab>` em todo lugar:** o teclado, o mouse, a pintura, a seleção e a área de transferência continuam
+  falando com "a" sessão (`self.session`); só `tabs.rs` sabe que há outras. Menos 100 pontos de edição e nenhuma mudança no caminho quente.
+- **Fechar escolhe a vizinha da direita** (a da esquerda se era a última), como navegadores e o Windows Terminal.
+- **Saída nos primeiros 1,5 s de uma aba não é atividade** (é o shell subindo); depois, qualquer saída acende o ponto até a aba ser
+  vista. O sino (BEL fora de OSC) vence o ponto. Uma aba em segundo plano nunca escreve na área de transferência (OSC 52 dela é descartado).
+- **A aba é ativada ao pressionar** (e já pode ser arrastada); "×" e "+" disparam ao soltar.
+- **`close_pane` fecha a aba** enquanto cada aba tem um painel só.
+- **Sob Wine o shell detectado é o `powershell.exe` de mentira do Wine** (sai na hora): os testes de janela usam `[shell] program` e perfis
+  que rodam `ping.exe`.
+
+Números (Wine; `scripts/check-ram.sh`): **1 aba ociosa: ~5,6 MB líquidos** (limite 10 MB, inalterado); **4 abas: ~11,9 MB líquidos**
+(`RAM_ARGS="--measure-ram 3000 --tab cmd.exe --tab cmd.exe --tab cmd.exe"`), ou seja ~2,1 MB por aba a mais (a janela do Wine, a lista de
+processos e os dois threads de cada sessão; o `private` de quatro sessões sobe ~6,6 MB e volta a ~0,4 MB acima do começo quando elas são
+fechadas, verificado em `tests/tabs.rs`). O gate mede só 1 aba. `rterm.exe`: ver `check-size` (limite 1 MB).
+
+Testes: `tests/tabs.rs` (janela real sob Wine: abrir/trocar/fechar, última aba fecha a janela, atividade e saída do filho em aba de fundo,
+arrastar e Esc, overflow com roda e setas, nova aba na pasta de OSC 9;9, liberação da sessão: contador de descartes, filho morto, handles
+quando o sistema os informa, memória devolvida), `render/chrome.rs` (ponto, sino, setas, aba arrastada, em pixels), `shell.rs` (detecção,
+menu, pasta inicial, nomes), `core/config.rs` (perfis, ações). `scripts/demo/check-tab-keys.sh` (fora do gate) aperta as teclas de verdade
+(`SendInput`) e confere o log de abas.
+
+Validar no Windows real: o DPI misto (faixa, ponto e sino em 125/150/200%), o menu do "+" (`TrackPopupMenu` claro num tema escuro; talvez
+precise do modo escuro do uxtheme, como o menu do sistema), os glifos Segoe Fluent das setas e do "+", pwsh/powershell de verdade com o
+`-Command ". 'rusty-unix.ps1'"` e com o `rusty-init.ps1` (o script nunca rodou sem um pwsh aqui), `rconfig` e `/config`, o ícone `.ico` de
+um perfil, Aero Snap com a aba arrastada para fora da faixa (não faz nada, de propósito), a contagem de handles ao fechar abas e a RAM
+absoluta com 1 e 4 abas (`check-ram.ps1`).

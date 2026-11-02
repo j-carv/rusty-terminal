@@ -255,7 +255,8 @@ fn a_background_tab_keeps_reading_gets_the_dot_and_closes_when_its_child_exits()
         return;
     }
     // The second tab waits out the start-up grace, prints a few lines to the console (under
-    // Wine a child reaches the pseudo console only through CON) and exits.
+    // Wine a child reaches the pseudo console only through CON) and exits. (The bell mark is not
+    // tested here: the Wine console host does not pass BEL on; `bell_count` has its golden.)
     let talker = "cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,3) do (echo x >CON & ping.exe -n 2 127.0.0.1 >nul)\"";
     let mut w = Window::start(LONG, &[talker]);
     // Past the start-up grace its output is activity...
@@ -346,6 +347,31 @@ fn the_overflowing_strip_scrolls_with_the_wheel_and_the_arrows() {
 }
 
 #[test]
+fn a_new_tab_starts_in_the_folder_the_active_shell_reported() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    // The active tab announces its folder with OSC 9;9, once a second (under Wine a child
+    // reaches the pseudo console only through CON, and not while it is starting).
+    let talker = "cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,30) do (echo \x1b]9;9;C:\\windows\x07>CON & ping.exe -n 2 127.0.0.1 >nul)\"";
+    let mut w = Window::start(talker, &[]);
+    std::thread::sleep(Duration::from_secs(5));
+    let strip = w.strip(1, 0);
+    w.click(Button::Left, centre(strip.new_tab.expect("new tab button")));
+    w.expect("tab spawn: ");
+    let spawned = w.seen.last().cloned().unwrap_or_default();
+    assert!(
+        spawned.contains(r#"in Some("C:\\windows")"#),
+        "the new tab did not start in the reported folder: {spawned}"
+    );
+    let status = w.close_and_wait();
+    assert!(status.success(), "status: {status:?}");
+}
+
+#[test]
 fn closing_sessions_releases_the_child_the_threads_and_the_handles() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()
@@ -356,7 +382,10 @@ fn closing_sessions_releases_the_child_the_threads_and_the_handles() {
     std::thread::sleep(Duration::from_millis(300));
     let handles = rterm::sys::process_handle_count().expect("handle count");
     let dropped = dropped_count();
+    let private = || rterm::sys::memory_usage().expect("memory counters").private;
+    let private_before = private();
     let sessions: Vec<Session> = (0..4).map(|_| spawn()).collect();
+    let private_with = private();
     let pids: Vec<u32> = sessions.iter().map(|s| s.pty.pid()).collect();
     // Wine does not implement the handle count (it reports 0); Windows does.
     let held = rterm::sys::process_handle_count().expect("handle count");
@@ -366,6 +395,17 @@ fn closing_sessions_releases_the_child_the_threads_and_the_handles() {
     );
     drop(sessions);
     assert_eq!(dropped_count() - dropped, 4, "every session was dropped");
+    // Their memory goes back too: most of what four sessions took is given up again.
+    let (grown, kept) = (
+        private_with.saturating_sub(private_before),
+        private().saturating_sub(private_before),
+    );
+    assert!(
+        grown < 512 * 1024 || kept < grown / 2,
+        "memory kept after closing four sessions: grew {} KB, {} KB still held",
+        grown / 1024,
+        kept / 1024
+    );
     for pid in pids {
         let gone = rterm::sys::wait_for_pid_exit(pid, 5000).expect("wait for the child");
         assert!(gone, "the child {pid} outlived its session");

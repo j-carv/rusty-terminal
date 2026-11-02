@@ -15,6 +15,20 @@ Um único binário *multi-call*, `rusty-utils.exe` (~0,6 MB). Ele escolhe o coma
 
 No Linux o mesmo código compila e roda (`cargo build -p rusty-utils`): foi assim que ele foi comparado com o GNU coreutils 9.4.
 
+### Nas abas do Rusty (M7)
+
+O terminal prepara cada aba nova (`src/platform/shell.rs`), com as chaves de `[shell]`:
+
+- `unix_tools = true` (padrão): a pasta `bin\` da instalação (a que tem o `rusty-utils.exe`: `bin\` ao lado do `rterm.exe`, senão
+  `%LOCALAPPDATA%\Programs\Rusty\bin`) vai na frente do `PATH` do filho, e só dele (o ambiente do Rusty não muda);
+- `unix_aliases = true` (padrão): `pwsh.exe` e `powershell.exe` começam com
+  `-NoLogo -NoExit -Command ". '<instalação>\rusty-unix.ps1'"`, que tira os aliases (`ls`, `cat`, `cp`...) que escondem os comandos.
+  Argumentos do usuário são respeitados (`-NoProfile`, `-NoLogo` e `-NoExit` não se repetem) e uma linha que já tem `-Command`,
+  `-File` ou `-EncodedCommand` não é mexida;
+- `rusty_prompt = false` (padrão): com `true`, também carrega o `shell\rusty-init.ps1` (prompt, OSC 133/7, PSReadLine, `z`, `rconfig`).
+
+`cmd.exe` só precisa do `PATH`. Uma peça que não está instalada é simplesmente pulada.
+
 ## Comandos e opções suportadas
 
 Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, opções longas aceitam prefixo único

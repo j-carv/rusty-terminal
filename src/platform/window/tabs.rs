@@ -59,15 +59,19 @@ pub(super) struct TabInfo {
     pub bell: bool,
     /// `grid.bell_count` when the tab was last looked at.
     bells_seen: u32,
+    /// The profile's `icon` (`rusted`, `forged` or the path of an `.ico`); `None` shows the
+    /// application icon.
+    pub icon: Option<String>,
 }
 
 impl TabInfo {
-    pub(super) fn new() -> TabInfo {
+    pub(super) fn new(icon: Option<String>) -> TabInfo {
         TabInfo {
             created: Instant::now(),
             activity: false,
             bell: false,
             bells_seen: 0,
+            icon,
         }
     }
 }
@@ -78,6 +82,8 @@ pub(super) struct TabSpec {
     pub cwd: Option<PathBuf>,
     /// Title until the program sets one.
     pub title: String,
+    /// The tab's own icon, from its profile.
+    pub icon: Option<String>,
 }
 
 /// The notifier of tab `id`: posts `WM_PTY` with the id, unless one is already on its way.
@@ -196,6 +202,12 @@ impl State {
         display_title(grid.map_or("", |g| g.title.as_str()), tab.title())
     }
 
+    /// The icon key (see `frame::TabIcons`) of tab `index`, if its profile names one.
+    pub(super) fn tab_icon_key(&self, index: usize) -> Option<String> {
+        let id = self.id_at(index)?;
+        self.info.get(&id)?.icon.clone()
+    }
+
     /// The tabs as the strip lays them out (titles are not needed for geometry).
     pub(super) fn tab_views<'a>(&self, titles: &'a [String]) -> Vec<TabView<'a>> {
         let active = self.tabs.active_index();
@@ -269,7 +281,12 @@ impl State {
         let title = entry
             .and_then(|e| e.title.clone().or_else(|| Some(e.name.clone())))
             .unwrap_or_else(|| shell::display_name(&launch.cmdline));
-        TabSpec { launch, cwd, title }
+        TabSpec {
+            launch,
+            cwd,
+            title,
+            icon: entry.and_then(|e| e.icon.clone()),
+        }
     }
 
     /// Opens a tab. `foreground` makes it the active one; otherwise it starts in the
@@ -300,7 +317,7 @@ impl State {
                 return Err(e);
             }
         };
-        self.info.insert(id, TabInfo::new());
+        self.info.insert(id, TabInfo::new(spec.icon.clone()));
         if foreground {
             // `Tabs::new_tab` already made it the active one: bring its data in.
             self.leave_tab();
@@ -592,6 +609,9 @@ impl State {
                 if started && !info.bell {
                     info.bell = true;
                     repaint = true;
+                    if cfg!(debug_assertions) {
+                        eprintln!("rterm: tab bell: id={id}");
+                    }
                 }
             }
         }

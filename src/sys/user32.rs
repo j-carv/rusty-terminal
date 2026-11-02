@@ -94,6 +94,8 @@ pub const ICON_SMALL: usize = 0;
 pub const ICON_BIG: usize = 1;
 /// `LoadImageW` type and flags.
 pub const IMAGE_ICON: u32 = 1;
+/// `LoadImageW` flag: `name` is the path of a file.
+pub const LR_LOADFROMFILE: u32 = 0x0010;
 /// `DrawIconEx` flag: draw the image and the mask.
 pub const DI_NORMAL: u32 = 3;
 /// `GetSystemMetrics` indexes for icon sizes and window frames.
