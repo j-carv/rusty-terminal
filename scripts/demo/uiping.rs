@@ -1,16 +1,17 @@
 // Ajudante so dos benchmarks (nao faz parte do rterm): mede se a janela do rterm continua
 // respondendo enquanto o terminal engole uma enxurrada de saida.
 //
-// Espera a janela `rtermWindow` e, por <duracao_s> segundos, a cada ~<intervalo_ms>, manda uma
+// Espera a janela `rtermWindow` e, por no maximo <duracao_s> segundos (ou ate a janela fechar), a cada ~<intervalo_ms>, manda uma
 // mensagem SENT (`SendMessageTimeoutW`, WM_NULL) e mede quanto a thread da UI demora para
 // responder: so responde quando a thread volta ao laco de mensagens, entao o maximo e o maior
 // tempo que um tratador segurou a UI (o que o Windows chama de "Nao respondendo" passa de 5 s).
-// Com a opcao `keys` tambem digita um `x` por rodada com SendInput (a entrada de hardware, que o
+// Com a opcao `keys` tambem digita um `x` a cada 20 rodadas com SendInput (a entrada de hardware, que o
 // sistema entrega depois das mensagens postadas): o terminal (RTERM_PERF_LOG=1) registra o maior
 // tempo que uma tecla esperou antes de ser tratada (`input_wait_max_ms`, relogio de 1 ms do
 // `MSG.time`) e o RTERM_INPUT_LOG=1 mostra quantas chegaram ao PTY.
 //
-// Uso: uiping.exe <espera_janela_ms> <duracao_s> <intervalo_ms> [keys]
+// Uso: uiping.exe <espera_janela_ms> <duracao_s> <intervalo_ms> [keys|blur]
+//   blur: so posta WM_KILLFOCUS na janela (ela fica sem foco) e sai.
 // Saida (uma linha): `uiping: n=... p50_us=... p99_us=... max_us=... timeouts=... hung=...`
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -29,6 +30,8 @@ extern "system" {
     ) -> isize;
     fn SendInput(n: u32, inputs: *const Input, size: i32) -> u32;
     fn IsHungAppWindow(hwnd: *mut c_void) -> i32;
+    fn IsWindow(hwnd: *mut c_void) -> i32;
+    fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
 }
 
 #[repr(C)]
@@ -71,6 +74,7 @@ fn main() {
     let secs: u64 = args[2].parse().expect("duracao_s");
     let interval: u64 = args[3].parse().expect("intervalo_ms");
     let keys = args.get(4).map(String::as_str) == Some("keys");
+    let blur = args.get(4).map(String::as_str) == Some("blur");
     let class: Vec<u16> = "rtermWindow\0".encode_utf16().collect();
     let deadline = Instant::now() + Duration::from_millis(wait_ms);
     let hwnd = loop {
@@ -85,11 +89,23 @@ fn main() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    if blur {
+        // Tira o foco da janela (como o teste de timers de tests/window.rs) e sai.
+        // SAFETY: handle de janela valido; mensagem simples.
+        unsafe { PostMessageW(hwnd, 0x0008, 0, 0) };
+        println!("uiping: blurred");
+        return;
+    }
+    // O terminal ainda esta subindo quando a janela aparece: as primeiras mensagens esperariam isso.
+    std::thread::sleep(Duration::from_millis(1500));
     let mut rtts: Vec<u64> = Vec::new();
+    let mut round = 0u32;
     let (mut timeouts, mut hung) = (0u32, 0u32);
     let end = Instant::now() + Duration::from_secs(secs);
-    while Instant::now() < end {
-        if keys {
+    // SAFETY: handle de janela; IsWindow aceita qualquer valor.
+    while Instant::now() < end && unsafe { IsWindow(hwnd) } != 0 {
+        round += 1;
+        if keys && round % 20 == 0 {
             press_x();
         }
         let t = Instant::now();
@@ -98,7 +114,10 @@ fn main() {
         let ok = unsafe {
             SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 5000, &mut result)
         };
-        if ok == 0 {
+        // SAFETY: handle de janela; IsWindow aceita qualquer valor.
+        if ok == 0 && unsafe { IsWindow(hwnd) } == 0 {
+            break;
+        } else if ok == 0 {
             timeouts += 1;
         } else {
             rtts.push(t.elapsed().as_micros() as u64);

@@ -69,6 +69,11 @@ pub const WM_IME_CHAR: u32 = 0x0286;
 pub const HTCLIENT: isize = 1;
 pub const WM_TIMER: u32 = 0x0113;
 pub const WM_DPICHANGED: u32 = 0x02E0;
+/// `GetQueueStatus` flags: keyboard and mouse messages.
+pub const QS_INPUT: u32 = 0x0407;
+/// `PeekMessageW` flags: remove the message; look only at keyboard and mouse input.
+pub const PM_REMOVE: u32 = 1;
+pub const PM_QS_INPUT: u32 = QS_INPUT << 16;
 pub const WM_APP: u32 = 0x8000;
 
 pub const SIZE_MINIMIZED: usize = 1;
@@ -283,6 +288,7 @@ extern "system" {
     pub fn UpdateWindow(hwnd: Hwnd) -> Bool;
     pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
+    pub fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> Bool;
     pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> Bool;
     pub fn TranslateMessage(msg: *const Msg) -> Bool;
     pub fn DispatchMessageW(msg: *const Msg) -> Lresult;

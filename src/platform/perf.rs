@@ -27,6 +27,13 @@ static FREQ: AtomicI64 = AtomicI64::new(1);
 /// Microseconds between the creation of the process and `init`.
 static AGE_US: AtomicI64 = AtomicI64::new(0);
 
+/// `RTERM_FEED_SLICE_US` (a test knob read with the other variables): the time limit of one
+/// `WM_PTY`, so that a slow flood can be made to exercise the "yield to input" path. 0 = unset.
+static SLICE_US: AtomicI64 = AtomicI64::new(0);
+
+/// The undocumented message of the timers the system keeps for a window (caret blink, menus).
+const WM_SYSTIMER: u32 = 0x0118;
+
 /// Seconds of per-second message counts kept.
 const SECONDS: usize = 16;
 
@@ -50,6 +57,13 @@ struct Run {
     gap_max: i64,
     msgs: [u32; SECONDS],
     timers: u32,
+    /// `WM_SYSTIMER` messages (the system's own timer: caret, menus; Wine sends some to every
+    /// window), counted apart: they are not ours.
+    system_timers: u32,
+    /// Which messages came from the fourth second on (`(message, count)`), for the idle check.
+    late_msgs: Vec<(u32, u32)>,
+    /// The longest a key or mouse message waited in the queue, in milliseconds.
+    input_wait_max: u32,
 }
 
 thread_local! {
@@ -70,6 +84,12 @@ fn us(t: i64) -> i64 {
 
 /// Reads the variables. Called first thing in `main`.
 pub fn init() {
+    if let Some(us) = std::env::var("RTERM_FEED_SLICE_US")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+    {
+        SLICE_US.store(us.max(1), Relaxed);
+    }
     let on = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
     let (startup, stats) = (on("RTERM_STARTUP_LOG"), on("RTERM_PERF_LOG"));
     if !startup && !stats {
@@ -121,6 +141,12 @@ fn cpu_ms() -> u64 {
         )
     };
     (kernel + user) / 10_000
+}
+
+/// The time limit of one `WM_PTY` when `RTERM_FEED_SLICE_US` sets one.
+pub fn feed_slice() -> Option<std::time::Duration> {
+    let us = SLICE_US.load(Relaxed);
+    (us > 0).then(|| std::time::Duration::from_micros(us as u64))
 }
 
 /// Records that a phase of the start-up is done.
@@ -265,15 +291,35 @@ fn print_startup(r: &Run, now: i64, what: &str) {
     );
 }
 
-/// The message loop dispatched a message.
-pub fn message(msg: u32) {
+/// The message loop dispatched a message (`time` is its `MSG.time`, in `GetTickCount` units).
+pub fn message(msg: u32, time: u32) {
     if !STATS.load(Relaxed) {
         return;
     }
+    let waited = if (crate::sys::user32::WM_KEYDOWN..=crate::sys::user32::WM_CHAR).contains(&msg)
+        || (crate::sys::user32::WM_MOUSEMOVE..=crate::sys::user32::WM_MOUSEWHEEL).contains(&msg)
+    {
+        // SAFETY: plain call without arguments.
+        unsafe { kernel32::GetTickCount() }.wrapping_sub(time)
+    } else {
+        0
+    };
     let sec = (us(ticks() - T0.load(Relaxed)) / 1_000_000).clamp(0, SECONDS as i64 - 1) as usize;
     RUN.with(|r| {
         let mut r = r.borrow_mut();
+        if msg == WM_SYSTIMER {
+            r.system_timers += 1;
+            return;
+        }
         r.msgs[sec] += 1;
+        if sec >= 4 {
+            if let Some((_, n)) = r.late_msgs.iter_mut().find(|(m, _)| *m == msg) {
+                *n += 1;
+            } else if r.late_msgs.len() < 12 {
+                r.late_msgs.push((msg, 1));
+            }
+        }
+        r.input_wait_max = r.input_wait_max.max(waited);
         if msg == crate::sys::user32::WM_TIMER {
             r.timers += 1;
         }
@@ -293,6 +339,11 @@ pub fn summary() {
         // MB/s with one decimal, in integers (no float formatting in the binary).
         let mb_s10 = r.bytes as u128 * 10_000_000 / (1 << 20) / span as u128;
         let msgs: Vec<String> = r.msgs.iter().map(|n| n.to_string()).collect();
+        let late: Vec<String> = r
+            .late_msgs
+            .iter()
+            .map(|(m, n)| format!("{m:#06x}x{n}"))
+            .collect();
         eprintln!(
             "rterm: perf bytes={} feed_ms={} mb_per_s={}.{} pty_msgs={} pty_max_us={} pty_total_ms={} paints={} paint_max_us={} paint_total_ms={} gap_max_us={}",
             r.bytes,
@@ -308,12 +359,17 @@ pub fn summary() {
             us(r.gap_max),
         );
         eprintln!(
-            "rterm: perf run_ms={} cpu_ms={} timers={} msgs_per_s={}",
+            "rterm: perf run_ms={} cpu_ms={} timers={} wm_systimer={} input_wait_max_ms={} msgs_per_s={}",
             us(now - T0.load(Relaxed)) / 1000,
             cpu_ms(),
             r.timers,
+            r.system_timers,
+            r.input_wait_max,
             msgs.join(",")
         );
+        if !late.is_empty() {
+            eprintln!("rterm: perf late_msgs={}", late.join(","));
+        }
     });
     if let Some(m) = mem {
         eprintln!(
