@@ -1,0 +1,3 @@
+# SGR-pixels is flagged apart from the tracking level.
+# size 10x2
+\e[?1003h\e[?1016h

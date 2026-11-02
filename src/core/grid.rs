@@ -10,6 +10,7 @@
 //! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
 //! stays 8 bytes.
 
+use crate::core::input::MouseEncoding as InputMouseEncoding;
 use crate::core::scrollback::{LineBuf, Scrollback};
 use crate::core::style::{Color, FastMap, Style, StyleTable};
 use crate::core::vt::kitty::{self, KittyFlags};
@@ -174,6 +175,8 @@ pub struct Modes {
     pub app_keypad: bool,
     pub mouse: MouseMode,
     pub mouse_encoding: MouseEncoding,
+    /// `?1016`: the reports use pixel coordinates (`mouse_encoding` is then `Sgr`).
+    pub mouse_pixels: bool,
     pub bracketed_paste: bool,
     /// Synchronized output (`?2026`).
     pub sync_output: bool,
@@ -182,6 +185,20 @@ pub struct Modes {
     pub reverse_video: bool,
     /// `?1007`: wheel scrolls the alt screen as arrow keys.
     pub alt_scroll: bool,
+}
+
+impl Modes {
+    /// The mouse coordinate format as the input encoder names it: every grid format has a
+    /// counterpart there (urxvt `?1015` and pixels `?1016` included).
+    pub fn input_mouse_encoding(&self) -> InputMouseEncoding {
+        match self.mouse_encoding {
+            MouseEncoding::X10 => InputMouseEncoding::Default,
+            MouseEncoding::Utf8 => InputMouseEncoding::Utf8,
+            MouseEncoding::Sgr if self.mouse_pixels => InputMouseEncoding::SgrPixels,
+            MouseEncoding::Sgr => InputMouseEncoding::Sgr,
+            MouseEncoding::Urxvt => InputMouseEncoding::Urxvt,
+        }
+    }
 }
 
 impl Default for Modes {
@@ -198,6 +215,7 @@ impl Default for Modes {
             app_keypad: false,
             mouse: MouseMode::Off,
             mouse_encoding: MouseEncoding::X10,
+            mouse_pixels: false,
             bracketed_paste: false,
             sync_output: false,
             focus_events: false,
@@ -1529,6 +1547,9 @@ impl Grid {
         }
         if self.kitty.iter().any(|k| k.depth() > kitty::MAX_DEPTH) {
             return Err("kitty keyboard stack deeper than its limit".into());
+        }
+        if self.modes.mouse_pixels && self.modes.mouse_encoding != MouseEncoding::Sgr {
+            return Err("pixel mouse reports without the SGR format".into());
         }
         self.check_marks()
     }

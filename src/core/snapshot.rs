@@ -121,6 +121,7 @@ impl Grid {
         match m.mouse_encoding {
             MouseEncoding::X10 => {}
             MouseEncoding::Utf8 => t.push("mouse-enc=utf8".into()),
+            MouseEncoding::Sgr if m.mouse_pixels => t.push("mouse-enc=sgr-pixels".into()),
             MouseEncoding::Sgr => t.push("mouse-enc=sgr".into()),
             MouseEncoding::Urxvt => t.push("mouse-enc=urxvt".into()),
         }

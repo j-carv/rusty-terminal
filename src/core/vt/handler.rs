@@ -273,11 +273,29 @@ impl Grid {
         }
     }
 
+    /// Modes 1005, 1006 and 1015 pick the coordinate format; the last one set wins, as in
+    /// xterm, and resetting one that is not the active format changes nothing.
     fn set_mouse_encoding(&mut self, enc: MouseEncoding, on: bool) {
+        let m = &mut self.modes;
+        let active = m.mouse_encoding == enc && !m.mouse_pixels;
         if on {
-            self.modes.mouse_encoding = enc;
-        } else if self.modes.mouse_encoding == enc {
-            self.modes.mouse_encoding = MouseEncoding::X10;
+            m.mouse_encoding = enc;
+            m.mouse_pixels = false;
+        } else if active {
+            m.mouse_encoding = MouseEncoding::X10;
+        }
+    }
+
+    /// Mode 1016: SGR reports with pixel coordinates. The grid keeps `Sgr` as the format (so
+    /// a host that only knows cells still gets valid SGR reports) and flags the pixels.
+    fn set_mouse_pixels(&mut self, on: bool) {
+        let m = &mut self.modes;
+        if on {
+            m.mouse_encoding = MouseEncoding::Sgr;
+            m.mouse_pixels = true;
+        } else if m.mouse_pixels {
+            m.mouse_encoding = MouseEncoding::X10;
+            m.mouse_pixels = false;
         }
     }
 
@@ -305,6 +323,7 @@ impl Grid {
             1006 => self.set_mouse_encoding(MouseEncoding::Sgr, on),
             1007 => self.modes.alt_scroll = on,
             1015 => self.set_mouse_encoding(MouseEncoding::Urxvt, on),
+            1016 => self.set_mouse_pixels(on),
             1047 => self.switch_screen(on, !on),
             1048 => {
                 if on {
@@ -345,9 +364,10 @@ impl Grid {
             1003 => m.mouse == MouseMode::Any,
             1004 => m.focus_events,
             1005 => m.mouse_encoding == MouseEncoding::Utf8,
-            1006 => m.mouse_encoding == MouseEncoding::Sgr,
+            1006 => m.mouse_encoding == MouseEncoding::Sgr && !m.mouse_pixels,
             1007 => m.alt_scroll,
             1015 => m.mouse_encoding == MouseEncoding::Urxvt,
+            1016 => m.mouse_pixels,
             2004 => m.bracketed_paste,
             2026 => m.sync_output,
             _ => return 0,
@@ -659,6 +679,68 @@ mod tests {
             t.grid.push_cell_text(t.grid.cell(0, col), &mut s);
         }
         assert_eq!(s, "\u{2500}\u{2500}\u{2500}");
+    }
+
+    fn dec_state(t: &mut Terminal, mode: u16) -> u8 {
+        t.grid.pending_responses.clear();
+        t.feed(format!("\x1b[?{mode}$p").as_bytes());
+        let reply = String::from_utf8(std::mem::take(&mut t.grid.pending_responses)).unwrap();
+        let state = reply.trim_end_matches("$y").rsplit(';').next().unwrap();
+        state.parse().unwrap()
+    }
+
+    #[test]
+    fn mouse_pixels_1016_and_the_last_format_set_wins() {
+        use crate::core::input::MouseEncoding as Enc;
+        let enc = |t: &Terminal| t.grid.modes.input_mouse_encoding();
+        let mut t = term(10, 2, b"");
+        assert_eq!(enc(&t), Enc::Default);
+        t.feed(b"\x1b[?1016h");
+        assert_eq!(enc(&t), Enc::SgrPixels);
+        assert!(t.grid.modes.mouse_pixels);
+        // 1006 after 1016 goes back to cell coordinates; 1016 after 1006 to pixels.
+        t.feed(b"\x1b[?1006h");
+        assert_eq!(enc(&t), Enc::Sgr);
+        t.feed(b"\x1b[?1016h");
+        assert_eq!(enc(&t), Enc::SgrPixels);
+        // Resetting 1006 while pixels are active changes nothing; resetting 1016 clears them.
+        t.feed(b"\x1b[?1006l");
+        assert_eq!(enc(&t), Enc::SgrPixels);
+        t.feed(b"\x1b[?1016l");
+        assert_eq!(enc(&t), Enc::Default);
+        assert!(!t.grid.modes.mouse_pixels);
+        // 1016 reset when it was never set does not touch the active format.
+        t.feed(b"\x1b[?1006h\x1b[?1016l");
+        assert_eq!(enc(&t), Enc::Sgr);
+        // The other formats replace pixels too.
+        t.feed(b"\x1b[?1016h\x1b[?1015h");
+        assert_eq!(enc(&t), Enc::Urxvt);
+        assert!(!t.grid.modes.mouse_pixels);
+        t.feed(b"\x1b[?1016h\x1b[?1005h");
+        assert_eq!(enc(&t), Enc::Utf8);
+        t.feed(b"\x1b[?1005l");
+        assert_eq!(enc(&t), Enc::Default);
+        t.feed(b"\x1b[?1015h\x1b[?1015l");
+        assert_eq!(enc(&t), Enc::Default);
+        t.grid.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn mouse_pixels_are_independent_of_the_tracking_mode_and_reported_by_decrqm() {
+        let mut t = term(10, 2, b"\x1b[?1002h\x1b[?1016h");
+        assert_eq!(t.grid.modes.mouse, crate::core::grid::MouseMode::Button);
+        assert_eq!(dec_state(&mut t, 1016), 1);
+        assert_eq!(dec_state(&mut t, 1006), 2);
+        t.feed(b"\x1b[?1006h");
+        assert_eq!(dec_state(&mut t, 1016), 2);
+        assert_eq!(dec_state(&mut t, 1006), 1);
+        t.feed(b"\x1b[?1015h");
+        assert_eq!(dec_state(&mut t, 1015), 1);
+        assert_eq!(dec_state(&mut t, 1006), 2);
+        // RIS goes back to the defaults.
+        t.feed(b"\x1b[?1016h\x1bc");
+        assert_eq!(dec_state(&mut t, 1016), 2);
+        assert!(!t.grid.modes.mouse_pixels);
     }
 
     #[test]

@@ -1,0 +1,3 @@
+# 1016 replaces urxvt.
+# size 10x2
+\e[?1000h\e[?1015h\e[?1016h

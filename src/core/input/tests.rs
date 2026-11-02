@@ -902,3 +902,121 @@ fn kitty_release_without_the_event_types_flag_sends_nothing() {
         b"\x1b[A"
     );
 }
+
+// ------------------------------------------------- mouse: urxvt (1015) ---
+
+#[test]
+fn mouse_urxvt_encoding() {
+    let m = mm(T::AnyEvent, E::Urxvt);
+    let n = Mods::NONE;
+    let c = |e| menc1(&e, &m);
+    // Button byte as in the default format (code + 32) but in decimal; 1-based cell.
+    assert_eq!(
+        c(ev(K::Press(Button::Left), 0, 0, n)),
+        Some(b"\x1b[32;1;1M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::Middle), 4, 9, n)),
+        Some(b"\x1b[33;5;10M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::Right), 79, 23, n)),
+        Some(b"\x1b[34;80;24M".to_vec())
+    );
+    // A release does not say which button (code 3), and it still ends in M.
+    assert_eq!(
+        c(ev(K::Release(Button::Right), 1, 2, n)),
+        Some(b"\x1b[35;2;3M".to_vec())
+    );
+    // Wheel, motion (+32), modifiers (+4, +8, +16).
+    assert_eq!(
+        c(ev(K::Press(Button::WheelUp), 0, 0, n)),
+        Some(b"\x1b[96;1;1M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::WheelDown), 0, 0, n)),
+        Some(b"\x1b[97;1;1M".to_vec())
+    );
+    assert_eq!(c(ev(K::Move, 2, 2, n)), Some(b"\x1b[67;3;3M".to_vec()));
+    assert_eq!(
+        c(ev(K::Drag(Button::Left), 2, 2, n)),
+        Some(b"\x1b[64;3;3M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::Left), 0, 0, Mods::SHIFT)),
+        Some(b"\x1b[36;1;1M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::Left), 0, 0, Mods::ALT)),
+        Some(b"\x1b[40;1;1M".to_vec())
+    );
+    assert_eq!(
+        c(ev(K::Press(Button::Left), 0, 0, Mods::CTRL)),
+        Some(b"\x1b[48;1;1M".to_vec())
+    );
+}
+
+#[test]
+fn mouse_urxvt_has_no_coordinate_limit_and_follows_the_tracking_rules() {
+    let m = mm(T::Normal, E::Urxvt);
+    let n = Mods::NONE;
+    // Past the 223 / 2015 limits of the other formats.
+    assert_eq!(
+        menc1(&ev(K::Press(Button::Left), 299, 1999, n), &m),
+        Some(b"\x1b[32;300;2000M".to_vec())
+    );
+    assert_eq!(
+        menc1(&ev(K::Press(Button::Left), 99_999, 4_000_000, n), &m),
+        Some(b"\x1b[32;100000;4000001M".to_vec())
+    );
+    // Tracking levels decide what is reported, as with the other formats.
+    assert_eq!(menc1(&ev(K::Move, 1, 1, n), &m), None);
+    assert_eq!(menc1(&ev(K::Drag(Button::Left), 1, 1, n), &m), None);
+    let off = mm(T::Off, E::Urxvt);
+    assert_eq!(menc1(&ev(K::Press(Button::Left), 0, 0, n), &off), None);
+    let x10 = mm(T::X10, E::Urxvt);
+    assert_eq!(
+        menc1(&ev(K::Press(Button::Left), 0, 0, Mods::CTRL), &x10),
+        Some(b"\x1b[32;1;1M".to_vec())
+    );
+    assert_eq!(menc1(&ev(K::Release(Button::Left), 0, 0, n), &x10), None);
+    assert_eq!(menc1(&ev(K::Press(Button::WheelUp), 0, 0, n), &x10), None);
+}
+
+#[test]
+fn mouse_urxvt_motion_dedupe_uses_cells() {
+    let m = mm(T::AnyEvent, E::Urxvt);
+    let mut last = None;
+    let mut mv = ev(K::Move, 3, 2, Mods::NONE);
+    mv.pixel = Some((10, 10));
+    assert!(menc(&mv, &m, &mut last).is_some());
+    mv.pixel = Some((11, 10));
+    assert!(menc(&mv, &m, &mut last).is_none());
+    mv.col = 4;
+    assert!(menc(&mv, &m, &mut last).is_some());
+}
+
+#[test]
+fn mouse_urxvt_matrix_does_not_panic() {
+    let kinds = [
+        K::Press(Button::Left),
+        K::Release(Button::Middle),
+        K::Move,
+        K::Drag(Button::Right),
+        K::Press(Button::WheelUp),
+        K::Release(Button::WheelDown),
+    ];
+    for t in [T::Off, T::X10, T::Normal, T::ButtonEvent, T::AnyEvent] {
+        for k in kinds {
+            for bits in 0..16 {
+                for col in [0, 222, 2014, u32::MAX - 1, u32::MAX] {
+                    let m = mm(t, E::Urxvt);
+                    let mut out = Vec::new();
+                    let ev = ev(k, col, col, Mods::from_bits(bits));
+                    let wrote = encode_mouse(&ev, &m, &mut None, &mut out);
+                    assert_eq!(wrote, !out.is_empty());
+                }
+            }
+        }
+    }
+}

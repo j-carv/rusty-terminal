@@ -1,0 +1,8 @@
+size 10x2
+cursor 0,0
+--- text
+
+
+--- attrs
+--- responses
+\e[?1016;1$y\e[?1006;2$y\e[?1016;2$y

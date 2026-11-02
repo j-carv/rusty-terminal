@@ -1,0 +1,7 @@
+size 10x2
+cursor 0,0
+modes mouse=button mouse-enc=sgr-pixels
+--- text
+
+
+--- attrs
