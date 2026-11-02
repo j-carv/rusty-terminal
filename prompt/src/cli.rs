@@ -23,7 +23,7 @@ usage:
                      [--color truecolor|256|none] [--zadd]
   rusty-prompt themes
   rusty-prompt preview [--theme NAME|FILE | --all] [--width N] [--color truecolor|256|none]
-  rusty-prompt init pwsh|powershell
+  rusty-prompt init pwsh|powershell [--unix]
   rusty-prompt z add DIR | query FRAGMENT... | list | remove DIR
   rusty-prompt status [DIR] [--no-files] [--no-untracked] [--threads N]
   rusty-prompt version
@@ -313,13 +313,43 @@ fn preview_cmd(args: &[String]) -> Outcome {
     Outcome::ok(preview::render_session(&theme, width, color))
 }
 
+/// The PowerShell integration script (the same file as `shell/rusty-init.ps1`).
+const PWSH_INIT: &str = include_str!("../../shell/rusty-init.ps1");
+
+/// Text that makes the script use this executable and, optionally, load the Unix commands script.
+fn init_preamble(exe: Option<&std::path::Path>, unix: bool) -> String {
+    let mut pre = String::new();
+    if unix {
+        pre.push_str("$env:RUSTY_UNIX = '1'\n");
+    }
+    if let Some(exe) = exe {
+        pre.push_str(&format!(
+            "$global:RustyPromptExe = '{}'\n",
+            exe.display().to_string().replace('\'', "''")
+        ));
+    }
+    pre
+}
+
 fn init(args: &[String]) -> Outcome {
-    match args.first().map(String::as_str) {
+    let unix = args.iter().any(|a| a == "--unix");
+    match args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .map(String::as_str)
+    {
+        Some("pwsh" | "powershell") => {
+            let exe = std::env::current_exe().ok();
+            Outcome::ok(format!(
+                "{}{PWSH_INIT}",
+                init_preamble(exe.as_deref(), unix)
+            ))
+        }
         Some(shell) => Outcome::fail(
             2,
             format!("rusty-prompt init: unsupported shell `{shell}`\n"),
         ),
-        None => Outcome::fail(2, "usage: rusty-prompt init pwsh|powershell\n"),
+        None => Outcome::fail(2, "usage: rusty-prompt init pwsh|powershell [--unix]\n"),
     }
 }
 
@@ -500,6 +530,34 @@ mod tests {
             .unwrap_err()
             .contains("needs a value"));
         assert!(parse_print(&args("--shell fish")).is_err());
+    }
+
+    #[test]
+    fn init_preamble_pins_the_executable_and_quotes_it() {
+        let pre = init_preamble(
+            Some(std::path::Path::new("C:\\Users\\O'Neil\\rusty-prompt.exe")),
+            true,
+        );
+        assert!(pre.starts_with("$env:RUSTY_UNIX = '1'\n"));
+        assert!(pre.contains("$global:RustyPromptExe = 'C:\\Users\\O''Neil\\rusty-prompt.exe'"));
+        assert_eq!(init_preamble(None, false), "");
+    }
+
+    #[test]
+    fn init_prints_the_script_and_rejects_other_shells() {
+        let out = run(&args("init pwsh"));
+        assert_eq!(out.code, 0);
+        assert!(out.stdout.ends_with(PWSH_INIT));
+        assert!(
+            PWSH_INIT.is_ascii(),
+            "Windows PowerShell 5.1 reads BOM-less scripts as ANSI"
+        );
+        assert!(
+            !PWSH_INIT.contains("Write-Host"),
+            "the script prints nothing at startup"
+        );
+        assert_eq!(run(&args("init fish")).code, 2);
+        assert_eq!(run(&args("init")).code, 2);
     }
 
     #[test]
