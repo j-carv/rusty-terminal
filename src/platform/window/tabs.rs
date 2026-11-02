@@ -1,21 +1,25 @@
 //! Tabs (a child module of `window`, so it shares the state).
 //!
-//! Every tab is one session: a PTY with its `vt::Terminal`, plus the view state that belongs to
-//! it (selection, what was drawn for its rows, the scrollbar). `core::layout::Tabs` keeps the
-//! order, the active tab and the fallback titles; the platform data hangs off the id of each
-//! tab's pane (`PaneId::value`, which is also the `wparam` of its `WM_PTY`).
+//! Every pane of a tab is one session: a PTY with its `vt::Terminal`, plus the view state that
+//! belongs to it (selection, what was drawn for its rows, the scrollbar). `core::layout::Tabs`
+//! keeps the order, the active tab, the split tree of each tab and the fallback titles; the
+//! platform data hangs off the id of each pane (`PaneId::value`, which is also the `wparam` of
+//! its `WM_PTY`). What the strip shows about a tab (`TabInfo`) hangs off the id of the tab
+//! (`Tab::id`), which stays the same while its panes come and go.
 //!
-//! The *active* tab's data lives in `State` itself, under the names the one-session window
-//! always used (`session`, `selection`, `sb`...), so keyboard, mouse, paint and clipboard code
-//! keeps working on "the" session. The other tabs are parked in `State::parked`. Activating a
-//! tab swaps the two sets of fields ([`State::swap_tab`]) and repaints everything; nothing else
-//! moves. Closing a tab drops its parked session: the pseudo console is closed, the child is
-//! killed, the reader thread is joined and the terminal's memory goes with it.
+//! The *focused pane of the active tab* has its data in `State` itself, under the names the
+//! one-session window always used (`session`, `selection`, `sb`...), so keyboard, mouse,
+//! clipboard code keeps working on "the" session. Every other pane, visible or not, is parked
+//! in `State::parked`. Activating a tab or focusing a pane swaps the two sets of fields
+//! ([`State::swap_tab`]); `panes.rs` also swaps a visible pane in for a moment to paint it or
+//! to give it the wheel. Closing a pane drops its parked session: the pseudo console is closed,
+//! the child is killed, the reader thread is joined and the terminal's memory goes with it.
 //!
-//! Background tabs keep reading their PTY: each session has its own notifier that posts
-//! `WM_PTY` with the tab id (and its own coalescing flag), and [`State::on_background_pty`]
-//! feeds the terminal without painting anything. Only the strip changes (the activity dot and
-//! the bell mark), so a build streaming in a background tab costs no repaint of the active one.
+//! Panes that are not focused keep reading their PTY: each session has its own notifier that
+//! posts `WM_PTY` with the pane id (and its own coalescing flag), and
+//! [`State::on_background_pty`] feeds the terminal. A pane of a background tab paints nothing;
+//! only the strip changes (the activity dot and the bell mark), so a build streaming there
+//! costs no repaint of the active tab. A visible pane repaints its own dirty rows.
 
 use super::scrollbar::ScrollbarState;
 use super::{default_cursor_sequence, frame, Outcome, State, FEED_BUDGET, WM_PTY};
@@ -31,7 +35,6 @@ use crate::sys::to_wide;
 use crate::sys::user32::{self as u32api, Hwnd};
 use std::io;
 use std::path::PathBuf;
-use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
@@ -48,6 +51,8 @@ pub(super) struct Parked {
     pub drawn_cursor: Option<CursorView>,
     pub sb: ScrollbarState,
     pub wake: Arc<AtomicBool>,
+    /// `grid.bell_count` when the pane was last looked at (a background pane compares it).
+    pub bells_seen: u32,
 }
 
 /// What the strip shows about a tab besides its title.
@@ -57,21 +62,21 @@ pub(super) struct TabInfo {
     pub activity: bool,
     /// The bell rang while the tab was in the background.
     pub bell: bool,
-    /// `grid.bell_count` when the tab was last looked at.
-    bells_seen: u32,
     /// The profile's `icon` (`rusted`, `forged` or the path of an `.ico`); `None` shows the
     /// application icon.
     pub icon: Option<String>,
+    /// How the tab's first pane started: a split starts its new pane the same way.
+    pub launch: Launch,
 }
 
 impl TabInfo {
-    pub(super) fn new(icon: Option<String>) -> TabInfo {
+    pub(super) fn new(icon: Option<String>, launch: Launch) -> TabInfo {
         TabInfo {
             created: Instant::now(),
             activity: false,
             bell: false,
-            bells_seen: 0,
             icon,
+            launch,
         }
     }
 }
@@ -131,6 +136,7 @@ pub(super) fn spawn_tab(
         drawn_cursor: None,
         sb: ScrollbarState::default(),
         wake,
+        bells_seen: 0,
     })
 }
 
@@ -176,15 +182,22 @@ impl State {
         self.tabs.active().map_or(0, |t| t.focused().value())
     }
 
+    /// The focused pane of tab `index`: whose data stands for the tab.
     fn id_at(&self, index: usize) -> Option<u32> {
         self.tabs.tabs().get(index).map(|t| t.focused().value())
     }
 
-    fn index_of(&self, id: u32) -> Option<usize> {
+    /// The key of tab `index` in `info`.
+    fn key_at(&self, index: usize) -> Option<u32> {
+        self.tabs.tabs().get(index).map(|t| t.id())
+    }
+
+    /// Index of the tab that holds the pane with this id.
+    pub(super) fn tab_index_of_pane(&self, pane: u32) -> Option<usize> {
         self.tabs
             .tabs()
             .iter()
-            .position(|t| t.focused().value() == id)
+            .position(|t| t.pane_ids().iter().any(|p| p.value() == pane))
     }
 
     /// Title of tab `index`: set by its program, else the profile or shell name.
@@ -204,8 +217,8 @@ impl State {
 
     /// The icon key (see `frame::TabIcons`) of tab `index`, if its profile names one.
     pub(super) fn tab_icon_key(&self, index: usize) -> Option<String> {
-        let id = self.id_at(index)?;
-        self.info.get(&id)?.icon.clone()
+        let key = self.key_at(index)?;
+        self.info.get(&key)?.icon.clone()
     }
 
     /// The tabs as the strip lays them out (titles are not needed for geometry).
@@ -213,7 +226,7 @@ impl State {
         let active = self.tabs.active_index();
         (0..self.tabs.len())
             .map(|i| {
-                let info = self.id_at(i).and_then(|id| self.info.get(&id));
+                let info = self.key_at(i).and_then(|key| self.info.get(&key));
                 TabView {
                     title: titles.get(i).map_or("", String::as_str),
                     active: Some(i) == active,
@@ -292,11 +305,11 @@ impl State {
     /// Opens a tab. `foreground` makes it the active one; otherwise it starts in the
     /// background (the tabs `--tab` asks for).
     pub(super) fn open_tab(&mut self, spec: &TabSpec, foreground: bool) -> io::Result<()> {
-        let size = (
-            self.session.term.grid.cols() as u16,
-            self.session.term.grid.rows() as u16,
-        );
-        let previous = self.active_id();
+        let (width, height) = self.renderer.surface_size();
+        let (cols, rows) = self.renderer.grid_size_for(width, height);
+        let size = (cols as u16, rows as u16);
+        let previous = self.cur;
+        let previous_tab = self.tabs.active_index();
         if cfg!(debug_assertions) {
             eprintln!(
                 "rterm: tab spawn: {} in {:?} prefix {:?}",
@@ -304,29 +317,30 @@ impl State {
             );
         }
         let id = self.tabs.new_tab(spec.title.clone()).value();
+        let key = self.tabs.active().map_or(id, |t| t.id());
         let parked = match spawn_tab(self.hwnd, &self.config, id, spec, size) {
             Ok(parked) => parked,
             Err(e) => {
                 // Back to the tabs there were.
-                if let Some(i) = self.index_of(id) {
-                    self.tabs.close_tab(i);
-                }
-                if let Some(i) = self.index_of(previous) {
+                self.tabs.close_tab(self.tabs.len() - 1);
+                if let Some(i) = previous_tab {
                     self.tabs.select(i);
                 }
                 return Err(e);
             }
         };
-        self.info.insert(id, TabInfo::new(spec.icon.clone()));
+        self.info
+            .insert(key, TabInfo::new(spec.icon.clone(), spec.launch.clone()));
         if foreground {
             // `Tabs::new_tab` already made it the active one: bring its data in.
             self.leave_tab();
             let outgoing = self.swap_tab(parked);
             self.parked.insert(previous, outgoing);
+            self.cur = id;
             self.enter_tab();
         } else {
             self.parked.insert(id, parked);
-            if let Some(i) = self.index_of(previous) {
+            if let Some(i) = previous_tab {
                 self.tabs.select(i);
             }
             self.invalidate_strip();
@@ -358,9 +372,10 @@ impl State {
     // ----- switching -----
 
     /// Puts `incoming` in the place of the active tab's data and returns what was there.
-    fn swap_tab(&mut self, incoming: Parked) -> Parked {
+    pub(super) fn swap_tab(&mut self, incoming: Parked) -> Parked {
         use std::mem::replace;
         Parked {
+            bells_seen: self.session.term.grid.bell_count,
             session: replace(&mut self.session, incoming.session),
             selection: replace(&mut self.selection, incoming.selection),
             drawn_sel: replace(&mut self.drawn_sel, incoming.drawn_sel),
@@ -370,9 +385,9 @@ impl State {
         }
     }
 
-    /// Before the active tab's data is swapped out: the program learns it lost the focus, a
-    /// drag in progress ends and its scrollbar thumb is wiped from the back buffer.
-    fn leave_tab(&mut self) {
+    /// Before the focused pane's data is swapped out (another tab or pane takes over): the
+    /// program learns it lost the focus and a drag in progress ends.
+    pub(super) fn leave_tab(&mut self) {
         if self.focused {
             let mut bytes = Vec::new();
             input::encode_focus(false, &self.input_modes(), &mut bytes);
@@ -380,47 +395,32 @@ impl State {
         }
         self.end_drag();
         self.release_capture();
-        if let Some((thumb, _)) = self.sb.drawn {
-            self.renderer.clear_area(thumb);
-        }
+        self.end_divider_drag();
     }
 
     /// After the new tab's data is in: everything drawn belongs to the tab that left, so the
-    /// whole body is painted again.
+    /// body is wiped and every pane of the tab painted again.
     fn enter_tab(&mut self) {
-        let id = self.active_id();
-        self.sb.reset_for_activation();
-        self.drawn_sel.clear();
-        self.drawn_cursor = None;
-        if let Some(info) = self.info.get_mut(&id) {
+        let key = self.tabs.active().map(|t| t.id());
+        if let Some(info) = key.and_then(|k| self.info.get_mut(&k)) {
             info.activity = false;
             info.bell = false;
-            info.bells_seen = self.session.term.grid.bell_count;
         }
+        // Whatever rang while the tab was away is not news once it is in front.
+        for tab in self.parked.values_mut() {
+            tab.bells_seen = tab.session.term.grid.bell_count;
+        }
+        self.sb.reset_for_activation();
         if self.sync_timer {
             super::kill_timer(self.hwnd, super::TIMER_SYNC);
             self.sync_timer = false;
         }
         self.force_paint = false;
-        let grid = &mut self.session.term.grid;
-        grid.title_changed = false;
-        if self.renderer.set_reverse(grid.modes.reverse_video) {
-            grid.mark_all_dirty();
-        }
-        grid.mark_all_dirty();
-        self.refresh_selection();
-        self.blink_on = true;
-        self.update_blink_timer();
-        if self.focused {
-            let mut bytes = Vec::new();
-            input::encode_focus(true, &self.input_modes(), &mut bytes);
-            self.send(&bytes);
-        }
+        self.session.term.grid.title_changed = false;
+        self.enter_pane_view(true);
         self.reveal_active_tab();
         self.apply_window_title();
         self.invalidate_strip();
-        // SAFETY: valid window handle; a null rect invalidates the whole client area.
-        unsafe { u32api::InvalidateRect(self.hwnd, null(), 0) };
         self.log_tabs("active");
     }
 
@@ -445,7 +445,7 @@ impl State {
         if index == old {
             return false;
         }
-        let old_id = self.active_id();
+        let old_id = self.cur;
         let Some(incoming) = self.parked.remove(&new_id) else {
             return false;
         };
@@ -453,6 +453,7 @@ impl State {
         self.tabs.select(index);
         let outgoing = self.swap_tab(incoming);
         self.parked.insert(old_id, outgoing);
+        self.cur = new_id;
         self.enter_tab();
         true
     }
@@ -485,40 +486,27 @@ impl State {
 
     /// Closes tab `index`. True when it was the last one: the window has to close instead.
     pub(super) fn close_tab_at(&mut self, index: usize) -> bool {
-        let Some(id) = self.id_at(index) else {
+        let Some(key) = self.key_at(index) else {
             return false;
         };
         let Some(next) = neighbour_after_close(index, self.tabs.len()) else {
             return true;
         };
+        // The tab leaves the front first, which parks its focused pane with the others.
         if Some(index) == self.tabs.active_index() {
             self.switch_to(next);
         }
-        if let Some(i) = self.index_of(id) {
-            self.tabs.close_tab(i);
+        // Switching does not move the tabs, but look the tab up again all the same.
+        let index = self.tabs.tabs().iter().position(|t| t.id() == key);
+        for pane in index.map_or_else(Vec::new, |i| self.tabs.close_tab(i)) {
+            // The session is dropped here: pseudo console closed, child killed, reader joined.
+            drop(self.parked.remove(&pane.value()));
         }
-        // The session is dropped here: pseudo console closed, child killed, reader joined.
-        drop(self.parked.remove(&id));
-        self.info.remove(&id);
+        self.info.remove(&key);
         self.reveal_active_tab();
         self.invalidate_strip();
         self.log_tabs("closed");
         false
-    }
-
-    /// Closes the tab with `id` (its child exited). True when the window has to close.
-    fn close_tab_id(&mut self, id: u32) -> bool {
-        if cfg!(debug_assertions) {
-            let code = self
-                .parked
-                .get(&id)
-                .map_or(self.session.pty.exit_code(), |p| p.session.pty.exit_code());
-            eprintln!("rterm: tab child exited: id={id} code={code:?}");
-        }
-        match self.index_of(id) {
-            Some(i) => self.close_tab_at(i),
-            None => false,
-        }
     }
 
     /// Debug builds log the tab state (the tests read it).
@@ -534,7 +522,7 @@ impl State {
 
     // ----- output -----
 
-    /// `WM_PTY` for tab `id`.
+    /// `WM_PTY` for pane `id`.
     pub(super) fn on_pty_message(&mut self, id: u32) -> Outcome {
         if id == self.active_id() {
             self.on_pty()
@@ -543,24 +531,18 @@ impl State {
         }
     }
 
-    /// The child of the active tab ended: its tab closes, or the window with the last one.
+    /// The child of the focused pane ended: the pane closes (the tab with its last pane, the
+    /// window with the last tab).
     pub(super) fn active_child_exited(&mut self) -> Outcome {
         let id = self.active_id();
-        if self.close_tab_id(id) {
-            return Outcome {
-                close: true,
-                ..Outcome::handled()
-            };
-        }
-        Outcome {
-            update: true,
-            ..Outcome::handled()
-        }
+        self.pane_exited(id)
     }
 
-    /// Output (or the end) of a tab that is not shown: feeds its terminal and updates the
-    /// strip. The body is not touched.
+    /// Output (or the end) of a pane that is not focused: feeds its terminal. A pane of the
+    /// active tab then repaints its own dirty rows; a pane of a background tab only updates
+    /// the strip (the activity dot and the bell).
     fn on_background_pty(&mut self, id: u32) -> Outcome {
+        let visible = self.pane_rects.iter().any(|(p, _)| *p == id);
         let Some(tab) = self.parked.get_mut(&id) else {
             return Outcome::handled();
         };
@@ -591,11 +573,23 @@ impl State {
         let exited = ended || tab.session.pty.wait_exit(Duration::ZERO);
         let grid = &mut tab.session.term.grid;
         let title_changed = std::mem::take(&mut grid.title_changed);
-        // A tab nobody is looking at does not get to write to the clipboard.
+        // A pane nobody is typing into does not get to write to the clipboard.
         grid.clipboard_requests.clear();
-        let rang = grid.bell_count != self.info.get(&id).map_or(0, |i| i.bells_seen);
+        let (bells, sync) = (grid.bell_count, grid.modes.sync_output);
+        let rang = bells != tab.bells_seen;
+        if visible {
+            tab.bells_seen = bells;
+            if exited {
+                return self.pane_exited(id);
+            }
+            return self.repaint_visible_pane(id, sync);
+        }
+        let key = self
+            .tab_index_of_pane(id)
+            .and_then(|i| self.key_at(i))
+            .unwrap_or(0);
         let mut repaint = title_changed;
-        if let Some(info) = self.info.get_mut(&id) {
+        if let Some(info) = self.info.get_mut(&key) {
             let started = info.created.elapsed() >= STARTUP_GRACE;
             if started && fed > 0 && !info.activity {
                 info.activity = true;
@@ -605,7 +599,9 @@ impl State {
                 }
             }
             if rang {
-                info.bells_seen = tab.session.term.grid.bell_count;
+                if let Some(tab) = self.parked.get_mut(&id) {
+                    tab.bells_seen = bells;
+                }
                 if started && !info.bell {
                     info.bell = true;
                     repaint = true;
@@ -616,16 +612,7 @@ impl State {
             }
         }
         if exited {
-            if self.close_tab_id(id) {
-                return Outcome {
-                    close: true,
-                    ..Outcome::handled()
-                };
-            }
-            return Outcome {
-                update: true,
-                ..Outcome::handled()
-            };
+            return self.pane_exited(id);
         }
         if repaint {
             self.invalidate_strip();
@@ -641,18 +628,6 @@ impl State {
         f(&mut self.session);
         for tab in self.parked.values_mut() {
             f(&mut tab.session);
-        }
-    }
-
-    /// Resizes the sessions of the tabs that are not shown, which keep the size of the window.
-    pub(super) fn resize_background(&mut self, cols: usize, rows: usize) {
-        for tab in self.parked.values_mut() {
-            let grid = &tab.session.term.grid;
-            if (cols, rows) != (grid.cols(), grid.rows()) {
-                tab.session.term.resize(cols, rows);
-                // Failure is not fatal: the child just keeps the old size.
-                let _ = tab.session.pty.resize(cols as u16, rows as u16);
-            }
         }
     }
 
@@ -693,8 +668,7 @@ impl State {
                 self.open_profile_tab(n);
                 outcome(true)
             }
-            // Until panes can be split (M8) every tab has exactly one pane.
-            Action::CloseTab | Action::ClosePane => Some(self.close_tab_request(active)),
+            Action::CloseTab => Some(self.close_tab_request(active)),
             Action::NextTab => {
                 let moved = self.switch_relative(1);
                 outcome(moved)

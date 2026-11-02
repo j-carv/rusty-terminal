@@ -9,6 +9,9 @@
 //! either (Wine, a stripped Windows) the caption glyphs are drawn as lines.
 
 use super::{rgb, scale, Colorref, Renderer};
+/// Alpha (of 255) of the accent in a divider that is hovered or dragged.
+const DIVIDER_HOT_ALPHA: u8 = 140;
+
 use crate::core::chrome::palette::{
     blend, CLOSE_GLYPH_HOVER, CLOSE_HOVER, SCROLLBAR_ALPHA_HOVER, SCROLLBAR_ALPHA_IDLE,
 };
@@ -807,6 +810,63 @@ impl Renderer {
     pub fn clear_area(&mut self, r: PxRect) {
         let bg = self.palette.background;
         self.fill_rect_px(r, bg);
+    }
+
+    /// Paints what lies between and around the panes of a split tab: the dividers in the
+    /// border colour (`hot`, the one under the pointer or being dragged, tinted with the
+    /// accent), and a ring of `ring` pixels along the edge of each pane's rectangle,
+    /// accent for the focused pane and background for the others (so a ring that moved is
+    /// wiped). `focus` is the index of the focused pane in `panes`; `None` paints no rings
+    /// at all (a tab with one pane).
+    pub fn paint_pane_chrome(
+        &mut self,
+        panes: &[PxRect],
+        dividers: &[PxRect],
+        hot: Option<usize>,
+        focus: Option<usize>,
+        ring: u32,
+    ) {
+        let p = self.palette;
+        for (i, &d) in dividers.iter().enumerate() {
+            let color = if Some(i) == hot {
+                blend(p.accent, p.border, DIVIDER_HOT_ALPHA)
+            } else {
+                p.border
+            };
+            self.fill_rect_px(d, color);
+        }
+        let Some(focus) = focus else { return };
+        for (i, r) in panes.iter().enumerate() {
+            let color = if i == focus { p.accent } else { p.background };
+            let t = ring.min(r.w / 2).min(r.h / 2);
+            let rect = |x, y, w, h| PxRect { x, y, w, h };
+            let bands = [
+                rect(r.x, r.y, r.w, t),
+                rect(r.x, r.y + r.h - t, r.w, t),
+                rect(r.x, r.y + t, t, r.h - 2 * t),
+                rect(r.x + r.w - t, r.y + t, t, r.h - 2 * t),
+            ];
+            for band in bands {
+                self.fill_rect_px(band, color);
+            }
+            // Soft corners: the outermost pixels of each corner go back to the background
+            // (a ring of `t` pixels loses `t + 1` of them per corner), which reads as a
+            // small radius without anti-aliasing.
+            if i == focus && t >= 2 {
+                let (right, bottom) = (r.x + r.w - 1, r.y + r.h - 1);
+                for (cx, cy, dx, dy) in [
+                    (r.x, r.y, 1i32, 1i32),
+                    (right, r.y, -1, 1),
+                    (r.x, bottom, 1, -1),
+                    (right, bottom, -1, -1),
+                ] {
+                    for (ox, oy) in [(0, 0), (1, 0), (0, 1)] {
+                        let (x, y) = (cx as i32 + dx * ox, cy as i32 + dy * oy);
+                        self.fill_px((x, y, 1, 1), p.background);
+                    }
+                }
+            }
+        }
     }
 }
 

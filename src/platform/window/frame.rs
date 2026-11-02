@@ -430,7 +430,8 @@ impl State {
         if sb {
             self.invalidate_dirty();
         }
-        Self::repaint(changed || sb)
+        let divider = self.divider_drag.is_none() && self.set_divider_hot(None);
+        Self::repaint(changed || sb || divider)
     }
 
     /// Asks for one leave notification (client or non-client) unless one is pending.

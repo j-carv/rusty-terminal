@@ -11,9 +11,10 @@
 //! The same code draws into an off-screen DIB section for `--screenshot`.
 
 use crate::core::chrome::palette::Palette;
-use crate::core::chrome::{content_rect, grid_fit, ChromeMetrics};
+use crate::core::chrome::{body_rect, content_rect, grid_fit, ChromeMetrics};
 use crate::core::config::{Colors, Config};
 use crate::core::grid::{Cell, CursorShape, Grid};
+use crate::core::layout::Rect as PxRect;
 use crate::core::scrollback::LineBuf;
 use crate::core::selection::Selection;
 use crate::core::style::{attr, Color, Style, Underline};
@@ -252,8 +253,10 @@ pub struct Renderer {
     fonts: [Hfont; 4],
     cell_w: i32,
     cell_h: i32,
-    /// Client position of the top-left corner of the character grid.
+    /// Client position of the top-left corner of the character grid (of the pane being drawn).
     origin: (i32, i32),
+    /// The pane being drawn: the whole body for a single pane (see [`Renderer::set_pane`]).
+    pane: PxRect,
     /// Line thickness for decorations: one pixel at 96 dpi, scaled.
     thick: i32,
     reverse: bool,
@@ -315,6 +318,7 @@ impl Renderer {
             cell_w: 8,
             cell_h: 16,
             origin: (0, 0),
+            pane: PxRect::default(),
             thick: 1,
             reverse: false,
             cur_font: null_mut(),
@@ -376,9 +380,26 @@ impl Renderer {
 
     /// Where the grid sits: the padded body area, with the leftover pixels split evenly.
     fn relayout(&mut self) {
-        let area = content_rect(self.width as u32, self.height as u32, &self.metrics);
-        let fit = grid_fit(area, self.cell_w as u32, self.cell_h as u32);
+        let (w, h) = (self.width as u32, self.height as u32);
+        let body = body_rect(w, h, &self.metrics);
+        self.set_pane(body, content_rect(w, h, &self.metrics));
+    }
+
+    /// Makes `outer` the pane the drawing and the row rectangles refer to, with the character
+    /// grid centred in `content` (the pane minus its padding). A window with one pane has the
+    /// whole body as `outer`; the window layer sets the rectangle of each pane before it draws
+    /// or invalidates rows of that pane.
+    pub fn set_pane(&mut self, outer: PxRect, content: PxRect) {
+        let fit = grid_fit(content, self.cell_w as u32, self.cell_h as u32);
         self.origin = (fit.origin_x as i32, fit.origin_y as i32);
+        self.pane = outer;
+    }
+
+    /// Grid size (at least 2 x 1) that fits `content`.
+    pub fn grid_size_in(&self, content: PxRect) -> (usize, usize) {
+        let cols = (content.w / self.cell_w as u32).max(2);
+        let rows = (content.h / self.cell_h as u32).max(1);
+        (cols as usize, rows as usize)
     }
 
     /// Applies a reloaded config: colours, chrome palette, fonts, size and padding. The caller
@@ -434,13 +455,14 @@ impl Renderer {
         (cols as usize, rows as usize)
     }
 
-    /// Client-area rectangle of grid row `row`, padding included on the left and right.
+    /// Client-area rectangle of grid row `row` of the current pane, padding included on the
+    /// left and right.
     pub fn row_rect(&self, row: usize) -> Rect {
         let top = self.origin.1 + row as i32 * self.cell_h;
         Rect {
-            left: 0,
+            left: self.pane.x as i32,
             top,
-            right: self.width,
+            right: (self.pane.x + self.pane.w) as i32,
             bottom: top + self.cell_h,
         }
     }

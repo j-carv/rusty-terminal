@@ -54,6 +54,10 @@ struct Args {
     tabs: Vec<String>,
     /// `--size COLSxROWS`: initial window size in cells, over `[window] cols/rows`.
     size: Option<(u32, u32)>,
+    /// `--split right=<cmd>` / `--split down=<cmd>`: splits the newest pane of the tab named
+    /// by the last `--tab` (the first tab before any `--tab`), running another command line;
+    /// repeatable. One list per tab, the first tab's first.
+    splits: Vec<Vec<(bool, String)>>,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -65,6 +69,7 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
     let mut cwd = None;
     let mut tabs = Vec::new();
     let mut size = None;
+    let mut splits = vec![Vec::new()];
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--headless" => mode = Mode::Headless,
@@ -78,7 +83,23 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
             }
             "--cmd" => cmd = Some(it.next().ok_or("--cmd needs a command line")?),
             "--cwd" => cwd = Some(PathBuf::from(it.next().ok_or("--cwd needs a directory")?)),
-            "--tab" => tabs.push(it.next().ok_or("--tab needs a command line")?),
+            "--tab" => {
+                tabs.push(it.next().ok_or("--tab needs a command line")?);
+                splits.push(Vec::new());
+            }
+            "--split" => {
+                let text = it.next().ok_or("--split needs right=<cmd> or down=<cmd>")?;
+                let tab = splits.last_mut().expect("one list per tab");
+                tab.push(match text.split_once('=') {
+                    Some(("right", cmd)) => (true, cmd.to_string()),
+                    Some(("down", cmd)) => (false, cmd.to_string()),
+                    _ => {
+                        return Err(format!(
+                            "invalid split: {text} (expected right=<cmd> or down=<cmd>)"
+                        ))
+                    }
+                });
+            }
             "--size" => {
                 let text = it.next().ok_or("--size needs COLSxROWS")?;
                 size = Some(parse_size(&text)?);
@@ -103,6 +124,7 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
         cwd,
         tabs,
         size,
+        splits,
     })
 }
 
@@ -183,6 +205,7 @@ fn launch(
         config_path,
         cwd: args.cwd.clone(),
         size: args.size,
+        splits: args.splits.clone(),
     }
 }
 
@@ -308,6 +331,35 @@ mod tests {
         assert_eq!(a.timeout_ms, None);
         assert_eq!(a.cwd, None);
         assert_eq!(a.size, None);
+    }
+
+    #[test]
+    fn splits_belong_to_the_last_tab_named() {
+        let a = parse(&[
+            "--split",
+            "right=a b",
+            "--tab",
+            "t1",
+            "--split",
+            "down=c=d",
+            "--split",
+            "right=e",
+            "--tab",
+            "t2",
+        ])
+        .unwrap();
+        assert_eq!(a.tabs, ["t1", "t2"]);
+        assert_eq!(
+            a.splits,
+            [
+                vec![(true, "a b".to_string())],
+                vec![(false, "c=d".to_string()), (true, "e".to_string())],
+                vec![]
+            ]
+        );
+        assert!(parse(&["--split", "left=x"]).is_err());
+        assert!(parse(&["--split", "right"]).is_err());
+        assert_eq!(parse(&[]).unwrap().splits, [Vec::<(bool, String)>::new()]);
     }
 
     #[test]
