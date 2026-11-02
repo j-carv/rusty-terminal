@@ -57,6 +57,8 @@ step clippy-windows cargo clippy --workspace --all-targets --target "$WIN" -- -D
 step fmt cargo fmt --all --check
 # (d) a (f) politicas do projeto
 step check-deps scripts/check-deps.sh
+# (d2) paridade com os gates PowerShell (verify.ps1 etc.: estatica, ja que nao rodam aqui)
+step check-ps1-parity scripts/check-ps1-parity.sh
 step check-ram scripts/check-ram.sh
 step check-size scripts/check-size.sh
 # (f2) instaladores (PowerShell nao roda aqui: conferencia estatica e leitura dos .lnk/.reg)
