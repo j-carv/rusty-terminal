@@ -424,7 +424,7 @@ mod tests {
         let sb = crate::core::chrome::scrollbar(pane(), 400, 100, 50, false, &m).expect("rail");
         let y1 = scroll_tick(sb.track, 400, 20);
         let y2 = scroll_tick(sb.track, 400, 300);
-        r.paint_scrollbar(&sb, false, &[(y1, false), (y2, true)]);
+        r.paint_scrollbar(&sb, false, &[(y1, false), (y2, true)], &[]);
         let p = *r.palette();
         let x = sb.track.x + sb.track.w / 2;
         let calm = blend(p.accent, p.background, SEARCH_TICK_ALPHA);

@@ -173,6 +173,21 @@ impl Window {
         self.expect_where(prefix, |_| true)
     }
 
+    /// Waits `ms` and reports whether a line starting with `prefix` arrived meanwhile.
+    fn quiet(&mut self, prefix: &str, ms: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_millis(ms);
+        while let Ok(line) = self
+            .log
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            self.seen.push(line.clone());
+            if line.starts_with(prefix) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Throws away what is logged so far.
     fn drain(&mut self) {
         std::thread::sleep(Duration::from_millis(300));
@@ -311,4 +326,29 @@ fn copy_last_output_puts_its_text_on_the_clipboard() {
     w.key(F5);
     let range = w.expect("rterm: select last output: ");
     assert!(range.starts_with("Some(("), "{range}");
+}
+
+#[test]
+fn the_scrollbar_shows_a_tick_per_finished_command_and_only_when_asked() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    // Three commands, the second one failed: three ticks, one of them red. The ticks only
+    // exist while the scrollbar is up, which scrolling back brings.
+    let mut w = Window::start(CONFIG, 0);
+    w.feed(0, &osc_session(&[0, 1, 0]));
+    w.drain();
+    w.key(F2);
+    assert_eq!(w.expect("rterm: scrollbar marks: "), "n=3 failed=1");
+    drop(w);
+    // `marks = false` leaves the rail alone.
+    let off = format!("{CONFIG}[shell_integration]\nmarks = false\n");
+    let mut w = Window::start(&off, 0);
+    w.feed(0, &osc_session(&[0, 1, 0]));
+    w.drain();
+    w.key(F2);
+    assert!(w.quiet("rterm: scrollbar marks: ", 2000), "{:?}", w.seen);
 }

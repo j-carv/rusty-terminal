@@ -13,6 +13,10 @@ use super::{rgb, scale, Colorref, Renderer};
 const DIVIDER_HOT_ALPHA: u8 = 140;
 /// Alpha (of 255) of the accent in a search match tick of the scrollbar.
 const SEARCH_TICK_ALPHA: u8 = 170;
+/// Alpha (of 255) of a finished command's tick on the scrollbar: a worked one is quiet.
+const COMMAND_OK_ALPHA: u8 = 150;
+/// Alpha of the tick of a failed command, in the theme's red.
+const COMMAND_FAIL_ALPHA: u8 = 235;
 
 use crate::core::chrome::palette::{
     blend, CLOSE_GLYPH_HOVER, CLOSE_HOVER, SCROLLBAR_ALPHA_HOVER, SCROLLBAR_ALPHA_IDLE,
@@ -823,7 +827,13 @@ impl Renderer {
 impl Renderer {
     /// Draws the scrollbar thumb: a pill in a solid colour blended from the palette (wider
     /// and stronger while `active`: hovered or dragged).
-    pub fn paint_scrollbar(&mut self, sb: &ScrollbarLayout, active: bool, ticks: &[(u32, bool)]) {
+    pub fn paint_scrollbar(
+        &mut self,
+        sb: &ScrollbarLayout,
+        active: bool,
+        ticks: &[(u32, bool)],
+        marks: &[(u32, bool)],
+    ) {
         let p = self.palette;
         let alpha = if active {
             SCROLLBAR_ALPHA_HOVER
@@ -833,8 +843,23 @@ impl Renderer {
         let color = blend(p.muted, p.background, alpha);
         let radius = sb.thumb.w / 2;
         self.round_rect(sb.thumb, (radius, radius), p.background, &|_| color);
-        // Search matches: small accent ticks along the rail, the current one stronger.
+        // Finished commands: a quiet tick each, in the theme's red when the command failed.
         let t = (2 * self.thick) as u32;
+        for &(y, failed) in marks {
+            let tick = PxRect {
+                x: sb.track.x,
+                y: y.saturating_sub(t / 2),
+                w: sb.track.w,
+                h: t,
+            };
+            let color = if failed {
+                blend(p.ansi[1], p.background, COMMAND_FAIL_ALPHA)
+            } else {
+                blend(p.muted, p.background, COMMAND_OK_ALPHA)
+            };
+            self.fill_rect_px(tick, color);
+        }
+        // Search matches: small accent ticks along the rail, the current one stronger.
         for &(y, current) in ticks {
             let tick = PxRect {
                 x: sb.track.x,
@@ -1136,12 +1161,48 @@ mod tests {
             h: 200,
         };
         let sb = crate::core::chrome::scrollbar(area, 400, 100, 50, false, &m).expect("thumb");
-        r.paint_scrollbar(&sb, false, &[]);
+        r.paint_scrollbar(&sb, false, &[], &[]);
         let px = r.pixels().expect("pixels");
         let (x, y) = (sb.thumb.x + sb.thumb.w / 2, sb.thumb.y + sb.thumb.h / 2);
         let i = ((y as i32 * 300 + x as i32) * 4) as usize;
         let pal = *r.palette();
         let want = blend(pal.muted, pal.background, SCROLLBAR_ALPHA_IDLE);
         assert_eq!(Rgb::new(px[i + 2], px[i + 1], px[i]), want);
+    }
+
+    #[test]
+    fn command_ticks_are_quiet_when_it_worked_and_red_when_it_failed() {
+        let cfg = Config::default();
+        let mut r = Renderer::new(&cfg, 96, Surface::Dib);
+        r.resize(300, 200);
+        let m = *r.metrics();
+        let area = crate::core::layout::Rect {
+            x: 0,
+            y: 0,
+            w: 300,
+            h: 200,
+        };
+        // The view is at the top, so the thumb does not cover the ticks below it.
+        let sb = crate::core::chrome::scrollbar(area, 400, 0, 50, false, &m).expect("rail");
+        let (ok, bad) = (150, 180);
+        r.paint_scrollbar(&sb, false, &[], &[(ok, false), (bad, true)]);
+        let pal = *r.palette();
+        let x = sb.track.x + sb.track.w / 2;
+        let at = |r: &Renderer, y: u32| {
+            let px = r.pixels().expect("pixels");
+            let i = ((y as i32 * 300 + x as i32) * 4) as usize;
+            Rgb::new(px[i + 2], px[i + 1], px[i])
+        };
+        assert_eq!(
+            at(&r, ok),
+            blend(pal.muted, pal.background, COMMAND_OK_ALPHA)
+        );
+        assert_eq!(
+            at(&r, bad),
+            blend(pal.ansi[1], pal.background, COMMAND_FAIL_ALPHA)
+        );
+        // A tick is a short mark, not a line across the rail.
+        assert_eq!(at(&r, ok + 8), pal.background);
+        assert_ne!(at(&r, ok), at(&r, bad));
     }
 }

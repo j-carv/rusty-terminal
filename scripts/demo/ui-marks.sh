@@ -60,6 +60,7 @@ run() { # command exit [branch]
 }
 
 session() {
+  printf '%s]0;rusty%s' "$E" "$BEL"
   run 'git status -sb' 0 <<EOF
 ## main...origin/main
  M src/platform/window.rs
@@ -143,6 +144,7 @@ EOF
 
 # Compiler output with a URL for the hover shot.
 links() {
+  printf '%s]0;rusty%s' "$E" "$BEL"
   run 'cargo doc --no-deps' 0 <<EOF
 ${GREEN}${BOLD}   Documenting${RESET} rterm v0.1.0 (~/src/rusty)
 ${GREEN}${BOLD}    Finished${RESET} \`dev\` profile [unoptimized + debuginfo] target(s) in 5.92s
