@@ -126,6 +126,15 @@ extern "system" {
     pub fn GlobalFree(mem: Handle) -> Handle;
     pub fn QueryPerformanceCounter(count: *mut i64) -> Bool;
     pub fn QueryPerformanceFrequency(freq: *mut i64) -> Bool;
+    pub fn GetProcessTimes(
+        process: Handle,
+        creation: *mut u64,
+        exit: *mut u64,
+        kernel: *mut u64,
+        user: *mut u64,
+    ) -> Bool;
+    pub fn GetSystemTimeAsFileTime(time: *mut u64);
+    pub fn GetTickCount() -> u32;
     pub fn LoadLibraryW(name: *const u16) -> Handle;
     pub fn CloseHandle(object: Handle) -> Bool;
     pub fn CreatePipe(

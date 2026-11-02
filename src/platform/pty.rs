@@ -8,12 +8,24 @@
 //! reader) therefore hangs. `Drop` avoids this: the reader thread keeps draining the pipe the
 //! whole time, and the order is
 //!
+//! 0. discard the output queue (`Receiver::discard`): the reader may be waiting for room in the
+//!    bounded queue, and from here on it only drains the pipe and throws the data away;
 //! 1. close the Job Object: `KILL_ON_JOB_CLOSE` kills the child and its descendants;
 //! 2. `ClosePseudoConsole` while the reader is still draining (and discarding) output;
 //! 3. wait for the reader to see EOF (conhost closed its pipe end) and join it, bounded by
 //!    [`READER_JOIN_TIMEOUT`]; on timeout the thread and its pipe handle are leaked instead
 //!    of hanging the UI;
 //! 4. close the remaining handles (input pipe, output read end, process).
+//!
+//! # Input
+//!
+//! Writes to the child that may take a while (a large paste into a child that is not reading
+//! would block the caller, the UI thread, in `WriteFile`) go through a queue to a writer thread,
+//! started by the first such write; short writes go straight to the pipe until then. One queue
+//! and one thread keep keystrokes, pastes and terminal replies in the order they were sent. A write error (the child is gone) ends the thread and makes later
+//! [`Pty::write_input`] calls fail. Closing the pseudo console in `Drop` breaks the pipe, which
+//! frees a writer stuck on a child that never read; the wait for it is bounded
+//! ([`WRITER_JOIN_TIMEOUT`]) and a writer that does not come back is left behind with its handle.
 
 use crate::core::chan::{self as mpsc, Receiver, RecvTimeoutError};
 use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
@@ -23,6 +35,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -43,7 +56,12 @@ fn call_notifier(n: &Option<SharedNotifier>) {
 
 /// Upper bound on waiting for the reader thread at shutdown.
 const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Upper bound on waiting for the writer thread at shutdown (it is freed by the pipe breaking).
+const WRITER_JOIN_TIMEOUT: Duration = Duration::from_secs(1);
 const READ_CHUNK: usize = 16 * 1024;
+/// Chunks the reader may have queued before it waits for the UI thread (backpressure): the
+/// pipe then fills, conhost blocks and so does the child. 64 chunks hold at most 1 MiB.
+const OUTPUT_QUEUE_CHUNKS: usize = 64;
 
 /// What to start in a pseudo console.
 #[derive(Debug, Clone, Copy)]
@@ -104,7 +122,11 @@ fn env_block(vars: impl Iterator<Item = (OsString, OsString)>, prefix: &Path) ->
 /// A running ConPTY session: pseudo console, child process and reader thread.
 pub struct Pty {
     console: Option<Hpcon>,
-    input: OwnedHandle,
+    input: Option<OwnedHandle>,
+    /// The writer thread, started by the first write that may not be done on the spot.
+    writer: Mutex<Option<Writer>>,
+    /// A write failed: the child is gone.
+    input_broken: Arc<AtomicBool>,
     output_read: Option<OwnedHandle>,
     process: OwnedHandle,
     job: Option<OwnedHandle>,
@@ -124,6 +146,10 @@ fn coord(cols: u16, rows: u16) -> Coord {
         x: cols.min(i16::MAX as u16) as i16,
         y: rows.min(i16::MAX as u16) as i16,
     }
+}
+
+fn gone() -> io::Error {
+    io::Error::from(io::ErrorKind::BrokenPipe)
 }
 
 fn check_hresult(hr: k32::Hresult) -> io::Result<()> {
@@ -318,6 +344,81 @@ fn read_loop(pipe: Handle, tx: mpsc::Sender<Vec<u8>>, notifier: Option<SharedNot
     call_notifier(&notifier);
 }
 
+/// The writer thread of a session: the queue it reads, the thread, and a channel that
+/// disconnects when the thread ends.
+struct Writer {
+    tx: mpsc::Sender<Input>,
+    thread: JoinHandle<()>,
+    done: Receiver<()>,
+}
+
+/// While no writer thread exists, writes up to this many bytes go straight to the pipe (a few
+/// keys or a terminal reply fit in the empty pipe, so the write cannot wait). A bigger one starts
+/// the thread, and every write after it goes through it, to keep the order. Idle sessions, and
+/// most sessions for ever, never pay for a thread (about 1 MB of private memory under Wine).
+const DIRECT_WRITE_MAX: usize = 1024;
+
+/// One entry of the input queue.
+enum Input {
+    /// Bytes to send now.
+    Bytes(Vec<u8>),
+    /// Bytes that another thread is still producing (a paste whose clipboard is being read): the
+    /// writer waits for them, so what is typed after them stays behind them.
+    Later(Receiver<Vec<u8>>),
+}
+
+/// Longest the writer waits for the bytes of an [`Input::Later`] (a clipboard owner that never
+/// answers must not hold the keyboard back for ever).
+const LATER_LIMIT: Duration = Duration::from_secs(10);
+
+/// Writes all of `data` to the pipe `handle`. False when the pipe is broken.
+fn write_all(handle: Handle, data: &[u8]) -> bool {
+    let mut rest = data;
+    while !rest.is_empty() {
+        let mut n = 0u32;
+        let len = rest.len().min(u32::MAX as usize) as u32;
+        // SAFETY: `rest` is a live buffer of at least `len` bytes; `n` a live u32; the input
+        // handle stays open until this thread is joined or deliberately leaked.
+        let ok = unsafe { k32::WriteFile(handle, rest.as_ptr().cast(), len, &mut n, null_mut()) };
+        if ok == 0 || n == 0 {
+            return false;
+        }
+        rest = &rest[n as usize..];
+    }
+    true
+}
+
+/// The writer thread: sends what the queue holds to the child, in order, until the queue is
+/// closed or a write fails. `_done` disconnects when the thread ends. `broken` is also set by
+/// `Drop`, which stops the wait for a [`Input::Later`].
+fn write_loop(pipe: Handle, rx: Receiver<Input>, broken: Arc<AtomicBool>, _done: mpsc::Sender<()>) {
+    while let Ok(item) = rx.recv() {
+        let data = match item {
+            Input::Bytes(data) => data,
+            Input::Later(later) => wait_for(&later, &broken),
+        };
+        if !data.is_empty() && !write_all(pipe, &data) {
+            broken.store(true, Ordering::Release);
+            break;
+        }
+    }
+}
+
+/// The bytes of `later`, or nothing when they do not come in [`LATER_LIMIT`] or the session
+/// closes first.
+fn wait_for(later: &Receiver<Vec<u8>>, closing: &AtomicBool) -> Vec<u8> {
+    let slice = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    while waited < LATER_LIMIT && !closing.load(Ordering::Acquire) {
+        match later.recv_timeout(slice) {
+            Ok(data) => return data,
+            Err(RecvTimeoutError::Timeout) => waited += slice,
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    Vec::new()
+}
+
 impl Pty {
     /// Starts `cmdline` (e.g. `cmd.exe`) in a new `cols` x `rows` pseudo console.
     pub fn spawn(cmdline: &str, cols: u16, rows: u16) -> io::Result<Pty> {
@@ -397,12 +498,13 @@ impl Pty {
         drop(out_write);
 
         let notifier: Option<SharedNotifier> = notify.map(|n| Arc::new(Mutex::new(n)));
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::bounded(OUTPUT_QUEUE_CHUNKS);
         let pipe_handle = out_read.as_raw() as usize;
         let reader_notifier = notifier.clone();
         let reader = std::thread::Builder::new()
             .name("pty-reader".into())
             .spawn(move || read_loop(pipe_handle as Handle, tx, reader_notifier))?;
+        let input_broken = Arc::new(AtomicBool::new(false));
         let exit_waiter = match notifier {
             Some(n) => {
                 let process_handle = process.as_raw() as usize;
@@ -423,7 +525,9 @@ impl Pty {
         };
         Ok(Pty {
             console: Some(console.release()),
-            input: in_write,
+            input: Some(in_write),
+            writer: Mutex::new(None),
+            input_broken,
             output_read: Some(out_read),
             process,
             job: Some(job),
@@ -443,29 +547,61 @@ impl Pty {
         self.pid
     }
 
-    /// Writes all of `data` to the child's input.
+    /// Sends `data` to the child's input, after everything sent before. Short data goes straight
+    /// to the pipe unless a writer thread exists; the rest is queued for the thread (see
+    /// [`DIRECT_WRITE_MAX`]). Fails once the child is gone (a write failed, or the session is
+    /// closing).
     pub fn write_input(&self, data: &[u8]) -> io::Result<()> {
-        let mut rest = data;
-        while !rest.is_empty() {
-            let mut n = 0u32;
-            let len = rest.len().min(u32::MAX as usize) as u32;
-            // SAFETY: `rest` is a live buffer of at least `len` bytes; `n` a live u32; the
-            // input handle is owned by `self`.
-            let ok = unsafe {
-                k32::WriteFile(
-                    self.input.as_raw(),
-                    rest.as_ptr().cast(),
-                    len,
-                    &mut n,
-                    null_mut(),
-                )
-            };
-            if ok == 0 {
-                return Err(last_error());
-            }
-            rest = &rest[n as usize..];
+        if data.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut slot = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() && data.len() <= DIRECT_WRITE_MAX {
+            let pipe = self.input_pipe()?;
+            return if write_all(pipe, data) {
+                Ok(())
+            } else {
+                self.input_broken.store(true, Ordering::Release);
+                Err(gone())
+            };
+        }
+        self.writer_in(&mut slot)?
+            .tx
+            .send(Input::Bytes(data.to_vec()))
+            .map_err(|_| gone())
+    }
+
+    /// Queues the bytes that will arrive on `later` (a paste being read from the clipboard on
+    /// another thread): the writer sends them when they come, before anything queued after.
+    pub fn write_input_later(&self, later: Receiver<Vec<u8>>) -> io::Result<()> {
+        let mut slot = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        self.writer_in(&mut slot)?
+            .tx
+            .send(Input::Later(later))
+            .map_err(|_| gone())
+    }
+
+    /// The input pipe, while the child is there to read it.
+    fn input_pipe(&self) -> io::Result<Handle> {
+        match &self.input {
+            Some(h) if !self.input_broken.load(Ordering::Acquire) => Ok(h.as_raw()),
+            _ => Err(gone()),
+        }
+    }
+
+    /// The writer thread in `slot`, started now if this is the first need of it.
+    fn writer_in<'a>(&self, slot: &'a mut Option<Writer>) -> io::Result<&'a Writer> {
+        if slot.is_none() {
+            let pipe = self.input_pipe()? as usize;
+            let (tx, rx) = mpsc::channel();
+            let (done_tx, done) = mpsc::channel();
+            let broken = self.input_broken.clone();
+            let thread = std::thread::Builder::new()
+                .name("pty-writer".into())
+                .spawn(move || write_loop(pipe as Handle, rx, broken, done_tx))?;
+            *slot = Some(Writer { tx, thread, done });
+        }
+        slot.as_ref().ok_or_else(gone)
     }
 
     /// Resizes the pseudo console (call on every layout change).
@@ -494,6 +630,10 @@ impl Pty {
 
 impl Drop for Pty {
     fn drop(&mut self) {
+        // 0. Output is thrown away from here on: the reader may be waiting for room in the queue
+        // (backpressure), and the pseudo console cannot close until the reader has drained the
+        // pipe (see the module docs).
+        self.rx.discard();
         // 1. Kills the child tree (and nothing else is needed to stop it).
         drop(self.job.take());
         // The exit waiter wakes up as soon as the child is dead; if it somehow does not, it
@@ -506,6 +646,25 @@ impl Drop for Pty {
         // 2. Reader is still draining while conhost shuts down.
         if let Some(console) = self.console.take() {
             close_console(console);
+        }
+        // 2b. No more input: the writer ends with its queue, or when conhost's exit broke the
+        // pipe under a write. If it does not come back it is left behind with the handle.
+        self.input_broken.store(true, Ordering::Release);
+        let writer = self
+            .writer
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(Writer { tx, thread, done }) = writer {
+            drop(tx);
+            match done.recv_timeout(WRITER_JOIN_TIMEOUT) {
+                Err(RecvTimeoutError::Timeout) => {
+                    self.input.take().map(OwnedHandle::into_raw);
+                }
+                _ => {
+                    let _ = thread.join();
+                }
+            }
         }
         // 3. Wait for EOF (sender dropped), discarding unread output meanwhile.
         let mut joined = false;
@@ -580,5 +739,69 @@ mod tests {
         // Any spelling of the name counts as Path.
         let block = env_block(vec![var("Path", "z")].into_iter(), Path::new("p"));
         assert_eq!(block_strings(&block), ["Path=p;z"]);
+    }
+
+    /// Reads exactly `n` bytes from the pipe end `handle`.
+    fn read_exact(handle: Handle, n: usize) -> Vec<u8> {
+        let mut got = Vec::new();
+        while got.len() < n {
+            let mut buf = [0u8; 64];
+            let mut read = 0u32;
+            // SAFETY: `buf` is a live buffer of 64 bytes and `read` a live u32.
+            let ok = unsafe {
+                k32::ReadFile(handle, buf.as_mut_ptr().cast(), 64, &mut read, null_mut())
+            };
+            assert!(ok != 0 && read > 0, "the pipe ended after {got:?}");
+            got.extend_from_slice(&buf[..read as usize]);
+        }
+        got
+    }
+
+    #[test]
+    fn the_writer_keeps_the_order_and_holds_input_behind_a_pending_paste() {
+        let (read, write) = pipe().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let broken = Arc::new(AtomicBool::new(false));
+        let handle = write.as_raw() as usize;
+        let writer = std::thread::spawn(move || write_loop(handle as Handle, rx, broken, done_tx));
+        let (later_tx, later_rx) = mpsc::channel();
+        tx.send(Input::Bytes(b"a".to_vec())).unwrap();
+        tx.send(Input::Later(later_rx)).unwrap();
+        tx.send(Input::Bytes(b"c".to_vec())).unwrap();
+        // The paste is still being read: "c" must wait for it.
+        std::thread::sleep(Duration::from_millis(100));
+        later_tx.send(b"b".to_vec()).unwrap();
+        assert_eq!(read_exact(read.as_raw(), 3), b"abc");
+        drop(tx);
+        writer.join().unwrap();
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(1)),
+            Err(RecvTimeoutError::Disconnected)
+        );
+    }
+
+    #[test]
+    fn a_paste_that_never_comes_is_given_up_when_the_session_closes() {
+        let (read, write) = pipe().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let broken = Arc::new(AtomicBool::new(false));
+        let handle = write.as_raw() as usize;
+        let flag = broken.clone();
+        let writer = std::thread::spawn(move || write_loop(handle as Handle, rx, flag, done_tx));
+        let (_later_tx, later_rx) = mpsc::channel::<Vec<u8>>();
+        tx.send(Input::Later(later_rx)).unwrap();
+        tx.send(Input::Bytes(b"z".to_vec())).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        // What `Drop` does: flag and close the queue.
+        broken.store(true, Ordering::Release);
+        drop(tx);
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(2)),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        writer.join().unwrap();
+        drop((read, write));
     }
 }

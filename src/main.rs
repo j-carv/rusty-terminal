@@ -146,6 +146,7 @@ fn parse_size(text: &str) -> Result<(u32, u32), String> {
 
 #[cfg(windows)]
 fn main() {
+    rterm::platform::perf::init();
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
@@ -157,7 +158,8 @@ fn main() {
         .config
         .clone()
         .or_else(|| Some(rterm::core::settings::file::default_path()));
-    let config = load_config(args.config.as_deref(), config_path.as_deref());
+    let (config, config_text) = load_config(args.config.as_deref(), config_path.as_deref());
+    rterm::platform::perf::mark("config");
     // The modes that run one fixed program use `--cmd`, else `[shell] program` as it is. The
     // window starts the shell with everything `[shell]` asks for (see `shell::launch_for`),
     // unless `--cmd` names the program; `--measure-ram` always measures an idle `cmd.exe` (the
@@ -173,10 +175,16 @@ fn main() {
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
             std::process::exit(headless(&plain(), timeout));
         }
-        Mode::Window => run_window(&config, launch(args.cmd.clone(), None, config_path, &args)),
+        Mode::Window => run_window(
+            &config,
+            launch(args.cmd.clone(), None, (config_path, config_text), &args),
+        ),
         Mode::MeasureRam(ms) => {
             let cmd = args.cmd.clone().unwrap_or_else(|| "cmd.exe".to_string());
-            run_window(&config, launch(Some(cmd), Some(ms), config_path, &args));
+            run_window(
+                &config,
+                launch(Some(cmd), Some(ms), (config_path, config_text), &args),
+            );
         }
         Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
@@ -190,12 +198,12 @@ fn main() {
 }
 
 /// What the window runs: the shell, where, how big, and which config file it follows (the
-/// default file, `rusty-config`'s, when `--config` is not given).
+/// default file, `rusty-config`'s, when `--config` is not given) with the text applied.
 #[cfg(windows)]
 fn launch(
     cmd: Option<String>,
     measure_ms: Option<u64>,
-    config_path: Option<PathBuf>,
+    (config_path, config_text): (Option<PathBuf>, Option<String>),
     args: &Args,
 ) -> Options {
     Options {
@@ -203,23 +211,29 @@ fn launch(
         tabs: args.tabs.clone(),
         measure_ms,
         config_path,
+        config_text,
         cwd: args.cwd.clone(),
         size: args.size,
         splits: args.splits.clone(),
     }
 }
 
-/// Reads the config. A file named with `--config` (`explicit`) must exist and be valid, or the
-/// process exits with status 2; the default file is optional, and one with errors is logged
-/// and ignored so the window still opens (fixing the file reloads it).
+/// Reads the config, and returns it with the text of the file when that was valid (what is
+/// running, for the live reload to compare with). A file named with `--config` (`explicit`)
+/// must exist and be valid, or the process exits with status 2; the default file is optional,
+/// and one with errors is logged and ignored so the window still opens (fixing the file
+/// reloads it).
 #[cfg(windows)]
-fn load_config(explicit: Option<&std::path::Path>, default: Option<&std::path::Path>) -> Config {
+fn load_config(
+    explicit: Option<&std::path::Path>,
+    default: Option<&std::path::Path>,
+) -> (Config, Option<String>) {
     let Some(path) = explicit.or(default) else {
-        return Config::default();
+        return (Config::default(), None);
     };
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(_) if explicit.is_none() => return Config::default(),
+        Err(_) if explicit.is_none() => return (Config::default(), None),
         Err(e) => {
             eprintln!("rterm: cannot read {}: {e}", path.display());
             std::process::exit(2);
@@ -231,11 +245,11 @@ fn load_config(explicit: Option<&std::path::Path>, default: Option<&std::path::P
     }
     if diags.iter().any(|d| d.is_error()) {
         if explicit.is_none() {
-            return Config::default();
+            return (Config::default(), None);
         }
         std::process::exit(2);
     }
-    config
+    (config, Some(text))
 }
 
 #[cfg(windows)]

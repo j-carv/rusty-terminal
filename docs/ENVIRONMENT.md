@@ -171,3 +171,35 @@ Todo programa Wine dos scripts usa o prefixo `target/wineprefix` do próprio che
   só do `keyecho.sh`. O `keyecho.sh` usava antes um prefixo global em `~/.cache/rterm-wineprefix-keys`, que não é mais usado.
 - **Limite.** Isto não separa os displays X: dois gates rodando com o mesmo `CHECK_DISPLAY` compartilham o Xvfb, e o
   primeiro a sair o encerra. Para rodar gates em paralelo, use `CHECK_DISPLAY` diferentes.
+
+## Desempenho (M11, parte B)
+
+Tudo é medido por script, sob Wine 9 + Xvfb (números do Wine, não do Windows). Antes de qualquer medida com janela, suba o
+`wineserver` do checkout (`wineserver -p 300`; os scripts já fazem): com ele frio as janelas aparecem tarde e sujam a medida. Rode
+**uma medida por vez** (as outras janelas do Wine na máquina competem pelos 4 núcleos).
+
+| Script | O que mede |
+| --- | --- |
+| `scripts/bench-startup.sh [N]` | do `main` ao primeiro `WM_PAINT` com BitBlt (`RTERM_STARTUP_LOG=1`): mediana/p95/mín e custo por fase |
+| `scripts/bench-flood.sh` | `type` de 100 MB de ponta a ponta (filho em `CONOUT$` → ConPTY → leitor → fila limitada → parser → pintura), ping de mensagem a cada 5 ms e teclas por `SendInput` durante a enxurrada, pico do working set (`FLOOD_MB`, `FLOOD_KEYS=` sem teclas) |
+| `scripts/bench-idle.sh` | janela sem foco e ociosa: mensagens por segundo e `WM_TIMER` (falha se acordar) |
+| `cargo test --release --target x86_64-pc-windows-gnu --test render_bench -- --ignored --nocapture --test-threads=1` (com `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine`) | repintura completa em DIB: ms por quadro e hash dos pixels (conferir antes e depois de mexer na pintura) |
+| `scripts/bench.sh` | tudo isso mais tamanho e RAM, numa linha do `BENCHMARKS.md` (`BENCH_LABEL=M11B`) |
+
+Variáveis do terminal (lidas uma vez em `main`, custo de um `load` quando desligadas; `src/platform/perf.rs`): `RTERM_STARTUP_LOG=1`
+(marcas de fase e primeiro frame), `RTERM_PERF_LOG=1` (contadores impressos ao fechar a janela: bytes, maior fatia de `WM_PTY`,
+pinturas, maior intervalo entre pinturas, espera máxima de uma tecla, mensagens por segundo, CPU, pico do working set),
+`RTERM_FEED_SLICE_US=<µs>` (limite de tempo de um `WM_PTY`, para forçar o caminho "entrada primeiro" numa enxurrada lenta).
+
+Pegadinhas de medição sob o Wine:
+
+- **O conhost do Wine é o gargalo da enxurrada** (~20 MB/s): `type` de 100 MB leva ~4,7 s de ponta a ponta contra 0,43 s do núcleo. Por
+  isso a UI não satura; o que se mede é que ela continua viva, pinta poucas vezes e não cresce em memória.
+- **Cada thread criada custa ~1 MB de memória privada sob o Wine**, mesmo ociosa ou já terminada, e `stack_size` pequeno não muda isso
+  (medido: 128 KiB e 2 MiB dão o mesmo). Daí o `EarlyShell` (uma thread que vive 20 ms) custar +1,05 MB e a thread de escrita por sessão
+  (M11.8) +0,9 MB até ela passar a nascer sob demanda (M11.10). No Windows real o custo de uma thread é de dezenas de KB.
+- **O caminho do exe muda o `keyecho` sob o Wine**: com o `rterm.exe` em `target/x86_64-pc-windows-gnu/release/` (ao lado do
+  `rusty-utils.exe`) a rodada de registros do `check-keys.sh` perde 62 linhas em vez de 14 (as 14 já falham no exe original; o resto fica em
+  `TIMEOUT` depois de `ctrl-shift-2`). Para medir a latência, copie o exe para fora (`scripts/bench.sh` faz isso).
+- `WM_SYSTIMER` (0x0118) chega à janela ociosa ~2 vezes por segundo sob o Wine (não é nosso: sem `SetTimer`, sem caret); `perf.rs` conta
+  essas mensagens à parte.

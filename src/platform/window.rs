@@ -67,7 +67,7 @@ mod search;
 mod shellint;
 mod tabs;
 
-use crate::core::config::{Action, Config, ConfigError, IconChoice};
+use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::layout::{self, Dir, Tabs};
@@ -76,6 +76,7 @@ use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
 use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
+use crate::platform::perf;
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
 use crate::platform::shell;
@@ -89,10 +90,10 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Posted by the PTY notifier of a tab: output (or the end of its child) is waiting. The
 /// `wparam` is the tab's id.
@@ -103,6 +104,9 @@ const WM_MEASURE: u32 = u32api::WM_APP + 2;
 const WM_CONFIG: u32 = u32api::WM_APP + 3;
 /// Posted when a profile is picked in the "+" menu; the `wparam` is its number (from 1).
 const WM_NEW_TAB: u32 = u32api::WM_APP + 4;
+/// Posted by the first paint: the work that is not needed for the first frame (the icons, the
+/// config watcher).
+const WM_DEFERRED: u32 = u32api::WM_APP + 5;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
@@ -113,6 +117,8 @@ const TIMER_REFLOW: usize = 4;
 const TIMER_SCROLLBAR: usize = 5;
 /// One-shot timer that counts the matches of an open search box (see `search.rs`).
 const TIMER_SEARCH: usize = 6;
+/// One-shot timer that paints the rows a steady flow of output left waiting (`hold_paint`).
+const TIMER_FRAME: usize = 7;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -121,8 +127,25 @@ const BLINK_MS: u32 = 530;
 const FONT_STEP_PT: f32 = 1.0;
 /// Longest a synchronized-output frame may hold painting back.
 const SYNC_TIMEOUT_MS: u32 = 150;
-/// Bytes fed to the terminal per `WM_PTY` before painting and yielding to other messages.
-const FEED_BUDGET: usize = 256 * 1024;
+/// Bytes fed to the terminal per `WM_PTY` before painting and yielding to other messages (the
+/// time limit below normally comes first).
+const FEED_BUDGET: usize = 1024 * 1024;
+/// Longest one `WM_PTY` parses before it lets the other messages in (input first, see
+/// `message_loop`) and asks for another turn.
+const FEED_SLICE: Duration = Duration::from_millis(8);
+/// Output that is not a few typed characters is painted at most this often while more of it is
+/// waiting; the rows stay invalid and the next frame (or `WM_PAINT`, once the output stops)
+/// shows them. A paint that took longer than a quarter of this stretches it (`frame_interval`).
+const FRAME_MIN: Duration = Duration::from_millis(16);
+/// Small output within this long of something the user sent to the program (a key, a mouse
+/// report, a paste) is painted at once: its latency is what typing feels like.
+const INTERACTIVE: Duration = Duration::from_millis(150);
+/// Only small output counts as the echo of the user's input (a flood is not one).
+const INTERACTIVE_BYTES: usize = 4 * 1024;
+/// Output is "streaming" after this many `WM_PTY` turns in a row, each less than `STREAM_GAP`
+/// after the one before (the start-up burst of the console host is shorter than that).
+const STREAM_RUN: u32 = 8;
+const STREAM_GAP: Duration = Duration::from_millis(30);
 const VK_ESCAPE: u32 = 0x1B;
 const CLASS_NAME: &str = "rtermWindow";
 const DEFAULT_TITLE: &str = "rterm";
@@ -143,6 +166,8 @@ pub struct Options {
     /// The config file in use (`--config`, else the default file): watched for changes and
     /// passed on to new windows when it exists.
     pub config_path: Option<PathBuf>,
+    /// The text of the config file as applied at start (`None` when there is no valid file).
+    pub config_text: Option<String>,
     /// `--cwd`: directory the shell starts in.
     pub cwd: Option<PathBuf>,
     /// `--size`: initial window size in cells (columns, rows), over the config's.
@@ -275,8 +300,28 @@ struct State {
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
     config_text: Option<String>,
-    /// Watches the config directory; dropped with the state.
-    _watcher: Option<Watcher>,
+    /// Watches the config directory (started after the first frame); dropped with the state.
+    watcher: Option<Watcher>,
+    /// The first paint has posted `WM_DEFERRED`.
+    deferred_posted: bool,
+    /// When the last paint ended, and how long it took.
+    last_paint: Instant,
+    paint_cost: Duration,
+    /// The title last given to the window (`apply_window_title`).
+    shown_title: RefCell<String>,
+    /// `request_paint` leaves the rows invalid-but-unpainted: output is arriving faster than
+    /// frames are worth, and `TIMER_FRAME` paints them when the frame interval is over.
+    hold_paint: bool,
+    /// `TIMER_FRAME` is armed.
+    frame_timer: bool,
+    /// When the user last sent something to the program, and the length of the run of `WM_PTY`
+    /// turns that came close on each other's heels (and when the last one was).
+    last_input: Instant,
+    stream_run: u32,
+    last_feed: Instant,
+    /// A `WM_PTY` stopped at its time limit with output still waiting: the message loop lets
+    /// keyboard and mouse input go first (a posted message would otherwise always win).
+    feed_more: bool,
     dwm: Dwm,
 }
 
@@ -320,6 +365,7 @@ impl State {
 
     fn send(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() {
+            self.last_input = Instant::now();
             // A write error means the child is gone; the exit notification closes the window.
             let _ = self.session.pty.write_input(bytes);
         }
@@ -342,6 +388,7 @@ impl State {
     }
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
+        perf::trace_message(msg);
         match msg {
             WM_PTY => self.on_pty_message(wparam as u32),
             WM_NEW_TAB => {
@@ -352,6 +399,7 @@ impl State {
                 }
             }
             WM_MEASURE => self.on_measure(),
+            WM_DEFERRED => self.on_deferred(),
             WM_CONFIG => self.on_config_changed(),
             u32api::WM_PAINT => {
                 self.on_paint();
@@ -421,16 +469,20 @@ impl State {
     fn on_pty(&mut self) -> Outcome {
         // Cleared first: a chunk arriving from now on posts a new message.
         self.wake.store(false, Ordering::Release);
+        let begin = perf::pty_begin();
+        let started = Instant::now();
+        let slice = perf::feed_slice().unwrap_or(FEED_SLICE);
         let mut fed = 0;
         let mut ended = false;
+        let mut more = false;
         loop {
             match self.session.pty.output().try_recv() {
                 Ok(chunk) => {
                     fed += chunk.len();
                     // Reply write errors mean the child is gone; see `send`.
                     let _ = self.session.feed(&chunk);
-                    if fed >= FEED_BUDGET {
-                        self.repost();
+                    if fed >= FEED_BUDGET || started.elapsed() >= slice {
+                        more = true;
                         break;
                     }
                 }
@@ -441,10 +493,27 @@ impl State {
                 }
             }
         }
+        self.feed_more = more;
+        if more {
+            self.repost();
+        }
         if let (Some(latency), true) = (&mut self.latency, fed > 0) {
             latency.output();
         }
+        perf::pty_fed(begin, fed);
+        // A steady flow is painted every `frame_interval`, not after every chunk: the rows
+        // stay dirty in the grid and one paint, by the frame timer, shows them all at once.
+        self.stream_run = stream_run(self.stream_run, started.duration_since(self.last_feed));
+        self.last_feed = started;
+        let interactive = fed <= INTERACTIVE_BYTES && self.last_input.elapsed() < INTERACTIVE;
+        self.hold_paint = hold_frame(
+            self.stream_run,
+            interactive,
+            self.last_paint.elapsed(),
+            self.frame_interval(),
+        );
         let update = self.after_output();
+        self.hold_paint = false;
         self.deliver_alerts(self.cur);
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
         if exited {
@@ -455,6 +524,11 @@ impl State {
             update,
             ..Outcome::default()
         }
+    }
+
+    /// The least time between two paints while output keeps coming.
+    fn frame_interval(&self) -> Duration {
+        FRAME_MIN.max(self.paint_cost * 4)
     }
 
     /// Asks for another `WM_PTY` without waiting for the reader (budget exhausted).
@@ -478,7 +552,11 @@ impl State {
         }
         let reverse = self.session.term.grid.modes.reverse_video;
         if title_changed {
+            // Some programs (and the Wine console host) set the same title again and again:
+            // only a different one costs a repaint of the strip.
+            let before = self.shown_title.borrow().clone();
             self.apply_window_title();
+            title_changed = *self.shown_title.borrow() != before;
         }
         let grid = &mut self.session.term.grid;
         if self.renderer.set_reverse(reverse) {
@@ -551,6 +629,14 @@ impl State {
                     ..Outcome::handled()
                 }
             }
+            TIMER_FRAME => {
+                kill_timer(self.hwnd, TIMER_FRAME);
+                self.frame_timer = false;
+                Outcome {
+                    update: self.invalidate_dirty(),
+                    ..Outcome::handled()
+                }
+            }
             TIMER_SCROLL => self.on_autoscroll(),
             TIMER_REFLOW => self.on_reflow_timer(),
             TIMER_SEARCH => self.on_search_timer(),
@@ -608,7 +694,22 @@ impl State {
             kill_timer(self.hwnd, TIMER_SYNC);
             self.sync_timer = false;
         }
+        if self.hold_paint {
+            self.arm_frame_timer();
+            return false;
+        }
         self.invalidate_dirty()
+    }
+
+    /// Arms the one-shot timer that ends the wait for the next frame.
+    fn arm_frame_timer(&mut self) {
+        if !self.frame_timer {
+            let left = self
+                .frame_interval()
+                .saturating_sub(self.last_paint.elapsed());
+            set_timer(self.hwnd, TIMER_FRAME, left.as_millis().max(1) as u32);
+            self.frame_timer = true;
+        }
     }
 
     /// Clears the selection when output or a resize invalidated it.
@@ -677,10 +778,22 @@ impl State {
             inc_update: 0,
             reserved: [0; 32],
         };
+        let painting = Instant::now();
         // SAFETY: valid window handle and a live PAINTSTRUCT; paired with EndPaint below.
         let hdc = unsafe { u32api::BeginPaint(self.hwnd, &mut ps) };
+        let begin = perf::pty_begin();
+        perf::mark("paint_begin");
         self.render_dirty();
+        perf::mark("paint_rendered");
         self.renderer.blit(hdc, &ps.paint);
+        perf::painted(begin);
+        self.last_paint = Instant::now();
+        self.paint_cost = self.last_paint - painting;
+        if !self.deferred_posted {
+            self.deferred_posted = true;
+            // SAFETY: plain call; posting to our own window.
+            unsafe { u32api::PostMessageW(self.hwnd, WM_DEFERRED, 0, 0) };
+        }
         if let Some(micros) = self
             .latency
             .as_mut()
@@ -799,8 +912,14 @@ impl State {
     }
 
     fn on_dpi_changed(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
+        // Sent by the system with the suggested rectangle; a message posted by another process
+        // may come without one, and there is nothing to apply then.
+        if lparam == 0 {
+            return Outcome::handled();
+        }
         let dpi = (wparam & 0xFFFF) as u32;
-        // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call.
+        // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call
+        // (checked above for null).
         let suggested = unsafe { *(lparam as *const Rect) };
         self.renderer.set_dpi(dpi);
         self.apply_icons();
@@ -1075,6 +1194,23 @@ impl State {
         }
     }
 
+    // ----- work after the first frame -----
+
+    /// `WM_DEFERRED`: what the first frame did not need. The icons are loaded (the window class
+    /// has none, so the taskbar and the strip show them a moment later), the config watcher
+    /// starts, and the file is compared with what is running in case it changed meanwhile.
+    fn on_deferred(&mut self) -> Outcome {
+        self.apply_icons();
+        perf::mark_late("icons");
+        self.watcher = watch_config(self.config_path.as_deref(), self.hwnd);
+        perf::mark_late("watcher");
+        let reload = self.on_config_changed();
+        Outcome {
+            update: true,
+            ..reload
+        }
+    }
+
     // ----- RAM measurement -----
 
     fn on_measure(&mut self) -> Outcome {
@@ -1189,12 +1325,9 @@ fn load_arrow() -> u32api::Hcursor {
     load_system_cursor(IDC_ARROW)
 }
 
-fn system_metric(index: i32) -> i32 {
-    // SAFETY: plain call with one integer.
-    unsafe { u32api::GetSystemMetrics(index) }
-}
-
-fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
+/// Registers the window class. It has no icon: loading the two sizes costs milliseconds before
+/// the first frame, so `WM_DEFERRED` sets them with `WM_SETICON` right after it.
+fn register_class() -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
@@ -1206,12 +1339,12 @@ fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
         cls_extra: 0,
         wnd_extra: 0,
         instance,
-        icon: frame::load_icon(icon, system_metric(u32api::SM_CXICON)),
+        icon: null_mut(),
         cursor,
         background: null_mut(),
         menu_name: null(),
         class_name: class_name.as_ptr(),
-        icon_small: frame::load_icon(icon, system_metric(u32api::SM_CXSMICON)),
+        icon_small: null_mut(),
     };
     // SAFETY: `class` is fully initialized and `class_name` outlives the call.
     if unsafe { u32api::RegisterClassExW(&class) } == 0 {
@@ -1263,14 +1396,31 @@ pub(crate) fn default_cursor_sequence(config: &Config) -> String {
 /// Opens the window, runs the child on a pseudo console and pumps messages until the window
 /// closes (the user closed it, the child exited, or the RAM measurement finished).
 pub fn run(config: &Config, options: &Options) -> io::Result<()> {
+    let mut layout = Tabs::default();
+    let first_id = layout.new_tab(String::new()).value();
+    let first_key = layout.active().map_or(first_id, |t| t.id());
+    // The first shell starts on a thread of its own, at the size the config gives the window,
+    // while this one makes the window (no `--split`: those tabs are sized from the layout).
+    let early = options
+        .splits
+        .first()
+        .is_none_or(Vec::is_empty)
+        .then(|| EarlyShell::start(config, options, first_id));
     let dpi_api = DpiApi::load();
     // Refusal (older Windows) only means the system scales the window; not an error.
     dpi_api.enable_per_monitor_v2();
-    let class_name = register_class(config.window.icon)?;
+    perf::mark("dpi");
+    let class_name = register_class()?;
+    perf::mark("class");
     let hwnd = create_window(&class_name)?;
+    perf::mark("window");
+    if let Some(early) = &early {
+        early.window_ready(hwnd);
+    }
 
     let dpi = dpi_api.dpi_for_window(hwnd).unwrap_or_else(screen_dpi);
     let renderer = Renderer::new(config, dpi, Surface::Window);
+    perf::mark("renderer");
     let (cols, rows) = options
         .size
         .unwrap_or((config.window.cols, config.window.rows));
@@ -1294,34 +1444,25 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
                 | u32api::SWP_FRAMECHANGED,
         )
     };
+    perf::mark("setpos");
     let dwm = Dwm::load();
     frame::apply_dwm(&dwm, hwnd, &config.colors);
+    perf::mark("dwm");
 
-    // The first tab: `--cmd` as written, else the default shell the way `[shell]` says.
-    let first = match &options.cmd {
-        Some(cmd) => tabs::TabSpec {
-            launch: shell::Launch {
-                cmdline: cmd.clone(),
-                path_prefix: None,
-            },
-            cwd: options.cwd.clone(),
-            title: shell::display_name(cmd),
-            icon: None,
-        },
-        None => {
-            let launch = shell::launch_for(&config.shell, None);
-            let title = shell::display_name(&launch.cmdline);
-            tabs::TabSpec {
-                launch,
-                cwd: options.cwd.clone(),
-                title,
-                icon: None,
+    // The first tab: `--cmd` as written, else the default shell the way `[shell]` says. Without
+    // `--split` it was started by `EarlyShell` while the window was being made.
+    let (first, early_pane) = match early {
+        Some(early) => match early.finish() {
+            Ok((spec, pane)) => (spec, Some(pane)),
+            Err(e) => {
+                // SAFETY: valid window handle.
+                unsafe { u32api::DestroyWindow(hwnd) };
+                return Err(e);
             }
-        }
+        },
+        None => (first_spec(config, &options.cmd, &options.cwd), None),
     };
-    let mut layout = Tabs::default();
-    let first_id = layout.new_tab(first.title.clone()).value();
-    let first_key = layout.active().map_or(first_id, |t| t.id());
+    layout.set_title(0, first.title.clone());
     let first_launch = first.launch.clone();
     // `--split` panes: the tree is built first, so every pane starts at the size it keeps.
     let mut specs = vec![first];
@@ -1339,28 +1480,33 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             icon: None,
         });
     }
-    let mut sizes = panes::initial_sizes(&layout, &renderer, (cw, ch));
-    if !first_splits.is_empty() {
-        // A scripting aid (the screenshots): Wine's console host does not implement
-        // ResizePseudoConsole and wraps coloured lines early in a narrow console, so the panes
-        // start with a wide console and the window shrinks their grids at once.
-        for size in &mut sizes {
-            size.0 = size.0.max(200);
-        }
-    }
+    let mut spawned = IdMap::new();
     let ids = layout.active().map(|t| t.pane_ids()).unwrap_or_default();
     let focus = layout.active().map_or(first_id, |t| t.focused().value());
-    let mut spawned = IdMap::new();
-    for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
-        match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
-            Ok(pane) => spawned.insert(id.value(), pane),
-            Err(e) => {
-                // SAFETY: valid window handle.
-                unsafe { u32api::DestroyWindow(hwnd) };
-                return Err(e);
+    if let Some(pane) = early_pane {
+        spawned.insert(first_id, pane);
+    } else {
+        let mut sizes = panes::initial_sizes(&layout, &renderer, (cw, ch));
+        if !first_splits.is_empty() {
+            // A scripting aid (the screenshots): Wine's console host does not implement
+            // ResizePseudoConsole and wraps coloured lines early in a narrow console, so the
+            // panes start with a wide console and the window shrinks their grids at once.
+            for size in &mut sizes {
+                size.0 = size.0.max(200);
             }
-        };
+        }
+        for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
+            match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
+                Ok(pane) => spawned.insert(id.value(), pane),
+                Err(e) => {
+                    // SAFETY: valid window handle.
+                    unsafe { u32api::DestroyWindow(hwnd) };
+                    return Err(e);
+                }
+            };
+        }
     }
+    perf::mark("spawn");
     let Some(tabs::Parked {
         session,
         selection,
@@ -1385,6 +1531,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             unsafe { u32api::PostMessageW(target as Hwnd, WM_MEASURE, 0, 0) };
         });
     }
+    perf::mark("pre_state");
     let mut state = State {
         hwnd,
         config: config.clone(),
@@ -1430,15 +1577,26 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         hand: load_system_cursor(IDC_HAND),
         links,
         config_path: options.config_path.clone(),
-        config_text: applied_text(options.config_path.as_deref()),
-        _watcher: watch_config(options.config_path.as_deref(), hwnd),
+        config_text: options.config_text.clone(),
+        watcher: None,
+        deferred_posted: false,
+        last_paint: Instant::now(),
+        paint_cost: Duration::ZERO,
+        shown_title: RefCell::new(String::new()),
+        last_input: Instant::now() - INTERACTIVE,
+        stream_run: 0,
+        last_feed: Instant::now(),
+        hold_paint: false,
+        frame_timer: false,
+        feed_more: false,
         dwm,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
+    perf::mark("state_built");
     state.on_size(client.width(), client.height());
-    state.apply_icons();
+    perf::mark("on_size");
     // The window is called what its tab is called (the shell sets a title of its own later).
     state.apply_window_title();
     // More tabs from the command line start in the background, so the first one stays active.
@@ -1464,6 +1622,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         }
         state.switch_to(0);
     }
+    perf::mark("state");
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
     // SAFETY: valid window handle. SetFocus makes the cursor solid even when no window
@@ -1472,10 +1631,94 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         u32api::ShowWindow(hwnd, u32api::SW_SHOW);
         u32api::SetFocus(hwnd);
     }
+    perf::mark("shown");
     message_loop();
+    perf::summary();
     // Drops the session: the child is killed and the pseudo console closed.
     STATE.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+/// What the first tab runs: `--cmd` as written, else the default shell the way `[shell]` says.
+fn first_spec(config: &Config, cmd: &Option<String>, cwd: &Option<PathBuf>) -> tabs::TabSpec {
+    match cmd {
+        Some(cmd) => tabs::TabSpec {
+            launch: shell::Launch {
+                cmdline: cmd.clone(),
+                path_prefix: None,
+            },
+            cwd: cwd.clone(),
+            title: shell::display_name(cmd),
+            icon: None,
+        },
+        None => {
+            let launch = shell::launch_for(&config.shell, None);
+            let title = shell::display_name(&launch.cmdline);
+            tabs::TabSpec {
+                launch,
+                cwd: cwd.clone(),
+                title,
+                icon: None,
+            }
+        }
+    }
+}
+
+/// The first shell, started on its own thread before the window exists: finding the shell and
+/// creating the pseudo console and the process take longer than the window does, so the two
+/// run side by side. The session starts at the size the config gives the window (the grid the
+/// first layout computes is that size; `relayout_panes` fixes it if the window ends up
+/// different). Its notifier reads the window handle from a cell that [`EarlyShell::window_ready`]
+/// fills; output that arrives before that stays in the channel, and the `WM_PTY` posted by
+/// [`EarlyShell::finish`] picks it up.
+struct EarlyShell {
+    hwnd: Arc<AtomicUsize>,
+    pane: u32,
+    thread: std::thread::JoinHandle<io::Result<(tabs::TabSpec, tabs::Parked)>>,
+}
+
+impl EarlyShell {
+    fn start(config: &Config, options: &Options, pane: u32) -> EarlyShell {
+        let hwnd = Arc::new(AtomicUsize::new(0));
+        let size = options
+            .size
+            .unwrap_or((config.window.cols, config.window.rows));
+        let size = (size.0 as u16, size.1 as u16);
+        let (cell, config) = (hwnd.clone(), config.clone());
+        let (cmd, cwd) = (options.cmd.clone(), options.cwd.clone());
+        let thread = std::thread::spawn(move || {
+            let spec = first_spec(&config, &cmd, &cwd);
+            let parked = tabs::spawn_tab_early(cell, &config, pane, &spec, size)?;
+            Ok((spec, parked))
+        });
+        EarlyShell { hwnd, pane, thread }
+    }
+
+    fn window_ready(&self, hwnd: Hwnd) {
+        self.hwnd.store(hwnd as usize, Ordering::Release);
+    }
+
+    /// Waits for the session and asks for one `WM_PTY` for whatever it said (or that it ended)
+    /// before the window handle was known.
+    fn finish(self) -> io::Result<(tabs::TabSpec, tabs::Parked)> {
+        let (spec, parked) = self
+            .thread
+            .join()
+            .unwrap_or_else(|_| Err(io::Error::other("the shell start-up thread panicked")))?;
+        if !parked.wake.swap(true, Ordering::AcqRel) {
+            // SAFETY: plain call; the window exists, and the message waits in its queue until
+            // the loop runs.
+            unsafe {
+                u32api::PostMessageW(
+                    self.hwnd.load(Ordering::Acquire) as Hwnd,
+                    WM_PTY,
+                    self.pane as usize,
+                    0,
+                )
+            };
+        }
+        Ok((spec, parked))
+    }
 }
 
 fn split_dir(right: bool) -> Dir {
@@ -1484,13 +1727,6 @@ fn split_dir(right: bool) -> Dir {
     } else {
         Dir::Horizontal
     }
-}
-
-/// The text of the config file when it is valid, i.e. what is running now.
-fn applied_text(path: Option<&std::path::Path>) -> Option<String> {
-    let text = std::fs::read_to_string(path?).ok()?;
-    let (_, diags) = crate::core::config::parse_report(&text);
-    (!diags.iter().any(ConfigError::is_error)).then_some(text)
 }
 
 /// Starts the config watcher; every burst of changes in the directory posts `WM_CONFIG`.
@@ -1523,16 +1759,55 @@ fn route_key(msg: &u32api::Msg) -> KeyRoute {
     route.unwrap_or(KeyRoute::Translate)
 }
 
+/// The length of the run of `WM_PTY` turns after one that came `gap` after the previous turn.
+fn stream_run(run: u32, gap: Duration) -> u32 {
+    if gap < STREAM_GAP {
+        run.saturating_add(1)
+    } else {
+        0
+    }
+}
+
+/// Whether the rows of this turn wait for the frame timer: output has been streaming for a
+/// while, the user is not waiting for the echo of something, and the last frame is too recent.
+fn hold_frame(run: u32, interactive: bool, since_paint: Duration, interval: Duration) -> bool {
+    run >= STREAM_RUN && !interactive && since_paint < interval
+}
+
+/// Output is waiting for another turn of `WM_PTY` (see `State::feed_more`).
+fn feed_more() -> bool {
+    STATE.with(|cell| {
+        cell.try_borrow()
+            .is_ok_and(|guard| guard.as_ref().is_some_and(|state| state.feed_more))
+    })
+}
+
 fn message_loop() {
     // SAFETY: all-zero is a valid MSG (null handle, zero integers).
     let mut msg: u32api::Msg = unsafe { std::mem::zeroed() };
     loop {
-        // SAFETY: `msg` is a live MSG; GetMessageW blocks until a message arrives (no polling)
-        // and returns 0 on WM_QUIT, -1 on error.
-        let r = unsafe { u32api::GetMessageW(&mut msg, null_mut(), 0, 0) };
-        if r <= 0 {
-            break;
+        // While output waits for another turn (`feed_more`) its posted `WM_PTY` would be
+        // retrieved before any keyboard or mouse message, always: input is taken first.
+        // SAFETY: `msg` is a live MSG; PeekMessageW only looks at input and never blocks.
+        let input = feed_more()
+            && unsafe {
+                u32api::PeekMessageW(
+                    &mut msg,
+                    null_mut(),
+                    0,
+                    0,
+                    u32api::PM_REMOVE | u32api::PM_QS_INPUT,
+                )
+            } != 0;
+        if !input {
+            // SAFETY: `msg` is a live MSG; GetMessageW blocks until a message arrives (no
+            // polling) and returns 0 on WM_QUIT, -1 on error.
+            let r = unsafe { u32api::GetMessageW(&mut msg, null_mut(), 0, 0) };
+            if r <= 0 {
+                break;
+            }
         }
+        perf::message(msg.message, msg.time);
         if is_key_message(msg.message) {
             if let KeyRoute::Consumed(outcome) = route_key(&msg) {
                 run_deferred(msg.hwnd, &outcome);
@@ -1550,6 +1825,29 @@ fn message_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_needs_a_run_of_close_turns_and_a_pause_ends_it() {
+        let close = STREAM_GAP / 2;
+        let mut run = 0;
+        for _ in 0..STREAM_RUN {
+            run = stream_run(run, close);
+        }
+        assert_eq!(run, STREAM_RUN);
+        assert_eq!(stream_run(run, STREAM_GAP), 0);
+        // The start-up burst of the console host is shorter than a stream.
+        assert!((0..STREAM_RUN - 1).fold(0, |r, _| stream_run(r, close)) < STREAM_RUN);
+    }
+
+    #[test]
+    fn frames_are_held_only_for_streaming_output_nobody_waits_for() {
+        let (soon, late) = (FRAME_MIN / 2, FRAME_MIN * 2);
+        assert!(hold_frame(STREAM_RUN, false, soon, FRAME_MIN));
+        // The frame is due, the output has not been streaming, or a key is waiting for its echo.
+        assert!(!hold_frame(STREAM_RUN, false, late, FRAME_MIN));
+        assert!(!hold_frame(STREAM_RUN - 1, false, soon, FRAME_MIN));
+        assert!(!hold_frame(STREAM_RUN, true, soon, FRAME_MIN));
+    }
 
     #[test]
     fn cursor_sequences_follow_config() {

@@ -11,17 +11,23 @@
 //!   reading denied unless configured, size capped).
 
 use super::{Outcome, State};
+use crate::core::chan;
 use crate::core::config::{Config, RightClick};
 use crate::core::input::{self, Mods};
 use crate::core::selection::LineEnding;
 use crate::platform::clipboard::{self, Osc52};
 use crate::platform::keyboard::{self, KeyEvent};
+use crate::sys::user32::Hwnd;
+use std::sync::Mutex;
 
 const VK_C: u32 = 0x43;
 const VK_V: u32 = 0x56;
 /// OSC 52 requests handled per batch of output: a program that floods them must not freeze
 /// the window in clipboard retries.
 const MAX_OSC52_PER_BATCH: usize = 8;
+
+/// Held by the thread that reads the clipboard for a paste.
+static READING: Mutex<()> = Mutex::new(());
 
 /// What the smart `Ctrl+C` / `Ctrl+V` keys remember between messages.
 #[derive(Default)]
@@ -100,15 +106,30 @@ impl State {
 
     /// Pastes the clipboard text into the program.
     pub(super) fn paste(&mut self) {
-        let text = match clipboard::get_text(self.hwnd) {
-            Ok(Some(text)) if !text.is_empty() => text,
-            _ => return,
-        };
-        let mut bytes = Vec::with_capacity(text.len());
-        input::encode_paste(&text, &self.input_modes(), &mut bytes);
         self.selection.clear();
         self.session.term.grid.scroll_to_bottom();
-        self.send(&bytes);
+        // The clipboard is read, and the text encoded, on a thread of its own: its owner may take
+        // seconds to hand the data over, and the window must stay alive meanwhile. The writer of
+        // the session holds what is typed after the paste back until the paste is sent.
+        let (tx, rx) = chan::channel();
+        let (hwnd, modes) = (self.hwnd as usize, self.input_modes());
+        let reader = std::thread::Builder::new()
+            .name("paste".into())
+            .spawn(move || {
+                let mut bytes = Vec::new();
+                // Even asking what the clipboard holds can wait for its owner. One reader at a
+                // time: the system hands out the clipboard's memory to one of them.
+                let _one = READING.lock().unwrap_or_else(|e| e.into_inner());
+                if let Ok(Some(text)) = clipboard::get_text(hwnd as Hwnd) {
+                    bytes.reserve(text.len());
+                    input::encode_paste(&text, &modes, &mut bytes);
+                }
+                let _ = tx.send(bytes);
+            });
+        if reader.is_ok() {
+            // A write error means the child is gone; the exit notification closes the window.
+            let _ = self.session.pty.write_input_later(rx);
+        }
     }
 
     /// A repaint after a clipboard action (the selection may have been cleared).

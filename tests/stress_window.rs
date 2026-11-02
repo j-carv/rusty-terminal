@@ -1754,7 +1754,6 @@ fn dpi_changes_in_a_row_rebuild_the_fonts_and_keep_the_window_alive() {
 }
 
 #[test]
-#[ignore = "BUG: WM_DPICHANGED with a null lParam makes the window dereference a null pointer (window.rs on_dpi_changed)"]
 fn a_dpi_change_message_without_its_rectangle_does_not_crash_the_window() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()
@@ -1884,7 +1883,6 @@ fn pasting_five_megabytes_ends_and_gives_the_memory_back() {
 }
 
 #[test]
-#[ignore = "BUG: pasting 5 MiB deafens the window for seconds (clip.rs paste -> pty.rs write_input is one synchronous WriteFile on the UI thread)"]
 fn pasting_five_megabytes_leaves_the_window_deaf_for_less_than_a_second() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()

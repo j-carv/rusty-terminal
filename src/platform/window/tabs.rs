@@ -22,7 +22,7 @@
 //! costs no repaint of the active tab. A visible pane repaints its own dirty rows.
 
 use super::scrollbar::ScrollbarState;
-use super::{default_cursor_sequence, frame, Outcome, State, FEED_BUDGET, WM_PTY};
+use super::{default_cursor_sequence, frame, Outcome, State, FEED_BUDGET, FEED_SLICE, WM_PTY};
 use crate::core::chrome::{scroll_to_reveal, Hit, StripLayout, TabView};
 use crate::core::config::Config;
 use crate::core::input;
@@ -35,7 +35,7 @@ use crate::sys::to_wide;
 use crate::sys::user32::{self as u32api, Hwnd};
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -121,6 +121,38 @@ pub(super) fn spawn_tab(
 ) -> io::Result<Parked> {
     let wake = Arc::new(AtomicBool::new(false));
     let notifier = tab_notifier(hwnd, id, wake.clone());
+    start_tab(notifier, wake, config, spec, (cols, rows))
+}
+
+/// [`spawn_tab`] for a session started before the window exists (see `EarlyShell`): the
+/// notifier posts to the window handle in `hwnd` once that is not 0. Output that arrives before
+/// stays queued, and whoever stores the handle posts one `WM_PTY` after the session is back.
+pub(super) fn spawn_tab_early(
+    hwnd: Arc<AtomicUsize>,
+    config: &Config,
+    id: u32,
+    spec: &TabSpec,
+    size: (u16, u16),
+) -> io::Result<Parked> {
+    let wake = Arc::new(AtomicBool::new(false));
+    let flag = wake.clone();
+    let notifier: crate::platform::pty::Notifier = Box::new(move || {
+        let target = hwnd.load(Ordering::Acquire);
+        if target != 0 && !flag.swap(true, Ordering::AcqRel) {
+            // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
+            unsafe { u32api::PostMessageW(target as Hwnd, WM_PTY, id as usize, 0) };
+        }
+    });
+    start_tab(notifier, wake, config, spec, size)
+}
+
+fn start_tab(
+    notifier: crate::platform::pty::Notifier,
+    wake: Arc<AtomicBool>,
+    config: &Config,
+    spec: &TabSpec,
+    (cols, rows): (u16, u16),
+) -> io::Result<Parked> {
     let pty = SpawnSpec {
         cmdline: &spec.launch.cmdline,
         cwd: spec.cwd.as_deref(),
@@ -453,9 +485,13 @@ impl State {
         } else {
             title
         };
+        if *self.shown_title.borrow() == title {
+            return;
+        }
         let wide = to_wide(&title);
         // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
         unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
+        *self.shown_title.borrow_mut() = title;
     }
 
     /// Makes tab `index` the active one. False when it already is, or does not exist.
@@ -545,6 +581,8 @@ impl State {
 
     /// `WM_PTY` for pane `id`.
     pub(super) fn on_pty_message(&mut self, id: u32) -> Outcome {
+        // Set again below if this turn ends at its time limit.
+        self.feed_more = false;
         if id == self.active_id() {
             self.on_pty()
         } else {
@@ -567,15 +605,19 @@ impl State {
             return Outcome::handled();
         };
         tab.wake.store(false, Ordering::Release);
+        let started = Instant::now();
+        let slice = crate::platform::perf::feed_slice().unwrap_or(FEED_SLICE);
         let mut fed = 0;
         let mut ended = false;
+        let mut more = false;
         loop {
             match tab.session.pty.output().try_recv() {
                 Ok(chunk) => {
                     fed += chunk.len();
                     // Reply write errors mean the child is gone; see `send`.
                     let _ = tab.session.feed(&chunk);
-                    if fed >= FEED_BUDGET {
+                    if fed >= FEED_BUDGET || started.elapsed() >= slice {
+                        more = true;
                         if !tab.wake.swap(true, Ordering::AcqRel) {
                             // SAFETY: plain call; posting to our own window.
                             unsafe { u32api::PostMessageW(self.hwnd, WM_PTY, id as usize, 0) };
@@ -591,6 +633,7 @@ impl State {
             }
         }
         let exited = ended || tab.session.pty.wait_exit(Duration::ZERO);
+        self.feed_more = more;
         self.finish_background(id, fed, exited)
     }
 
