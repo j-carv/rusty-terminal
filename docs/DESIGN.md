@@ -43,7 +43,7 @@ Busca (M6 UI), flutuando no canto superior direito do painel:
 
 ```
                           ,------------------------------------------.
-                          | (lupa) texto buscado_       3/17  [^] [v] [x]|   320 x 40, raio 8
+                          | texto buscado_         3/17  Aa  [^] [v] [x]|   360 x 40, raio 8
                           '------------------------------------------'
 ```
 
@@ -146,7 +146,7 @@ Todas em `ChromeMetrics` (nomes dos campos entre parênteses).
 | Recuo do painel com splits (`pane_inset`) | 4 px |
 | Divisória (`divider_w`) / borda de foco (`focus_border`) | 1 px / 2 px |
 | Scrollbar (`sb_idle_w`, `sb_hover_w`, `sb_margin`, `sb_min_thumb`, `sb_hot_w`) | 4 px, 8 px, 2 px, 24 px, zona sensível de 14 px |
-| Caixa de busca (`search_w`, `search_h`, `search_margin`, `search_radius`) | 320 x 40 px, margem 12 px, raio 8 px |
+| Caixa de busca (`search_w`, `search_h`, `search_margin`, `search_radius`) | 360 x 40 px, margem 12 px, raio 8 px (ver 4.8) |
 
 Largura mínima da janela (`min_window_width()`): uma aba mais as duas setas, o botão de nova aba, a área de arrastar e
 os três botões de legenda = 366 px a 96 DPI. A camada de janela deve usá-la em `WM_GETMINMAXINFO`. Abaixo disso os
@@ -266,12 +266,35 @@ inicial sem pular, usando o deslocamento de pegada); clique no trilho acima ou a
 
 ### 4.8 Caixa de busca (M6 UI)
 
-Flutuante no canto superior direito do painel, a 12 px das bordas, 320 x 40 px, raio 8 px, fundo `hover`, contorno
-de 1 px `border`, sombra simulada por um contorno extra de 1 px em preto a 25% (sem alfa real: mistura manual).
-Conteúdo: campo de texto (`foreground`, placeholder `muted`), contador "3/17" em `muted` (alinhado à direita do
-campo), botões "anterior" (`U+E70E`), "próximo" (`U+E70D`) e "fechar" (`U+E711`) de 28 px com hover `border`.
-Realce na grade: ocorrências com fundo `accent` a 30% sobre o fundo da célula (mistura manual), a ocorrência atual
-com `accent` sólido e texto na cor de fundo. `Enter`/`Shift+Enter` navegam, `Esc` fecha e devolve o foco.
+Flutuante no canto superior direito do painel (o painel focado, ou qualquer painel com a caixa aberta), a 12 px das
+bordas, 360 x 40 px (320 na primeira versão: o campo ficava curto), raio 8 px, fundo `hover`, contorno de 1 px
+`border` e, por fora, um contorno de 1 px em preto (70/255 no escuro, 30/255 no claro; sem alfa real: mistura
+manual). Sem lupa, sem rótulo e sem dica: o campo vazio mostra só o cursor. Tudo é derivado da altura: padding
+`h/6`, botões quadrados de `h - 2 * padding` (28 px), contador com `1,5 h` de largura. Em painéis estreitos a caixa
+encolhe e some abaixo de 2/3 da largura (o painel não tem o que mostrar).
+
+Conteúdo, da esquerda para a direita: campo de texto (`foreground`, seleção `selection`, cursor de 1 px que não
+pisca: a caixa não precisa de timer), contador em `muted` alinhado à direita, o botão `Aa` (maiúsculas; `muted`,
+com fundo e texto `accent` quando ligado) e três botões de ícone, "anterior" (`U+E70E`), "próximo" (`U+E70D`) e
+"fechar" (`U+E711`), em `muted`; com o ponteiro em cima o fundo é `border` e o glifo `foreground`; apertado, o fundo
+é `foreground` a 16% sobre `hover`. O contorno ganha um toque de acento (35%) enquanto o campo tem o teclado.
+O contador é `3/17`; `3/999+` no teto; `3/12+` enquanto a contagem roda; `0/0` sem ocorrências (apagado) e `—`
+com o campo vazio (apagado). O ponteiro sobre o campo vira I-beam.
+
+Realce na grade (`MATCH_TINT` etc. em `render.rs`): ocorrências com `accent` a 27% sobre o fundo da própria célula
+(mistura manual, o texto fica como está; cai para o `foreground` se o contraste cair abaixo de 3); a ocorrência
+atual em `accent` sólido com a cor mais legível dos dois (`background` ou `foreground`) por cima; seleção e
+ocorrência coexistem (a seleção ganha 35% de acento onde há ocorrência por baixo) e a atual vence a seleção. Uma
+ocorrência que quebrou entre linhas é realçada em cada linha (fim da primeira, linhas inteiras, começo da última).
+Na barra de rolagem aparecem tracinhos de acento (2 px, 67%; a atual um pouco mais forte) para cada ocorrência
+contada, só enquanto a caixa está aberta e a contagem terminou; a barra fica visível nesse período.
+
+Teclas (com o teclado na caixa): digitar, `Backspace`/`Delete`/setas/`Home`/`End` (com `Shift` selecionam),
+`Ctrl+A`, `Ctrl+V`/`Shift+Insert` (primeira linha da área de transferência), `Enter`/`F3`/`↓` = próxima,
+`Shift+Enter`/`Shift+F3`/`↑` = anterior, `Alt+C` = maiúsculas, `Esc` = fecha e devolve o foco ao terminal. A
+primeira ocorrência ao digitar é a mais próxima do fim da tela (para cima); depois o ponto de partida é a
+ocorrência atual. Mouse: clique num botão (dispara ao soltar sobre ele), clique no campo (posiciona o cursor); clique
+fora da caixa mantém a caixa mas devolve o teclado ao terminal (o clique segue para a seleção etc.).
 
 ### 4.9 Seleção e cursor
 
