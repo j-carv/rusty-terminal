@@ -178,7 +178,8 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **PAUSADO de novo a pedido do usuário (2026-11-02, sessão 3).** Nenhum subagente rodando. Três frentes ficaram pela
+- **Retomado (2026-11-02, sessão 3):** três subagentes terminando as branches `wip/*` abaixo em worktrees (commits sem push; o orquestrador faz o merge). Se a sessão cair, retomar a partir das branches `wip/*` no GitHub conforme a lista.
+- (Histórico) **PAUSADO de novo a pedido do usuário (2026-11-02, sessão 3).** Três frentes ficaram pela
   metade, cada uma salva numa branch própria no GitHub (base: esta branch de integração). Nada delas foi mergeado aqui.
   Retomar cada uma num worktree: `git checkout -b <nova> origin/<wip>`, rodar `scripts/verify.sh`, terminar o que falta,
   e só então mergear na `claude/rusty-terminal-handoff-5tehp2`. Para gates em paralelo, usar `CHECK_DISPLAY` distinto.
