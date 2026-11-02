@@ -10,10 +10,8 @@
 //! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
 //! stays 8 bytes.
 
-use std::collections::HashMap;
-
 use crate::core::scrollback::{LineBuf, Scrollback};
-use crate::core::style::{Color, Style, StyleTable};
+use crate::core::style::{Color, FastMap, Style, StyleTable};
 use crate::core::vt::kitty::{self, KittyFlags};
 use crate::core::width::char_width;
 
@@ -251,7 +249,7 @@ pub struct ClipboardRequest {
 #[derive(Clone, Debug, Default)]
 struct ClusterTable {
     items: Vec<String>,
-    map: HashMap<String, u32>,
+    map: FastMap<String, u32>,
 }
 
 impl ClusterTable {
@@ -1048,6 +1046,9 @@ impl Grid {
 
     /// After a ZWJ the next character joins the same cluster instead of taking a new cell.
     fn joins_previous(&self) -> bool {
+        if self.clusters.items.is_empty() {
+            return false;
+        }
         let Some(col) = self.prev_col() else {
             return false;
         };
@@ -1321,6 +1322,7 @@ impl Grid {
 
     /// Drops styles and clusters no cell uses when the tables grew past the limit.
     /// Called between sequences, never in the middle of one.
+    #[inline]
     pub(crate) fn maybe_collect_garbage(&mut self) {
         if self.styles.len() > self.gc_limit || self.clusters.items.len() > self.gc_limit {
             self.collect_garbage();

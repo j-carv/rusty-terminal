@@ -1,5 +1,7 @@
 //! Display width of a code point in terminal cells, via generated range tables.
 
+use std::sync::OnceLock;
+
 include!(concat!(env!("OUT_DIR"), "/width_table.rs"));
 
 /// Number of terminal cells `c` occupies: 0 (controls, combining marks,
@@ -14,6 +16,14 @@ pub fn char_width(c: char) -> u8 {
         // from Cf, and there are no wide chars below U+0300.
         return 1;
     }
+    if cp < LUT_END {
+        return lut_width(cp);
+    }
+    table_width(cp)
+}
+
+/// Width by binary search of the range tables.
+fn table_width(cp: u32) -> u8 {
     if in_table(&ZERO_WIDTH, cp) {
         0
     } else if in_table(&WIDE, cp) {
@@ -21,6 +31,32 @@ pub fn char_width(c: char) -> u8 {
     } else {
         1
     }
+}
+
+/// Code points below this are looked up in a table of 2-bit widths (32 KiB, built on
+/// first use): CJK, symbols and emoji of the first planes are common in real output and
+/// two binary searches per character were a measurable part of the print cost.
+const LUT_END: u32 = 0x20000;
+
+fn lut_width(cp: u32) -> u8 {
+    static LUT: OnceLock<Vec<u8>> = OnceLock::new();
+    let lut = LUT.get_or_init(build_lut);
+    (lut[(cp >> 2) as usize] >> ((cp & 3) * 2)) & 3
+}
+
+fn build_lut() -> Vec<u8> {
+    let mut lut = vec![0x55u8; (LUT_END / 4) as usize];
+    // Zero width wins over wide, as in `table_width`, so it is applied last.
+    for (table, w) in [(&WIDE[..], 2u8), (&ZERO_WIDTH[..], 0u8)] {
+        for &(lo, hi) in table {
+            for cp in lo..=hi.min(LUT_END - 1) {
+                let shift = (cp & 3) * 2;
+                let byte = &mut lut[(cp >> 2) as usize];
+                *byte = (*byte & !(3 << shift)) | (w << shift);
+            }
+        }
+    }
+    lut
 }
 
 fn in_table(table: &[(u32, u32)], cp: u32) -> bool {
@@ -99,6 +135,13 @@ mod tests {
     fn narrow_symbols_stay_one() {
         assert_eq!(char_width('\u{2603}'), 1); // snowman: text presentation
         assert_eq!(char_width('\u{FF71}'), 1); // halfwidth katakana
+    }
+
+    #[test]
+    fn lookup_table_agrees_with_the_range_tables() {
+        for cp in 0x300..LUT_END {
+            assert_eq!(lut_width(cp), table_width(cp), "U+{cp:04X}");
+        }
     }
 
     #[test]
