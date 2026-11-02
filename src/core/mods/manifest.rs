@@ -14,7 +14,7 @@
 //! | `description` | text, up to 200 bytes | empty |
 //! | `main` | relative path ending in `.luau`, such as `init.luau` | required |
 //! | `api` | `1`, the only API this build provides | required |
-//! | `permissions` | comma-separated `clipboard`, `fs_read`, `spawn` | none |
+//! | `permissions` | comma-separated `clipboard`, `fs_read`, `spawn`, `pane_text` | none |
 //! | `memory_mb` | 1 to 64: the memory cap of the mod's VM | 8 |
 //! | `time_ms` | 1 to 200: the time budget of one callback | 20 |
 
@@ -397,6 +397,18 @@ fn valid_main(path: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// The file a `require("name")` reads, relative to the mod's folder: `name.luau`. A name is
+/// parts of `a-z`, `0-9`, `_` and `-` joined by `/`, at most 64 bytes, with no empty part. Anything
+/// else (a dot, a `..`, a backslash) is refused, so a require stays inside the folder.
+pub fn module_file(name: &str) -> Option<String> {
+    let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-';
+    let ok = name.len() <= 64
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && part.bytes().all(allowed));
+    ok.then(|| format!("{name}.luau"))
+}
+
 /// Digits only, at most nine of them, so the value always fits in a `u32`.
 fn decimal(text: &str) -> Option<u32> {
     if text.is_empty() || text.len() > 9 || !text.bytes().all(|b| b.is_ascii_digit()) {
@@ -707,13 +719,17 @@ time_ms = 200
     fn permissions_must_be_known_and_not_empty_items() {
         fails_on_line_5(
             "permissions = net\n",
-            "unknown permission `net` (known: clipboard, fs_read, spawn)",
+            "unknown permission `net` (known: clipboard, fs_read, spawn, pane_text)",
         );
         fails_on_line_5("permissions = clipboard,,spawn\n", "empty permission name");
         fails_on_line_5(
             "permissions = clipboard, Spawn\n",
             "unknown permission `Spawn`",
         );
+        let manifest = parse(&with("permissions = pane_text, spawn\n")).unwrap();
+        assert!(manifest.permissions.has(Permission::PaneText));
+        assert!(manifest.permissions.has(Permission::Spawn));
+        assert!(!manifest.permissions.has(Permission::Clipboard));
         let manifest = parse(&with("permissions = \"\"\n")).unwrap();
         assert_eq!(manifest.permissions, Permissions::default());
     }
@@ -736,6 +752,19 @@ time_ms = 200
             errors[0].to_string(),
             "mod.ini line 5: unknown key `colour`"
         );
+    }
+
+    #[test]
+    fn require_names_map_to_files_inside_the_folder() {
+        assert_eq!(module_file("util").as_deref(), Some("util.luau"));
+        assert_eq!(module_file("lib/x-1_b").as_deref(), Some("lib/x-1_b.luau"));
+        for bad in [
+            "", "Util", "../x", "a/../b", "/a", "a//b", "a/", "x.y", "a\\b", "a b", "é",
+        ] {
+            assert_eq!(module_file(bad), None, "{bad:?}");
+        }
+        assert!(module_file(&"a".repeat(64)).is_some());
+        assert_eq!(module_file(&"a".repeat(65)), None);
     }
 
     #[test]

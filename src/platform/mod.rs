@@ -7,6 +7,7 @@ pub mod ime;
 pub mod keyboard;
 pub mod keylayout;
 pub mod latency;
+pub mod mods;
 pub mod mouse;
 pub mod perf;
 pub mod pty;

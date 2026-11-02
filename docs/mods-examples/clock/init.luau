@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.settings.get, rusty.time.format, rusty.timer.every, rusty.ui.status.segment are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Clock segment on the right of the status bar.
 -- The timer is the only timer of this mod. It exists only while the mod is enabled,
 -- and the API pauses it while the window is unfocused or minimized.

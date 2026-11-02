@@ -1,0 +1,501 @@
+//! The mod host end to end (Windows only; under Wine in `scripts/verify.sh`): the real
+//! `rusty-luau.dll` from `scripts/build-luau.sh`, a VM per mod, and mods written to a temporary
+//! folder. Each test says what a mod asks for and checks what the host queued, logged and
+//! disabled. Without the DLL (no mingw on this machine) the tests say so and pass.
+#![cfg(windows)]
+
+use rterm::core::config::{KeyChord, KeyName};
+use rterm::core::mods::actions::Action;
+use rterm::core::mods::events::{Event, KeyPress, OutputLine, Verdict};
+use rterm::platform::mods::host::{Host, Options};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The engine that `scripts/build-luau.sh` writes.
+const ENGINE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/mods/rusty-luau.dll");
+
+/// A folder of mods for one test, removed when the test ends.
+struct Folder {
+    root: PathBuf,
+}
+
+impl Folder {
+    fn new(test: &str) -> Folder {
+        let root = std::env::temp_dir().join(format!("rterm-mods-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp folder");
+        Folder { root }
+    }
+
+    /// Writes mod `name`: a `mod.ini` with the extra lines, and `init.luau`.
+    fn write(&self, name: &str, extra: &str, init: &str) {
+        let dir = self.root.join(name);
+        fs::create_dir_all(&dir).expect("mod folder");
+        let ini = format!("name = {name}\nversion = 1.0.0\nmain = init.luau\napi = 1\n{extra}");
+        fs::write(dir.join("mod.ini"), ini).expect("mod.ini");
+        fs::write(dir.join("init.luau"), init).expect("init.luau");
+    }
+
+    fn host(&self) -> Host {
+        Host::new(Options {
+            mods_dir: self.root.clone(),
+            data_dir: Some(self.root.join("mod-data")),
+            log_path: Some(self.log()),
+            engine_path: Some(PathBuf::from(ENGINE)),
+        })
+    }
+
+    fn log(&self) -> PathBuf {
+        self.root.join("mods.log")
+    }
+
+    fn log_text(&self) -> String {
+        fs::read_to_string(self.log()).unwrap_or_default()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// True when the engine is there. Without it (no mingw when it was built) the test says so.
+fn engine_built() -> bool {
+    if Path::new(ENGINE).is_file() {
+        return true;
+    }
+    eprintln!("SKIP mods_host: {ENGINE} is missing; run scripts/build-luau.sh (needs mingw-w64)");
+    false
+}
+
+fn tab(id: u32) -> Event {
+    Event::TabOpened(id)
+}
+
+fn actions(host: &mut Host) -> Vec<Action> {
+    host.take_requests().into_iter().map(|r| r.action).collect()
+}
+
+#[test]
+fn without_any_mod_nothing_is_loaded_or_dispatched() {
+    let mut host = Host::new(Options {
+        mods_dir: PathBuf::from("does-not-exist"),
+        data_dir: None,
+        log_path: None,
+        engine_path: Some(PathBuf::from("does-not-exist.dll")),
+    });
+    host.enable(&[]);
+    assert!(host.statuses().is_empty());
+    assert_eq!(host.dispatch(&tab(1)), Verdict::Pass);
+    assert!(host.take_notices().is_empty());
+}
+
+#[test]
+fn without_the_engine_the_mod_is_disabled_and_the_host_goes_on() {
+    let folder = Folder::new("no-engine");
+    folder.write("plain", "", "rusty.log('never runs')\n");
+    let mut host = Host::new(Options {
+        mods_dir: folder.root.clone(),
+        data_dir: Some(folder.root.join("mod-data")),
+        log_path: Some(folder.log()),
+        engine_path: Some(folder.root.join("missing.dll")),
+    });
+    host.enable(&["plain"]);
+    let status = host.statuses().remove(0);
+    assert!(!status.active);
+    assert!(status.reason.as_deref().unwrap_or("").contains("not found"));
+    assert_eq!(host.dispatch(&tab(1)), Verdict::Pass);
+}
+
+#[test]
+fn a_sample_mod_subscribes_logs_notifies_and_keeps_its_data() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("sample");
+    folder.write(
+        "greeter",
+        "",
+        r#"
+rusty.on("tab_opened", function(ev)
+    local n = (rusty.store.get("count") or 0) + 1
+    rusty.store.set("count", n)
+    rusty.store.set("last", "tab " .. ev.tab)
+    rusty.log("tab " .. ev.tab .. " opened")
+    rusty.notify("tab " .. ev.tab .. " #" .. n)
+end)
+"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["greeter"]);
+    let status = host.statuses().remove(0);
+    assert!(status.active, "{status:?}");
+    assert_eq!(status.version, "1.0.0");
+
+    assert_eq!(host.dispatch(&tab(7)), Verdict::Pass);
+    assert_eq!(
+        actions(&mut host),
+        [Action::Notify("greeter: tab 7 #1".into())]
+    );
+    assert!(folder.log_text().contains("greeter [info] tab 7 opened"));
+
+    host.flush();
+    let store = fs::read_to_string(
+        folder
+            .root
+            .join("mod-data")
+            .join("greeter")
+            .join("store.txt"),
+    )
+    .unwrap();
+    assert!(store.starts_with("rusty-store 1"), "{store}");
+    assert!(store.contains("t last tab 7"), "{store}");
+
+    // A new host (a restart) finds the data the first one saved.
+    drop(host);
+    let mut again = folder.host();
+    again.enable(&["greeter"]);
+    again.dispatch(&tab(8));
+    assert_eq!(
+        actions(&mut again),
+        [Action::Notify("greeter: tab 8 #2".into())]
+    );
+}
+
+#[test]
+fn a_denied_action_is_refused_and_the_mod_keeps_running() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("denied");
+    folder.write(
+        "spawner",
+        "",
+        r#"
+rusty.on("tab_opened", function(ev)
+    local ok, err = pcall(rusty.pane.send_text, "rm -rf\n", 3)
+    rusty.log("send " .. tostring(ok) .. " " .. tostring(err))
+    ok, err = pcall(rusty.action, "paste")
+    rusty.log("paste " .. tostring(ok) .. " " .. tostring(err))
+    rusty.action("toggle_zoom_pane")
+end)
+"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["spawner"]);
+    host.dispatch(&tab(1));
+    assert_eq!(
+        actions(&mut host),
+        [Action::RunAction("toggle_zoom_pane".into())]
+    );
+    let log = folder.log_text();
+    assert!(log.contains("permission `spawn` was not granted"), "{log}");
+    assert!(
+        log.contains("permission `clipboard` was not granted"),
+        "{log}"
+    );
+    assert!(host.statuses()[0].active);
+}
+
+#[test]
+fn a_granted_permission_lets_the_action_through() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("granted");
+    folder.write(
+        "typer",
+        "permissions = spawn\n",
+        r#"rusty.on("tab_opened", function() rusty.pane.send_text("ls\n", 3) end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["typer"]);
+    host.dispatch(&tab(1));
+    assert_eq!(
+        actions(&mut host),
+        [Action::SendText {
+            pane: 3,
+            text: "ls\n".into()
+        }]
+    );
+}
+
+#[test]
+fn pane_text_events_need_the_pane_text_permission() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("pane-text");
+    folder.write(
+        "peek",
+        "",
+        r#"rusty.on("output_line", function(ev) rusty.log(ev.text) end)"#,
+    );
+    folder.write(
+        "reader",
+        "permissions = pane_text\n",
+        r#"rusty.on("output_line", function(ev) rusty.log("line " .. ev.pane .. ": " .. ev.text) end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["peek", "reader"]);
+    let statuses = host.statuses();
+    assert!(!statuses[0].active);
+    assert!(statuses[0]
+        .reason
+        .as_deref()
+        .unwrap_or("")
+        .contains("permission `pane_text` was not granted"));
+    assert!(statuses[1].active);
+    host.dispatch(&Event::OutputLine(OutputLine {
+        pane: 4,
+        text: "hello".into(),
+    }));
+    assert!(folder.log_text().contains("reader [info] line 4: hello"));
+}
+
+#[test]
+fn an_endless_loop_is_stopped_within_its_budget_and_the_others_keep_working() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("looper");
+    folder.write(
+        "looper",
+        "time_ms = 50\n",
+        "rusty.on(\"tab_opened\", function() while true do end end)\n",
+    );
+    folder.write(
+        "greeter",
+        "",
+        r#"rusty.on("tab_opened", function(ev) rusty.notify("hi " .. ev.tab) end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["looper", "greeter"]);
+
+    let started = Instant::now();
+    host.dispatch(&tab(2));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+
+    let statuses = host.statuses();
+    assert!(!statuses[0].active);
+    assert!(statuses[0]
+        .reason
+        .as_deref()
+        .unwrap_or("")
+        .contains("time budget"));
+    assert!(statuses[1].active);
+    assert_eq!(actions(&mut host), [Action::Notify("greeter: hi 2".into())]);
+
+    let notices = host.take_notices();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].mod_name, "looper");
+    assert!(folder
+        .log_text()
+        .contains("looper [host] disabled: ran past its time budget"));
+}
+
+#[test]
+fn a_mod_that_keeps_failing_is_disabled_at_the_fifth_error() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("flaky");
+    folder.write(
+        "flaky",
+        "",
+        r#"rusty.on("tab_opened", function() error("boom") end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["flaky"]);
+    for _ in 0..4 {
+        host.dispatch(&tab(1));
+    }
+    assert!(host.statuses()[0].active);
+    host.dispatch(&tab(1));
+    let status = host.statuses().remove(0);
+    assert!(!status.active);
+    assert!(status
+        .reason
+        .as_deref()
+        .unwrap_or("")
+        .contains("too many errors"));
+    assert!(folder.log_text().contains("boom"));
+}
+
+#[test]
+fn the_memory_cap_disables_the_mod() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("hungry");
+    folder.write(
+        "hungry",
+        "memory_mb = 1\n",
+        "local t = {}\nfor i = 1, 10000000 do t[i] = i end\n",
+    );
+    let mut host = folder.host();
+    host.enable(&["hungry"]);
+    let status = host.statuses().remove(0);
+    assert!(!status.active);
+    assert!(status
+        .reason
+        .as_deref()
+        .unwrap_or("")
+        .contains("memory limit"));
+}
+
+#[test]
+fn require_reads_files_of_the_mod_folder_only() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("modular");
+    folder.write(
+        "modular",
+        "",
+        r#"
+local util = require("util")
+rusty.on("tab_opened", function() rusty.log("double " .. util.double(21)) end)
+local ok = pcall(require, "../secret")
+rusty.log("escape " .. tostring(ok))
+"#,
+    );
+    fs::write(
+        folder.root.join("modular").join("util.luau"),
+        "return { double = function(x) return x * 2 end }\n",
+    )
+    .unwrap();
+    let mut host = folder.host();
+    host.enable(&["modular"]);
+    assert!(host.statuses()[0].active);
+    host.dispatch(&tab(1));
+    let log = folder.log_text();
+    assert!(log.contains("modular [info] double 42"), "{log}");
+    assert!(log.contains("modular [info] escape false"), "{log}");
+}
+
+#[test]
+fn a_compile_error_leaves_the_mod_disabled_with_its_line() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("broken");
+    folder.write("broken", "", "local = 1\n");
+    let mut host = folder.host();
+    host.enable(&["broken"]);
+    let status = host.statuses().remove(0);
+    assert!(!status.active);
+    assert!(
+        status
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("init.luau:1:"),
+        "{status:?}"
+    );
+}
+
+#[test]
+fn the_api_and_the_sandbox_are_what_the_docs_say() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("info");
+    folder.write(
+        "info",
+        "",
+        r#"
+rusty.log("api " .. rusty.api.version())
+local info = rusty.mod.info()
+rusty.log("mod " .. info.name .. " " .. info.version .. " " .. info.api)
+rusty.log("sandbox " .. tostring(os) .. " " .. tostring(io) .. " " .. tostring(debug) .. " " .. tostring(load))
+"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["info"]);
+    assert!(host.statuses()[0].active);
+    let log = folder.log_text();
+    assert!(log.contains("info [info] api 1"), "{log}");
+    assert!(log.contains("info [info] mod info 1.0.0 1"), "{log}");
+    assert!(log.contains("info [info] sandbox nil nil nil nil"), "{log}");
+}
+
+#[test]
+fn a_key_handler_can_consume_a_key() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("grabber");
+    folder.write(
+        "grabber",
+        "",
+        r#"rusty.on("key", function(ev) if ev.key == "f12" then return "consume" end end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["grabber"]);
+    let key = |key: KeyName| {
+        Event::Key(KeyPress {
+            pane: 1,
+            chord: KeyChord {
+                ctrl: false,
+                alt: false,
+                shift: false,
+                key,
+            },
+        })
+    };
+    assert_eq!(host.dispatch(&key(KeyName::F(12))), Verdict::Consume);
+    assert_eq!(host.dispatch(&key(KeyName::Char('a'))), Verdict::Pass);
+}
+
+#[test]
+fn off_stops_a_handler_and_the_startup_event_runs_once_per_load() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("unsub");
+    folder.write(
+        "unsub",
+        "",
+        r#"
+rusty.on("startup", function() rusty.log("started") end)
+local id = rusty.on("tab_closed", function() rusty.log("closed") end)
+rusty.log("off " .. tostring(rusty.off(id)) .. " " .. tostring(rusty.off(id)))
+"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["unsub"]);
+    host.dispatch(&Event::TabClosed(1));
+    let log = folder.log_text();
+    assert!(log.contains("unsub [info] started"), "{log}");
+    assert!(log.contains("unsub [info] off true false"), "{log}");
+    assert!(!log.contains("closed"), "{log}");
+}
+
+#[test]
+fn a_request_made_before_a_mod_is_stopped_still_goes_out() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("orphan");
+    folder.write(
+        "queuer",
+        "time_ms = 50\n",
+        r#"rusty.on("tab_opened", function() rusty.action("toggle_zoom_pane") while true do end end)"#,
+    );
+    let mut host = folder.host();
+    host.enable(&["queuer"]);
+    host.dispatch(&tab(1));
+    assert!(!host.statuses()[0].active);
+    assert_eq!(
+        actions(&mut host),
+        [Action::RunAction("toggle_zoom_pane".into())]
+    );
+    assert!(actions(&mut host).is_empty());
+}

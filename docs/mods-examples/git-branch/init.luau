@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.fs.find_up, rusty.fs.kind, rusty.fs.read, rusty.pane.info, rusty.path.join, rusty.settings.get, rusty.ui.status.remove, rusty.ui.status.segment are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Git branch segment for the focused pane.
 -- Reads .git/HEAD inside the project folders (fs_read). Nothing is written.
 

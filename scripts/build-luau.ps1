@@ -29,7 +29,8 @@ $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
 $stampNow = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace('-', '')
 
 if (-not $Force -and (Test-Path $Dll) -and (Test-Path $Stamp) -and ((Get-Content $Stamp -Raw).Trim() -eq $stampNow)) {
-    Write-Host "build-luau: up to date ($((Get-Item $Dll).Length) bytes)"
+    $size = (Get-Item $Dll).Length
+    Write-Host "build-luau: up to date ($size bytes)"
     exit 0
 }
 
@@ -56,4 +57,5 @@ if ($LASTEXITCODE -ne 0) { throw "build-luau: compiler failed (exit $LASTEXITCOD
 
 Move-Item -Force $tmp $Dll
 Set-Content -LiteralPath $Stamp -Value $stampNow -NoNewline
-Write-Host "build-luau: $Dll ($((Get-Item $Dll).Length) bytes)"
+$size = (Get-Item $Dll).Length
+Write-Host "build-luau: $Dll ($size bytes)"

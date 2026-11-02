@@ -50,6 +50,8 @@ function Test-CorePurity {
 
 # (a) build sem warnings (workspace: o terminal e os comandos Unix em utils\)
 Invoke-Step 'build-release' { cargo build --release --workspace @targetArgs }
+# (b0) motor de mods: target\mods\rusty-luau.dll, carregada pelos testes de mods (tests\mods_host.rs)
+Invoke-Step 'build-luau' { & "$PSScriptRoot\build-luau.ps1" }
 # (b) testes: nucleo + golden + janela (o alvo Windows e o nativo aqui)
 Invoke-Step 'test' { cargo test --workspace @targetArgs }
 # (c) clippy

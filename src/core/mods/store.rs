@@ -103,6 +103,11 @@ impl Store {
         self.bytes
     }
 
+    /// The keys, in order.
+    pub fn keys(&self) -> impl Iterator<Item = &str> + '_ {
+        self.entries.iter().map(|(key, _)| key.as_str())
+    }
+
     /// The value stored under `key`.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.find(key).ok().map(|at| &self.entries[at].1)
@@ -306,6 +311,15 @@ fn unescape(raw: &str, line_no: usize) -> Result<String, StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_come_out_sorted() {
+        let mut store = Store::new();
+        for key in ["b", "a", "c"] {
+            store.set(key, Value::Bool(true)).unwrap();
+        }
+        assert_eq!(store.keys().collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
 
     fn text(s: &str) -> Value {
         Value::Text(s.to_string())

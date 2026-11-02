@@ -136,6 +136,7 @@ extern "system" {
     pub fn GetSystemTimeAsFileTime(time: *mut u64);
     pub fn GetTickCount() -> u32;
     pub fn LoadLibraryW(name: *const u16) -> Handle;
+    pub fn FreeLibrary(module: Handle) -> Bool;
     pub fn CloseHandle(object: Handle) -> Bool;
     pub fn CreatePipe(
         read: *mut Handle,

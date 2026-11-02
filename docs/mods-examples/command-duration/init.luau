@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.pane.info, rusty.settings.get, rusty.str.truncate, rusty.ui.tab.clear, rusty.ui.tab.decorate, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Command duration badge.
 -- A long command that ends in a tab the user is not looking at leaves a badge on that tab
 -- (its duration, green on success, red on failure) until the tab is focused again.
