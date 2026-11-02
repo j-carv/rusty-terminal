@@ -91,7 +91,7 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
 - GNU ld (`x86_64-pc-windows-gnu`, validado aqui) e `link.exe` (MSVC, **ainda não validado**: não há alvo MSVC neste container)
   aceitam o objeto como arquivo de entrada comum. Também há suporte a `aarch64` e `x86` (constantes de relocação), sem teste.
 - `res/rterm.manifest` tem o placeholder `@VERSION@` (versão do crate com 4 campos). A versão em `RT_VERSION` vem de `CARGO_PKG_VERSION`.
-- O ícone é reproduzível: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon res/rterm.ico [preview.png]`.
+- O ícone é reproduzível: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon b res/rterm.ico [preview.png] [sheet.png]` (`b` = variante escolhida; `a` e `c` são alternativas).
   O `.ico` é commitado, o build nunca roda o gerador.
 - `tests/resources.rs`: testes puros (rodam em qualquer alvo; reconstroem o objeto e o percorrem campo a campo) e testes
   `#[cfg(windows)]` (sob Wine no gate) que abrem o `rterm.exe` com `LoadLibraryExW(AS_DATAFILE)`, `FindResourceW`, `LoadImageW`
