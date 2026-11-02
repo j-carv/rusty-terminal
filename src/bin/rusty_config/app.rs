@@ -7,7 +7,7 @@ use super::layout::{self, Layout};
 use super::palette::Ui;
 use super::screen::{Buffer, Rect};
 use super::widgets::{ListNav, Span, TextInput};
-use rterm::core::config::{KeyChord, Rgb};
+use rterm::core::config::{KeyChord, LogoMode, Rgb};
 use rterm::core::settings::chords::chord_text;
 use rterm::core::settings::file::{self, SaveError};
 use rterm::core::settings::schema::{
@@ -162,8 +162,15 @@ pub struct App {
     pub path: PathBuf,
     /// Text shown in the header instead of `path` (for screenshots: `--shown-path`).
     pub shown_path: Option<String>,
-    /// The header wordmark is a picture (the terminal draws pictures), not text.
+    /// The header wordmark is a picture (the terminal draws pictures), not text. Derived by
+    /// `resolve_logo` from the mode, `RUSTY_GRAPHICS` and the picture query; never set by hand.
     pub image_logo: bool,
+    /// `--logo`, when given: it wins over `[graphics] logo`.
+    pub logo_flag: Option<LogoMode>,
+    /// `RUSTY_GRAPHICS` as the session read it: `Some(true)` for 1, `Some(false)` for 0.
+    pub graphics_env: Option<bool>,
+    /// The terminal's answer to the picture query, once asked (see `wants_picture_query`).
+    pub picture_query: Option<bool>,
     pub cats: Vec<Category>,
     pub cat: usize,
     pub sel: usize,
@@ -184,11 +191,14 @@ impl App {
             .into_iter()
             .filter(|c| c.settings().next().is_some())
             .collect();
-        App {
+        let mut app = App {
             store,
             path,
             shown_path: None,
             image_logo: false,
+            logo_flag: None,
+            graphics_env: None,
+            picture_query: None,
             cats,
             cat: 0,
             sel: 0,
@@ -200,10 +210,41 @@ impl App {
             quit: false,
             hits: Hits::default(),
             drag: None,
-        }
+        };
+        app.resolve_logo();
+        app
     }
 
     // ----- state helpers -----------------------------------------------------------------
+
+    /// The wordmark mode in effect: the `--logo` flag, else `[graphics] logo`.
+    pub fn logo_mode(&self) -> LogoMode {
+        self.logo_flag.unwrap_or(self.store.config().graphics.logo)
+    }
+
+    /// Whether the terminal must still be asked if it draws pictures: auto mode, no
+    /// `RUSTY_GRAPHICS`, and no answer yet. Text and image never ask.
+    pub fn wants_picture_query(&self) -> bool {
+        self.logo_mode() == LogoMode::Auto
+            && self.graphics_env.is_none()
+            && self.picture_query.is_none()
+    }
+
+    /// Stores the terminal's answer to the picture query and resolves the header again.
+    pub fn answer_picture_query(&mut self, pictures: bool) {
+        self.picture_query = Some(pictures);
+        self.resolve_logo();
+    }
+
+    /// Sets `image_logo` for the mode. `image` shows the picture unless `RUSTY_GRAPHICS` is 0,
+    /// without asking the terminal; `auto` takes `RUSTY_GRAPHICS`, else the query's answer.
+    pub fn resolve_logo(&mut self) {
+        self.image_logo = match self.logo_mode() {
+            LogoMode::Text => false,
+            LogoMode::Image => self.graphics_env != Some(false),
+            LogoMode::Auto => self.graphics_env.or(self.picture_query).unwrap_or(false),
+        };
+    }
 
     /// A problem in the file that makes the terminal ignore it, worded for the user.
     pub fn file_warning(&self) -> Option<String> {
@@ -265,6 +306,7 @@ impl App {
 
     /// Draws the frame and records the clickable regions for the mouse.
     pub fn render(&mut self) -> Buffer {
+        self.resolve_logo();
         let rows = self.rows().len();
         let visible = self.visible_rows();
         let mut nav = ListNav {
@@ -320,6 +362,8 @@ impl App {
             Event::Key(key) => self.handle_key(key),
             Event::Mouse(mouse) => self.handle_mouse(mouse),
         }
+        // A change of `[graphics] logo` switches the header at once.
+        self.resolve_logo();
     }
 
     fn handle_key(&mut self, k: KeyEvent) {

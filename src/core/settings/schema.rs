@@ -172,6 +172,9 @@ pub const CURSOR_STYLES: &[(&str, &str)] = &[
 /// The two embedded window icons.
 pub const ICONS: &[(&str, &str)] = &[("rusted", "Rusted iron"), ("forged", "Forged iron")];
 
+/// Header wordmark of `rusty-config`: `[graphics] logo`.
+pub const LOGOS: &[(&str, &str)] = &[("auto", "Auto"), ("image", "Image"), ("text", "Text")];
+
 /// What a right click does.
 pub const RIGHT_CLICK: &[(&str, &str)] = &[
     ("copy_or_paste", "Copy or paste"),
@@ -936,6 +939,16 @@ pub static SETTINGS: &[Setting] = &[
         "32",
         "Image memory",
         "Decoded pixels kept per terminal. The oldest pictures go first.",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "graphics",
+        "logo",
+        Kind::Choice(LOGOS),
+        "auto",
+        "Header logo",
+        "Auto picks the picture when the terminal supports images. Image forces it, text never.",
         Category::Window,
         Apply::Live,
     ),
