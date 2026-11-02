@@ -1029,6 +1029,36 @@ mod tests {
     }
 
     #[test]
+    fn the_dot_of_a_tab_whose_command_failed_is_the_themes_red() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        let tabs = views(3, |i| (i > 0, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            failed: &[false, false, true],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let centre = |i: usize| {
+            let (slot, _) = layout.tabs[i].indicator.expect("a mark");
+            (slot.x + slot.w / 2, slot.y + slot.h / 2)
+        };
+        let (x, y) = centre(1);
+        assert_eq!(pixel(&r, w, x, y), pal.accent);
+        let (x, y) = centre(2);
+        assert_eq!(pixel(&r, w, x, y), pal.ansi[1]);
+    }
+
+    #[test]
     fn overflow_arrows_light_up_only_when_there_is_more_to_scroll_to() {
         let w = 700;
         let mut r = strip_renderer(w);

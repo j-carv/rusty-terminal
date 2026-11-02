@@ -171,9 +171,9 @@ impl State {
     /// True when the strip has to be painted again.
     pub(super) fn deliver_alerts(&mut self, id: u32) -> bool {
         let watch = if id == self.cur {
-            std::mem::take(&mut self.session.watch)
+            self.session.watch.take()
         } else if let Some(p) = self.parked.get_mut(&id) {
-            std::mem::take(&mut p.session.watch)
+            p.session.watch.take()
         } else {
             return false;
         };

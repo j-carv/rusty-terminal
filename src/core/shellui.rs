@@ -295,6 +295,15 @@ impl ShellWatch {
         self.notices += grid.notifications.drain(..).count();
     }
 
+    /// What waits for the window, leaving the commands that are still running in place.
+    pub fn take(&mut self) -> ShellWatch {
+        ShellWatch {
+            started: Vec::new(),
+            finished: std::mem::take(&mut self.finished),
+            notices: std::mem::take(&mut self.notices),
+        }
+    }
+
     /// True if anything waits for the window.
     pub fn pending(&self) -> bool {
         !self.finished.is_empty() || self.notices > 0

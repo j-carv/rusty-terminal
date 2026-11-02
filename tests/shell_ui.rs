@@ -352,3 +352,71 @@ fn the_scrollbar_shows_a_tick_per_finished_command_and_only_when_asked() {
     w.key(F2);
     assert!(w.quiet("rterm: scrollbar marks: ", 2000), "{:?}", w.seen);
 }
+
+const ALERT_CONFIG: &str = "[window]\ncols = 80\nrows = 20\n[cursor]\nblink = false\n\
+    [shell_integration]\nnotify_after_secs = 1\n";
+
+/// A command of tab 2 that ran: `C`, `secs` seconds later `D;exit`.
+fn run_in_tab_2(w: &Window, secs: f32, exit: i32) {
+    w.feed(
+        2,
+        b"\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C\x07output\r\n",
+    );
+    std::thread::sleep(Duration::from_secs_f32(secs));
+    w.feed(2, format!("\x1b]133;D;{exit}\x07").as_bytes());
+}
+
+#[test]
+fn a_long_command_in_a_background_tab_lights_its_dot_and_flashes_only_out_of_focus() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    let mut w = Window::start(ALERT_CONFIG, 1);
+    w.drain();
+    // A focused window with the tab out of sight: the dot lights, red after a failure, and the
+    // taskbar stays quiet.
+    w.post(user32::WM_SETFOCUS, 0, 0);
+    run_in_tab_2(&w, 1.3, 1);
+    assert!(w.expect("rterm: tab alert: ").ends_with("failed=true"));
+    assert!(w.quiet("rterm: flash", 700), "{:?}", w.seen);
+    // A command under the limit says nothing.
+    run_in_tab_2(&w, 0.0, 0);
+    assert!(w.quiet("rterm: tab alert", 1000), "{:?}", w.seen);
+    // Out of focus: the same long command also flashes the taskbar button, once.
+    w.post(user32::WM_KILLFOCUS, 0, 0);
+    run_in_tab_2(&w, 1.3, 0);
+    assert_eq!(w.expect("rterm: flash "), "start");
+    run_in_tab_2(&w, 1.3, 0);
+    assert!(w.quiet("rterm: flash", 700), "{:?}", w.seen);
+    // Back in front: the flash stops.
+    w.post(user32::WM_SETFOCUS, 0, 0);
+    assert_eq!(w.expect("rterm: flash "), "stop");
+    // A desktop notification (OSC 9, OSC 777) counts too, however short the command was.
+    w.post(user32::WM_KILLFOCUS, 0, 0);
+    w.feed(2, b"\x1b]9;build finished\x07");
+    assert_eq!(w.expect("rterm: flash "), "start");
+    w.post(user32::WM_SETFOCUS, 0, 0);
+    assert_eq!(w.expect("rterm: flash "), "stop");
+    w.feed(2, b"\x1b]777;notify;Build;done\x07");
+    assert!(w.expect("rterm: tab alert: ").starts_with("id="));
+}
+
+#[test]
+fn alerts_can_be_turned_off() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    let off = format!("{ALERT_CONFIG}notify_after_secs = 0\n");
+    let mut w = Window::start(&off, 1);
+    w.drain();
+    w.post(user32::WM_KILLFOCUS, 0, 0);
+    run_in_tab_2(&w, 1.3, 1);
+    assert!(w.quiet("rterm: tab alert", 1000), "{:?}", w.seen);
+    assert!(w.quiet("rterm: flash", 100), "{:?}", w.seen);
+}

@@ -253,6 +253,21 @@ fn the_watch_pairs_start_and_end_and_counts_notices() {
     assert!(!w.pending());
 }
 
+#[test]
+fn taking_the_events_keeps_the_commands_that_still_run() {
+    let mut t = term_with("\x1b]133;A\x07$ \x1b]133;C\x07");
+    let mut w = ShellWatch::default();
+    let t0 = Instant::now();
+    w.absorb(&mut t.grid, t0);
+    assert!(!w.take().pending());
+    t.feed(b"\x1b]133;D;0\x07");
+    w.absorb(&mut t.grid, t0 + Duration::from_secs(5));
+    let done = w.take();
+    assert_eq!(done.finished.len(), 1);
+    assert_eq!(done.finished[0].took, Duration::from_secs(5));
+    assert!(!w.pending());
+}
+
 fn watch(secs: u64, exit: i32) -> ShellWatch {
     ShellWatch {
         finished: vec![Finished {
