@@ -1883,7 +1883,6 @@ fn pasting_five_megabytes_ends_and_gives_the_memory_back() {
 }
 
 #[test]
-#[ignore = "BUG: pasting 5 MiB deafens the window for seconds (clip.rs paste -> pty.rs write_input is one synchronous WriteFile on the UI thread)"]
 fn pasting_five_megabytes_leaves_the_window_deaf_for_less_than_a_second() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()
