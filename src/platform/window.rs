@@ -57,6 +57,7 @@
 
 mod clip;
 mod frame;
+mod panes;
 mod pointer;
 mod reload;
 mod scrollbar;
@@ -65,7 +66,7 @@ mod tabs;
 use crate::core::config::{Action, Config, ConfigError, IconChoice};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
-use crate::core::layout::Tabs;
+use crate::core::layout::{self, Dir, Tabs};
 use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
@@ -120,6 +121,8 @@ const VK_ESCAPE: u32 = 0x1B;
 const CLASS_NAME: &str = "rtermWindow";
 const DEFAULT_TITLE: &str = "rterm";
 const IDC_ARROW: usize = 32512;
+const IDC_SIZEWE: usize = 32644;
+const IDC_SIZENS: usize = 32645;
 
 /// What to run in the window.
 pub struct Options {
@@ -137,6 +140,9 @@ pub struct Options {
     pub cwd: Option<PathBuf>,
     /// `--size`: initial window size in cells (columns, rows), over the config's.
     pub size: Option<(u32, u32)>,
+    /// `--split`: per tab (the first tab's list first), the command lines that split its newest
+    /// pane (`true` puts the new pane on the right, `false` below).
+    pub splits: Vec<Vec<(bool, String)>>,
 }
 
 /// Work to do after the state borrow ends, plus the window procedure's answer.
@@ -180,11 +186,25 @@ struct State {
     config: Config,
     /// Order, active tab and fallback titles of the tabs (see `tabs.rs`).
     tabs: Tabs,
-    /// The tabs that are not active, by id.
+    /// The panes whose data is not in the fields below (other tabs, unfocused panes), by id.
     parked: HashMap<u32, tabs::Parked>,
-    /// What the strip shows about each tab (activity, bell), by id.
+    /// What the strip shows about each tab (activity, bell), by tab id.
     info: HashMap<u32, tabs::TabInfo>,
-    // The active tab's data (the others keep theirs in `parked`):
+    /// Id of the pane whose data is in the fields below: the focused pane of the active tab,
+    /// except while `panes.rs` has another visible pane swapped in for a moment.
+    cur: u32,
+    /// The panes of the active tab and where they are, in client pixels.
+    pane_rects: Vec<(u32, layout::Rect)>,
+    /// The dividers and the focus ring must be painted again.
+    panes_dirty: bool,
+    /// A divider is being dragged.
+    divider_drag: Option<panes::DividerDrag>,
+    /// The divider under the pointer (or being dragged), drawn lighter.
+    divider_hot: Option<layout::DividerHandle>,
+    /// The horizontal and the vertical resize cursors (shared system cursors).
+    size_we: u32api::Hcursor,
+    size_ns: u32api::Hcursor,
+    // The focused pane's data (every other pane keeps its own in `parked`):
     session: Session,
     renderer: Renderer,
     wake: Arc<AtomicBool>,
@@ -418,7 +438,7 @@ impl State {
     fn repost(&self) {
         if !self.wake.swap(true, Ordering::AcqRel) {
             // SAFETY: plain call; posting to our own window.
-            unsafe { u32api::PostMessageW(self.hwnd, WM_PTY, self.active_id() as usize, 0) };
+            unsafe { u32api::PostMessageW(self.hwnd, WM_PTY, self.cur as usize, 0) };
         }
     }
 
@@ -459,7 +479,9 @@ impl State {
         if !grid.modes.cursor_visible || grid.display_offset() > 0 {
             return None;
         }
-        if self.focused && grid.modes.cursor_blink && !self.blink_on {
+        // Only the focused pane of a focused window has a solid, blinking cursor.
+        let focused = self.focused && self.cur == self.active_id();
+        if focused && grid.modes.cursor_blink && !self.blink_on {
             return None;
         }
         let c = grid.cursor();
@@ -467,7 +489,7 @@ impl State {
             row: c.row,
             col: c.col,
             shape: grid.modes.cursor_shape,
-            focused: self.focused,
+            focused,
         })
     }
 
@@ -513,7 +535,7 @@ impl State {
                 self.sync_timer = false;
                 self.force_paint = true;
                 Outcome {
-                    update: self.invalidate_dirty(),
+                    update: self.invalidate_all_panes(),
                     ..Outcome::handled()
                 }
             }
@@ -635,16 +657,21 @@ impl State {
         unsafe { u32api::EndPaint(self.hwnd, &ps) };
     }
 
-    /// Redraws the dirty rows into the back buffer, unless synchronized output is holding the
-    /// frame back (an exposure repaint then shows the previous complete frame).
+    /// Redraws what changed into the back buffer: the strip, the dividers and the dirty rows of
+    /// every visible pane.
     fn render_dirty(&mut self) {
         if self.chrome.strip_dirty {
             self.paint_strip();
         }
+        self.render_panes();
+    }
+
+    /// Redraws the dirty rows of the pane in the fields, unless synchronized output is holding
+    /// its frame back (an exposure repaint then shows the previous complete frame).
+    fn render_pane(&mut self) {
         if self.session.term.grid.modes.sync_output && !self.force_paint {
             return;
         }
-        self.force_paint = false;
         let cursor = self.cursor_view();
         let rows = self.pending_rows();
         self.scrollbar_prepare_paint();
@@ -672,51 +699,55 @@ impl State {
         if !same_size {
             self.renderer.resize(width, height);
             self.chrome.strip_dirty = true;
-            self.sb.drawn = None;
         }
-        let (cols, rows) = self.renderer.grid_size_for(width, height);
-        self.resize_background(cols, rows);
-        let grid = &self.session.term.grid;
-        if (cols, rows) != (grid.cols(), grid.rows()) {
-            self.session.term.resize(cols, rows);
-            self.refresh_selection();
-            self.schedule_reflow();
-            // Failure is not fatal: the child just keeps the old size.
-            let _ = self.session.pty.resize(cols as u16, rows as u16);
-        } else if same_size {
-            return;
-        }
-        self.session.term.grid.mark_all_dirty();
-        self.drawn_cursor = None;
-        // SAFETY: valid window handle; a null rect invalidates the whole client area.
-        unsafe { u32api::InvalidateRect(self.hwnd, null(), 0) };
+        // Every pane of every tab gets the size of its rectangle (and is drawn again when it
+        // moved, or when the back buffer is new).
+        self.relayout_panes(!same_size);
+        self.schedule_reflow();
     }
 
     /// Arms the reflow timer when a resize left old scrollback rows with their previous layout.
     /// With nothing pending there is no timer at all.
     fn schedule_reflow(&mut self) {
-        if !self.reflow_timer && self.session.term.grid.reflow_pending_rows() > 0 {
+        if !self.reflow_timer && self.any_reflow_pending() {
             set_timer(self.hwnd, TIMER_REFLOW, REFLOW_MS);
             self.reflow_timer = true;
         }
     }
 
-    /// `TIMER_REFLOW`: rewraps the next slice of old rows and re-arms until none are left.
+    /// `TIMER_REFLOW`: rewraps the next slice of old rows of every visible pane and re-arms
+    /// until none are left.
     fn on_reflow_timer(&mut self) -> Outcome {
         kill_timer(self.hwnd, TIMER_REFLOW);
         self.reflow_timer = false;
-        let grid = &mut self.session.term.grid;
-        let more = grid.reflow_step(REFLOW_ROWS);
-        // The rewrapped rows only show when the view is scrolled back into them.
-        if grid.display_offset() > 0 {
-            grid.mark_all_dirty();
+        let mut more = false;
+        let mut update = false;
+        for id in self
+            .pane_rects
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>()
+        {
+            let (m, u) = self
+                .with_pane(id, |s| {
+                    let grid = &mut s.session.term.grid;
+                    let more = grid.reflow_step(REFLOW_ROWS);
+                    // The rewrapped rows only show when the view is scrolled back into them.
+                    if grid.display_offset() > 0 {
+                        grid.mark_all_dirty();
+                    }
+                    s.refresh_selection();
+                    (more, s.invalidate_dirty())
+                })
+                .unwrap_or((false, false));
+            more |= m;
+            update |= u;
         }
-        self.refresh_selection();
         if more {
             self.schedule_reflow();
         }
         Outcome {
-            update: self.invalidate_dirty(),
+            update,
             ..Outcome::handled()
         }
     }
@@ -816,10 +847,15 @@ impl State {
                 self.open_settings();
                 Some(Outcome::handled())
             }
+            Action::SplitVertical
+            | Action::SplitHorizontal
+            | Action::ClosePane
+            | Action::Focus(_)
+            | Action::Resize(_)
+            | Action::ToggleZoomPane => self.run_pane_action(action),
             Action::NewTab
             | Action::NewTabProfile(_)
             | Action::CloseTab
-            | Action::ClosePane
             | Action::NextTab
             | Action::PrevTab
             | Action::MoveTabLeft
@@ -885,14 +921,22 @@ impl State {
         }
     }
 
-    /// `WM_SETCURSOR`: over the client area a hidden pointer stays hidden.
+    /// `WM_SETCURSOR`: over the client area a hidden pointer stays hidden, and a divider
+    /// between panes shows the resize cursor.
     fn on_set_cursor(&mut self, lparam: Lparam) -> Outcome {
         let hit_test = lparam & 0xFFFF;
-        if self.pointer_hidden_at.is_none() || hit_test != u32api::HTCLIENT {
+        if hit_test != u32api::HTCLIENT {
             return Outcome::default();
         }
-        // SAFETY: a null cursor hides the pointer.
-        unsafe { u32api::SetCursor(null_mut()) };
+        let cursor = if self.pointer_hidden_at.is_some() {
+            null_mut()
+        } else if let Some(resize) = self.divider_cursor() {
+            resize
+        } else {
+            return Outcome::default();
+        };
+        // SAFETY: a null cursor hides the pointer; the others are shared system cursors.
+        unsafe { u32api::SetCursor(cursor) };
         Outcome {
             result: Some(1),
             ..Outcome::default()
@@ -1070,10 +1114,15 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
 
 // ------------------------------------------------------------------------ start-up ---
 
-/// The standard arrow cursor (a shared resource: it is never destroyed).
+/// A standard cursor (a shared resource: it is never destroyed).
+fn load_system_cursor(id: usize) -> u32api::Hcursor {
+    // SAFETY: the ids used are predefined cursor resource ids.
+    unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(id)) }
+}
+
+/// The standard arrow cursor.
 fn load_arrow() -> u32api::Hcursor {
-    // SAFETY: IDC_ARROW is a predefined cursor resource id.
-    unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) }
+    load_system_cursor(IDC_ARROW)
 }
 
 fn system_metric(index: i32) -> i32 {
@@ -1208,23 +1257,60 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     };
     let mut layout = Tabs::default();
     let first_id = layout.new_tab(first.title.clone()).value();
-    let session = match tabs::spawn_tab(hwnd, config, first_id, &first, (cols as u16, rows as u16))
-    {
-        Ok(tab) => tab,
-        Err(e) => {
-            // SAFETY: valid window handle.
-            unsafe { u32api::DestroyWindow(hwnd) };
-            return Err(e);
+    let first_key = layout.active().map_or(first_id, |t| t.id());
+    let first_launch = first.launch.clone();
+    // `--split` panes: the tree is built first, so every pane starts at the size it keeps.
+    let mut specs = vec![first];
+    let first_splits = options.splits.first().map_or(&[][..], Vec::as_slice);
+    for (right, cmd) in first_splits {
+        let dir = split_dir(*right);
+        layout.split_focused(dir);
+        specs.push(tabs::TabSpec {
+            launch: shell::Launch {
+                cmdline: cmd.clone(),
+                path_prefix: None,
+            },
+            cwd: options.cwd.clone(),
+            title: String::new(),
+            icon: None,
+        });
+    }
+    let mut sizes = panes::initial_sizes(&layout, &renderer, (cw, ch));
+    if !first_splits.is_empty() {
+        // A scripting aid (the screenshots): Wine's console host does not implement
+        // ResizePseudoConsole and wraps coloured lines early in a narrow console, so the panes
+        // start with a wide console and the window shrinks their grids at once.
+        for size in &mut sizes {
+            size.0 = size.0.max(200);
         }
-    };
-    let tabs::Parked {
+    }
+    let ids = layout.active().map(|t| t.pane_ids()).unwrap_or_default();
+    let focus = layout.active().map_or(first_id, |t| t.focused().value());
+    let mut spawned = HashMap::new();
+    for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
+        match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
+            Ok(pane) => spawned.insert(id.value(), pane),
+            Err(e) => {
+                // SAFETY: valid window handle.
+                unsafe { u32api::DestroyWindow(hwnd) };
+                return Err(e);
+            }
+        };
+    }
+    let Some(tabs::Parked {
         session,
         selection,
         drawn_sel,
         drawn_cursor,
         sb,
         wake,
-    } = session;
+        ..
+    }) = spawned.remove(&focus)
+    else {
+        // SAFETY: valid window handle.
+        unsafe { u32api::DestroyWindow(hwnd) };
+        return Err(io::Error::other("no pane started"));
+    };
     if let Some(ms) = options.measure_ms {
         let target = hwnd as usize;
         std::thread::spawn(move || {
@@ -1237,8 +1323,15 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         hwnd,
         config: config.clone(),
         tabs: layout,
-        parked: HashMap::new(),
-        info: HashMap::from([(first_id, tabs::TabInfo::new(None))]),
+        parked: spawned,
+        info: HashMap::from([(first_key, tabs::TabInfo::new(None, first_launch))]),
+        cur: focus,
+        pane_rects: Vec::new(),
+        panes_dirty: true,
+        divider_drag: None,
+        divider_hot: None,
+        size_we: load_system_cursor(IDC_SIZEWE),
+        size_ns: load_system_cursor(IDC_SIZENS),
         session,
         renderer,
         wake,
@@ -1276,7 +1369,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     // The window is called what its tab is called (the shell sets a title of its own later).
     state.apply_window_title();
     // More tabs from the command line start in the background, so the first one stays active.
-    for cmd in &options.tabs {
+    for (i, cmd) in options.tabs.iter().enumerate() {
         let spec = tabs::TabSpec {
             launch: shell::Launch {
                 cmdline: cmd.clone(),
@@ -1286,9 +1379,17 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             title: shell::display_name(cmd),
             icon: None,
         };
-        if let Err(e) = state.open_tab(&spec, false) {
+        let splits = options.splits.get(i + 1).map_or(&[][..], Vec::as_slice);
+        // A tab with panes is split while it is the active one; the first tab gets the front
+        // back afterwards.
+        if let Err(e) = state.open_tab(&spec, !splits.is_empty()) {
             eprintln!("rterm: cannot open a tab: {e}");
+            continue;
         }
+        for (right, cmd) in splits {
+            state.split_with(split_dir(*right), Some(cmd));
+        }
+        state.switch_to(0);
     }
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
@@ -1302,6 +1403,14 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     // Drops the session: the child is killed and the pseudo console closed.
     STATE.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+fn split_dir(right: bool) -> Dir {
+    if right {
+        Dir::Vertical
+    } else {
+        Dir::Horizontal
+    }
 }
 
 /// The text of the config file when it is valid, i.e. what is running now.

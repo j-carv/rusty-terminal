@@ -14,7 +14,7 @@
 
 use super::{kill_timer, set_timer, Outcome, State, TIMER_SCROLLBAR};
 use crate::core::chrome::{
-    body_rect, scrollbar, scrollbar_drag, scrollbar_hit, scrollbar_visible, ScrollbarHit,
+    inset, scrollbar, scrollbar_drag, scrollbar_hit, scrollbar_visible, ScrollbarHit,
     ScrollbarLayout, SCROLLBAR_LINGER_MS,
 };
 use crate::core::input::Button;
@@ -54,9 +54,14 @@ impl ScrollbarState {
 }
 
 impl State {
+    /// The pane the scrollbar floats over; with several panes, inside the focus ring.
     fn scrollbar_area(&self) -> PxRect {
-        let (w, h) = self.renderer.surface_size();
-        body_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics())
+        let pane = self.cur_pane_rect();
+        if self.panes_shared() {
+            inset(pane, self.renderer.metrics().focus_border)
+        } else {
+            pane
+        }
     }
 
     /// The scrollbar's rectangles for the current scroll position, whether visible or not;
@@ -146,7 +151,7 @@ impl State {
     pub(super) fn on_scrollbar_timer(&mut self) -> Outcome {
         kill_timer(self.hwnd, TIMER_SCROLLBAR);
         Outcome {
-            update: self.invalidate_dirty(),
+            update: self.invalidate_all_panes(),
             ..Outcome::handled()
         }
     }

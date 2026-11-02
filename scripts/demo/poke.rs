@@ -12,6 +12,7 @@
 //      poke.exe <espera_ms> ncdblclk                   duplo clique na area de arrastar (WM_NCLBUTTONDBLCLK)
 //      poke.exe <espera_ms> tabmove <i> <n>            leva o ponteiro ao centro da aba i (0 = primeira) de n abas
 //      poke.exe <espera_ms> tabdrag <i> <n> <dx>       pressiona a aba i de n e arrasta dx pixels, sem soltar
+//      poke.exe <espera_ms> splitdrag <pm> <y> <dx>    pressiona no x = pm/1000 da largura (uma divisoria vertical) e arrasta dx pixels, sem soltar
 // Coordenadas negativas contam a partir do lado direito (x) ou de baixo (y) da area cliente.
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -128,6 +129,20 @@ fn main() {
         Some("tabdrag") => {
             let (x, y) = tab_centre(cw, arg(&args, 3), arg(&args, 4));
             let dx = arg(&args, 5);
+            post(WM_MOUSEMOVE, 0, x, y);
+            post(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
+            for step in 1..=12 {
+                post(WM_MOUSEMOVE, MK_LBUTTON, x + dx * step / 12, y);
+            }
+        }
+        Some("splitdrag") => {
+            let (x, y, dx) = (cw * arg(&args, 3) / 1000, arg(&args, 4), arg(&args, 5));
+            let mut screen = [x, y];
+            // SAFETY: janela valida e um POINT vivo; o ponteiro real acompanha o arrasto.
+            unsafe {
+                ClientToScreen(hwnd, &mut screen);
+                SetCursorPos(screen[0], screen[1]);
+            }
             post(WM_MOUSEMOVE, 0, x, y);
             post(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
             for step in 1..=12 {

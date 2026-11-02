@@ -34,8 +34,8 @@ Com splits (aba ativa com 2 painéis):
 ```
  +--------------------------------+-+--------------------------------+
  |##############################  |1|  (painel sem foco: sem borda)  |
- |# painel focado: borda de 2 px #|p|                                |
- |# acento, texto a 4 px da borda|x|                                |
+ |# painel focado: anel de 2 px  #|p|                                |
+ |# acento, texto a 6 px do anel #|x|                                |
  +--------------------------------+-+--------------------------------+
 ```
 
@@ -221,7 +221,8 @@ Fora de foco os glifos ficam em `muted` com 60% de intensidade.
 `body_rect` é tudo abaixo da faixa; `content_rect` tira 8 px de cada lado. `grid_fit` cabe o maior número inteiro de
 células e **centraliza a sobra** (menos de uma célula por eixo) dos dois lados, de modo que a grade nunca encosta numa
 borda. A camada de janela pinta a área toda com `background`, então a sobra parece padding extra. Com splits, cada
-painel usa `inset(pane_rect, pane_inset)` (4 px) em vez do padding de 8 px.
+painel usa o mesmo padding de 8 px dentro do seu retângulo (ver 4.7; o `pane_inset` de 4 px da primeira versão deste
+documento ficou curto demais para o anel de foco, e com 8 px o texto não muda de lugar quando um painel é dividido).
 
 ### 4.6 Scrollbar overlay
 
@@ -240,14 +241,28 @@ inicial sem pular, usando o deslocamento de pegada); clique no trilho acima ou a
 
 ### 4.7 Splits
 
-- **Divisória:** 1 px na cor `border`; a zona de arrasto é mais larga (a camada de janela usa ±3 px em volta, via
-  `Tabs::divider_at`). Cursor do mouse vira o de redimensionar (horizontal ou vertical).
-- **Foco: decisão = borda de acento de 2 px no painel focado**, desenhada dentro do painel, na faixa do
-  `pane_inset` (o texto fica a 2 px da borda, sem sobrepor). Justificativa: custa quatro `FillRect`, não depende das
-  cores que o aplicativo imprime (escurecer painéis sem foco exigiria remapear a cor de cada célula no renderizador e
-  falha com TUIs coloridos), funciona igual nos temas claro e escuro e o acento fica reservado a esse sinal. A borda
-  só aparece quando a aba tem 2 ou mais painéis; com um painel só nada é desenhado.
-- Foco por clique, `Alt`+setas e o redimensionar por teclado já existem em `layout.rs`.
+- **Divisória:** 1 px na cor `border`; a zona de arrasto é mais larga (±3 px em volta, a 96 DPI, calculada pela camada
+  de janela). Sob o ponteiro, ou arrastada, a divisória ganha um toque de `accent` (55% sobre `border`, mistura manual).
+  O cursor vira o de redimensionar (`IDC_SIZEWE` ou `IDC_SIZENS`).
+- **Foco: decisão = anel de acento de 2 px no painel focado**, desenhado na borda do retângulo do painel, na folga que o
+  padding de 8 px deixa em volta do texto (o texto fica a 6 px do anel). Justificativa: custa quatro `FillRect`, não
+  depende das cores que o aplicativo imprime (escurecer painéis sem foco exigiria remapear a cor de cada célula no
+  renderizador e falha com TUIs coloridos), funciona igual nos temas claro e escuro e o acento fica reservado a esse
+  sinal (e ao cursor). Os cantos são suavizados tirando os três pixels mais externos de cada um (sem antialias, lê como
+  um raio pequeno). O anel só aparece quando a aba tem 2 ou mais painéis; com um painel só (ou com ele ampliado) nada
+  é desenhado. Painéis sem foco mostram o cursor oco e parado.
+- **Padding por painel:** o mesmo de 8 px da janela (`[window] padding`), em todos os lados; o texto de um painel não
+  se mexe quando ele é dividido. Sem título, rótulo ou legenda por painel.
+- **Sem flicker:** divisórias e anéis são pintados no buffer de trás só quando mudam; ao arrastar uma divisória só os
+  painéis cujo retângulo mudou são apagados e redesenhados, e a janela nunca é apagada (`WM_ERASEBKGND` é ignorado).
+- **Ampliar (`toggle_zoom_pane`, `alt+shift+z`):** o painel focado ocupa a aba; os outros continuam vivos e lendo seu
+  PTY, sem serem redimensionados. Qualquer divisão, fechamento ou mudança de foco mostra todos de novo.
+- **Tamanho mínimo:** um painel não fica com menos de 6 linhas de texto mais o padding (cerca de 100 px nos dois
+  eixos); dividir um painel pequeno demais não faz nada e arrastar ou redimensionar pelo teclado para no mínimo.
+- Foco por clique (o clique também vale para o painel que acabou de ganhar o foco), `Alt`+setas e o redimensionar por
+  teclado (`Alt+Shift`+setas, passo de 5%) vêm de `layout.rs`. Sem painel vizinho naquela direção (ou com um painel
+  só) a tecla segue para o programa, como se não tivesse atalho (`Alt+←` continua sendo `ESC b` no readline).
+- A roda gira o painel sob o ponteiro, focado ou não; o movimento do mouse só é reportado ao programa do painel focado.
 
 ### 4.8 Caixa de busca (M6 UI)
 
@@ -359,6 +374,26 @@ A faixa segue o que está escrito nas seções 4 e 5; o que mudou ou foi decidid
 - **Nova aba na mesma pasta.** Começa na pasta que o shell da aba ativa informou (OSC 7/9;9), senão na `cwd` do perfil, senão na
   home. Uma pasta que não existe mais é pulada.
 
+## 6.3 Desvios da implementação (M8, splits)
+
+- **Um painel por sessão, o focado "dentro" do `State`.** Como no M7: o teclado, o mouse e a área de transferência falam
+  com `self.session`; só `window/panes.rs` e `window/tabs.rs` sabem que há outros painéis. Os outros, visíveis ou não,
+  ficam em `parked`; `State::with_pane` troca um painel visível para dentro por um instante (pintar, girar a roda,
+  repintar a saída dele). O renderizador desenha para um painel de cada vez (`Renderer::set_pane`).
+- **Aba = `Tab::id`.** O que a faixa mostra de cada aba (ponto, sino, ícone, o comando que um split repete) pendura no
+  id da aba, que não muda quando painéis entram e saem; o `WM_PTY` carrega o id do painel.
+- **Saída de painéis.** Um painel visível sem foco lê o PTY e repinta só as próprias linhas sujas; um painel de aba em
+  segundo plano só acende o ponto da aba; os dois descartam escritas na área de transferência (OSC 52).
+- **Novo painel** nasce com o comando da aba, na pasta que o shell do painel focado informou (OSC 7/9;9), e já com o
+  tamanho final (nenhum pseudo console é redimensionado logo depois de nascer). `--split right=<cmd>|down=<cmd>`
+  (repetível, vale para a última `--tab`, ou para a primeira aba) monta a árvore antes de abrir a janela; é uma ajuda
+  para scripts e capturas. Sob o Wine o `conhost` não implementa `ResizePseudoConsole` e quebra cedo linhas coloridas em
+  consoles estreitos (conta os bytes das sequências de cor como colunas), então nesse modo os painéis nascem com um
+  console largo e a janela encolhe a grade na hora.
+- **Cores do anel e da divisória** vêm da paleta do tema (`accent`, `border`); nada novo no esquema de cores.
+- **Ações novas:** `toggle_zoom_pane` (`alt+shift+z`). `split_vertical` = painel novo à direita, `split_horizontal` =
+  painel novo embaixo (os nomes já existiam). Todas têm linha no esquema do `rusty-config`.
+
 ## 7. Validar no Windows real (não dá para provar sob Wine)
 
 1. **Snap Layouts:** passar o mouse sobre o botão de maximizar (e `Win+Z`) mostra a grade de layouts; cliques nas
@@ -380,3 +415,9 @@ A faixa segue o que está escrito nas seções 4 e 5; o que mudou ou foi decidid
    misturado do polegar da scrollbar.
 9. **Contraste real:** conferir as paletas num monitor de verdade em ambiente claro e escuro (os números acima são
    matemáticos).
+10. **Splits (M8):** o `ResizePseudoConsole` de cada painel quando a divisória é arrastada (sob o Wine ele não faz nada);
+    o cursor de redimensionar (`IDC_SIZEWE`/`IDC_SIZENS`) sobre a divisória e durante o arrasto; a roda no painel sob o
+    ponteiro com o foco em outro; o anel de foco e o toque de acento na divisória nos 4 DPIs (a divisória de 1 px e o anel
+    de 2 px viram 1, 1, 2, 2 px e 2, 3, 3, 4 px); `Alt+setas` com um painel só chegando ao programa; a RAM absoluta de
+    4 abas x 2 painéis (`scripts/check-ram-splits.sh` sob o Wine; no Windows real, as mesmas opções do `rterm.exe` com o
+    `check-ram.ps1`) contra os 25 MB do PLAN.

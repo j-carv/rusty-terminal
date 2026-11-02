@@ -493,3 +493,59 @@ precise do modo escuro do uxtheme, como o menu do sistema), os glifos Segoe Flue
 `-Command ". 'rusty-unix.ps1'"` e com o `rusty-init.ps1` (o script nunca rodou sem um pwsh aqui), `rconfig` e `/config`, o ícone `.ico` de
 um perfil, Aero Snap com a aba arrastada para fora da faixa (não faz nada, de propósito), a contagem de handles ao fechar abas e a RAM
 absoluta com 1 e 4 abas (`check-ram.ps1`).
+
+## M8 — Splits (concluído; validar no Windows real: ver o fim da seção)
+
+Cada aba é uma árvore de painéis (`core::layout`) e cada painel é uma sessão própria (PTY + `vt::Terminal` + seleção + rolagem +
+barra). Visual calmo: divisória de 1 px na cor `border`, anel de acento de 2 px (cantos suavizados) só no painel focado e só quando
+a aba tem 2 ou mais painéis, cursor oco nos outros; nada de título ou legenda por painel. Decisões visuais em `docs/DESIGN.md`
+§4.7 e §6.3. Prints: `docs/screenshots/ui-splits.png`, `ui-splits-drag.png`, `ui-splits-light.png` (`scripts/demo/ui-splits.sh`).
+
+- [x] M8.1 núcleo (`layout.rs`): `Tab::id` (estável), `Tab::pane_ids/pane_count/zoomed`, `Tabs::focus`, `tab_of`, `layout_of`,
+      `toggle_zoom` (o painel focado ocupa a aba; dividir, fechar ou mudar o foco desfaz); testes novos: foco por direção numa
+      árvore desigual, foco por id, id da aba, zoom, layout de aba em segundo plano, fechar dá o espaço todo ao irmão, redimensionar
+      por teclado nunca passa do mínimo. Ação nova `toggle_zoom_pane` (`alt+shift+z`) com linha no esquema do rusty-config.
+- [x] M8.2 painéis na janela (`window/panes.rs`, `window/tabs.rs`): o painel focado continua nos campos do `State` (`session`,
+      `selection`, `sb`...) e os demais ficam em `parked`; `with_pane` troca um painel visível para dentro por um instante (pintar,
+      roda, saída). `WM_PTY` por painel; painel visível sem foco repinta só as próprias linhas, o de aba em segundo plano só acende
+      o ponto da aba. `relayout_panes` dá a cada painel de todas as abas o tamanho do seu retângulo e chama `ResizePseudoConsole`
+      onde a grade mudou. Fechar um painel dá o espaço ao irmão, derruba a sessão (mesmos descartes do M7) e passa o foco; o último
+      painel fecha a aba, a última aba fecha a janela; o filho que sai fecha o próprio painel (também sem foco). Ações: dividir
+      (`split_vertical` = novo à direita, `split_horizontal` = novo embaixo, na pasta do painel focado e com o comando da aba),
+      `close_pane`, `focus_*`, `resize_*`, `toggle_zoom_pane`; sem vizinho na direção (ou com um painel só) a tecla vai para o
+      programa. Tamanho mínimo: 6 linhas + padding; dividir um painel pequeno demais não faz nada.
+- [x] M8.3 mouse: clique foca o painel (e vale como clique nele), arrastar a divisória (zona de ±3 px, `SetCapture`, cursor
+      `IDC_SIZEWE`/`IDC_SIZENS` por `WM_SETCURSOR`, divisória com toque de acento sob o ponteiro), a roda gira o painel sob o
+      ponteiro (focado ou não), seleção, relatório de mouse e barra de rolagem por painel (coordenadas relativas ao painel).
+- [x] M8.4 visual: divisórias e anéis só são pintados quando mudam (`panes_dirty`); arrastar apaga e redesenha só os painéis que
+      mudaram de retângulo; a janela nunca é apagada (sem flicker). Decisão: **anel de foco em vez de escurecer os painéis sem foco**
+      (ver o argumento em `docs/DESIGN.md` 4.7). Padding de painel = o da janela (8 px): o texto não se mexe ao dividir.
+- [x] M8.5 testes e RAM: `tests/splits.rs` (janela real sob o Wine, mensagens postadas: dividir, foco, redimensionar, ampliar, fechar com
+      contagem de sessões descartadas, clique e arrasto de divisória, painel cujo filho sai fecha sozinho, 4 abas x 2 painéis sobem e
+      descem limpos, nenhum timer fora o do cursor), `core/layout.rs`, `main.rs` (`--split`), `core/config.rs` e o esquema.
+- [x] Prints: `ui-splits.png` (editor, testes e git log em 3 painéis), `ui-splits-drag.png`, `ui-splits-light.png`.
+
+Chaves, ações e opções novas: ação `toggle_zoom_pane` (`[keys]`, padrão `alt+shift+z`); linha de comando `--split right=<cmd>` /
+`--split down=<cmd>` (repetível; vale para a última `--tab`, ou para a primeira aba), para scripts e capturas. Nenhuma chave nova de
+seção; as ações de split/foco/redimensionar já existiam na config e no esquema.
+
+Decisões:
+- **Troca de campos de novo, em vez de `Vec<Pane>` em todo lugar:** teclado, mouse, clipboard e pintura continuam falando com "a"
+  sessão. O custo é a troca de uns poucos `mem::replace` para pintar cada painel visível; com um painel só não há troca nenhuma.
+- **Tab::id é o id do primeiro painel da aba** (os ids de painel nunca se repetem), então `TabInfo` não muda quando o painel da frente
+  fecha ou o foco passa.
+- **`Alt`+setas sem vizinho vão para o programa**: o atalho padrão de foco não tira o `Alt+←` do readline numa aba de um painel só.
+- **Sob o Wine** (`BLOCKED.md`: `ResizePseudoConsole` = E_NOTIMPL; o console reemite o buffer e conta os bytes de cor como colunas) um
+  painel redimensionado depois de nascer ou num console estreito sai bagunçado nas capturas: por isso `--split` cria os painéis já no
+  tamanho final das linhas e com console largo (200 colunas), e o `play.exe` ganhou o argumento opcional `vt`.
+
+Números (Wine; working set líquido da janela vazia do Wine; `scripts/check-ram.sh`, `scripts/check-ram-splits.sh`): **1 aba: ~5,8 MB**
+(limite do gate 10 MB, inalterado); **4 abas: ~12,2 MB**; **4 abas x 2 painéis (8 sessões): ~20,6 MB** contra o limite de 25 MB do PLAN
+(chave `M8-splits` de `ram-limits.txt`, medida fora do gate): cerca de 2,1 MB por sessão, painel ou aba. `rterm.exe`: 1.004.032 bytes
+(limite 1.048.576; o passe de tamanho em paralelo mexe no perfil de release e no código de core/sys).
+
+Validar no Windows real: o `ResizePseudoConsole` por painel durante o arrasto (o Wine não implementa), o cursor de redimensionar, a roda
+no painel sob o ponteiro, o anel e a divisória nos 4 DPIs, `Alt+setas` chegando ao programa com um painel só, pwsh/powershell de verdade
+em cada painel (cwd por OSC 7/9;9 ao dividir), vim/less/fzf num painel sem foco recebendo foco (`?1004`) ao clicar, e a RAM absoluta de
+1 aba, 4 abas e 4 abas x 2 painéis (`rterm.exe --measure-ram 5000 --cmd cmd.exe --split right=cmd.exe --tab cmd.exe --split right=cmd.exe ...`
+com `check-ram.ps1`).

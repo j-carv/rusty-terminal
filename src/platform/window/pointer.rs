@@ -173,6 +173,7 @@ impl State {
     /// `WM_CAPTURECHANGED`: another window took the capture (or we released it).
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
         self.mouse.captured = false;
+        self.end_divider_drag();
         self.set_pressed(None);
         self.end_tab_drag(false);
         self.scrollbar_capture_lost();
@@ -197,10 +198,13 @@ impl State {
         // The keyboard layer hides the pointer while typing; a click brings it back.
         self.show_pointer();
         let at = point_from_lparam(lparam);
-        if let Some(outcome) = self.scrollbar_button(button, down, at) {
+        if let Some(outcome) = self.strip_button(button, down, at) {
             return outcome;
         }
-        if let Some(outcome) = self.strip_button(button, down, at) {
+        if let Some(outcome) = self.pane_button(button, down, at) {
+            return outcome;
+        }
+        if let Some(outcome) = self.scrollbar_button(button, down, at) {
             return outcome;
         }
         self.mouse.last_pos = at;
@@ -233,11 +237,22 @@ impl State {
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
+        if let Some(drag) = self.divider_motion(at) {
+            return drag;
+        }
         if let Some(drag) = self.scrollbar_motion(at) {
             return drag;
         }
         if let Some(strip) = self.strip_motion(at) {
             return strip;
+        }
+        let lit = self.hover_divider(at);
+        // Motion over another pane is that pane's business, not the focused program's.
+        if !self.pointer_in_focus_pane(at) {
+            return Outcome {
+                update: lit,
+                ..outcome
+            };
         }
         self.mouse.last_pos = at;
         if self.mouse.selecting {
@@ -302,6 +317,23 @@ impl State {
         if let Some(outcome) = self.strip_wheel(delta, at) {
             return outcome;
         }
+        // The pane under the pointer scrolls, focused or not.
+        if let Some(id) = self.wheel_pane(at) {
+            return self
+                .with_pane(id, |s| s.wheel_in_pane(delta, mods, at, horizontal))
+                .unwrap_or_else(Outcome::handled);
+        }
+        self.wheel_in_pane(delta, mods, at, horizontal)
+    }
+
+    /// A wheel notch for the pane in the fields.
+    fn wheel_in_pane(
+        &mut self,
+        delta: i32,
+        mods: Mods,
+        at: (i32, i32),
+        horizontal: bool,
+    ) -> Outcome {
         let program = input::should_app_receive_mouse(&self.mouse_input_modes(), mods.shift);
         if horizontal {
             if program {

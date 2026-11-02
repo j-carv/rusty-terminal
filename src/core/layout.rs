@@ -144,12 +144,27 @@ pub enum CloseOutcome {
 /// One tab: a layout tree, the focused pane and a title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
+    /// Stable identity: the id of the pane the tab was created with (never reused).
+    id: u32,
     root: Node,
     focused: PaneId,
     title: String,
+    /// The focused pane fills the whole area (the other panes keep their place in the tree).
+    zoomed: bool,
 }
 
 impl Tab {
+    /// A number that identifies the tab for as long as it lives, wherever it moves in the
+    /// order. Unique among tabs, and distinct from every pane id ever allocated after it.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// True while the focused pane is zoomed to fill the tab.
+    pub fn zoomed(&self) -> bool {
+        self.zoomed
+    }
+
     /// Root of the layout tree.
     pub fn root(&self) -> &Node {
         &self.root
@@ -165,13 +180,31 @@ impl Tab {
         &self.title
     }
 
-    fn pane_ids(&self) -> Vec<PaneId> {
+    /// Every pane of the tab, first to last in tree order.
+    pub fn pane_ids(&self) -> Vec<PaneId> {
         let mut out = Vec::new();
         self.root.leaves(&mut out);
         out
     }
 
+    /// Number of panes.
+    pub fn pane_count(&self) -> usize {
+        self.root.count()
+    }
+
+    /// Where the panes and dividers are. A zoomed tab shows its focused pane alone.
     fn placement(&self, geo: Geometry) -> Placement {
+        if self.zoomed {
+            return Placement {
+                panes: vec![(self.focused, geo.area)],
+                dividers: Vec::new(),
+            };
+        }
+        self.full_placement(geo)
+    }
+
+    /// The placement of the whole tree, ignoring the zoom.
+    fn full_placement(&self, geo: Geometry) -> Placement {
         let mut out = Placement::default();
         self.root
             .place(geo.area, geo.divider, &mut Vec::new(), &mut out);
@@ -234,9 +267,11 @@ impl Tabs {
     pub fn new_tab(&mut self, title: impl Into<String>) -> PaneId {
         let id = self.alloc();
         self.tabs.push(Tab {
+            id: id.0,
             root: Node::Leaf(id),
             focused: id,
             title: title.into(),
+            zoomed: false,
         });
         self.active = self.tabs.len() - 1;
         id
@@ -320,6 +355,7 @@ impl Tabs {
             return None;
         }
         tab.focused = new;
+        tab.zoomed = false;
         Some(new)
     }
 
@@ -349,6 +385,7 @@ impl Tabs {
         match root.remove_below(id) {
             Ok((rest, heir)) => {
                 tab.root = rest;
+                tab.zoomed = false;
                 if tab.focused == id {
                     tab.focused = heir;
                 }
@@ -367,17 +404,51 @@ impl Tabs {
         let Some(tab) = self.active_mut() else {
             return false;
         };
-        let panes = tab.placement(geo).panes;
+        let panes = tab.full_placement(geo).panes;
         let Some(from) = rect_of(&panes, tab.focused) else {
             return false;
         };
         match nearest(from, tab.focused, dir, &panes) {
             Some(id) => {
                 tab.focused = id;
+                tab.zoomed = false;
                 true
             }
             None => false,
         }
+    }
+
+    /// Focuses pane `id` if the active tab holds it. A zoomed tab shows all its panes again
+    /// when another pane takes the focus. Returns false if there is no such pane.
+    pub fn focus(&mut self, id: PaneId) -> bool {
+        let Some(tab) = self.active_mut() else {
+            return false;
+        };
+        if !tab.root.contains(id) {
+            return false;
+        }
+        if tab.focused != id {
+            tab.zoomed = false;
+        }
+        tab.focused = id;
+        true
+    }
+
+    /// Zooms the focused pane of the active tab to fill it, or shows every pane again. Does
+    /// nothing in a tab with one pane. Returns the new state.
+    pub fn toggle_zoom(&mut self) -> bool {
+        match self.active_mut() {
+            Some(tab) if tab.pane_count() > 1 => {
+                tab.zoomed = !tab.zoomed;
+                tab.zoomed
+            }
+            _ => false,
+        }
+    }
+
+    /// Index of the tab that holds pane `id`.
+    pub fn tab_of(&self, id: PaneId) -> Option<usize> {
+        self.tabs.iter().position(|t| t.root.contains(id))
     }
 
     /// Focuses the pane under the point `(x, y)`. Returns false on a divider or outside.
@@ -406,6 +477,9 @@ impl Tabs {
         let Some(tab) = self.active_mut() else {
             return false;
         };
+        if tab.zoomed {
+            return false;
+        }
         let focused = tab.focused;
         tab.root.resize(geo.area, focused, dir, geo)
     }
@@ -424,14 +498,20 @@ impl Tabs {
     /// least `min_pane` long. Returns false if the handle is stale.
     pub fn drag_divider(&mut self, handle: &DividerHandle, x: u32, y: u32, geo: Geometry) -> bool {
         match self.active_mut() {
-            Some(tab) => tab.root.drag(geo.area, &handle.0, (x, y), geo),
-            None => false,
+            Some(tab) if !tab.zoomed => tab.root.drag(geo.area, &handle.0, (x, y), geo),
+            _ => false,
         }
     }
 
     /// Rectangles of the active tab's panes.
     pub fn layout(&self, geo: Geometry) -> Vec<(PaneId, Rect)> {
-        self.active()
+        self.layout_of(self.active, geo)
+    }
+
+    /// Rectangles of the panes of tab `index`, as if it were the active one.
+    pub fn layout_of(&self, index: usize, geo: Geometry) -> Vec<(PaneId, Rect)> {
+        self.tabs
+            .get(index)
             .map(|tab| tab.placement(geo).panes)
             .unwrap_or_default()
     }
@@ -463,6 +543,13 @@ impl Node {
 
     fn is_leaf(&self, id: PaneId) -> bool {
         matches!(self, Node::Leaf(p) if *p == id)
+    }
+
+    fn count(&self) -> usize {
+        match self {
+            Node::Leaf(_) => 1,
+            Node::Split { a, b, .. } => a.count() + b.count(),
+        }
     }
 
     fn first_leaf(&self) -> PaneId {
@@ -758,9 +845,11 @@ mod tests {
     fn one_tab(root: Node, focused: u32) -> Tabs {
         Tabs {
             tabs: vec![Tab {
+                id: 0,
                 root,
                 focused: PaneId(focused),
                 title: "t".into(),
+                zoomed: false,
             }],
             active: 0,
             next_pane: 100,
@@ -1606,5 +1695,163 @@ mod tests {
         let handle = t.divider_at(3, 5, g).expect("divider");
         assert!(t.drag_divider(&handle, 8, 5, g));
         assert_eq!(rect_in(&t, 0, g), before);
+    }
+
+    /// One big pane on the left, two stacked on the right, the upper one split again.
+    fn uneven() -> Tabs {
+        let right_top = Node::split(Dir::Vertical, 300, leaf(1), leaf(2));
+        let right = Node::split(Dir::Horizontal, 700, right_top, leaf(3));
+        one_tab(Node::split(Dir::Vertical, 600, leaf(0), right), 0)
+    }
+
+    #[test]
+    fn focus_follows_edges_in_an_uneven_tree() {
+        let g = geo(101, 41, 1, 2);
+        let mut t = uneven();
+        // Left pane: the neighbour on its right is the one that overlaps it most (the tall
+        // upper one), not the short pane at the bottom.
+        assert!(t.focus_dir(Direction::Right, g));
+        assert_eq!(focused(&t), 1);
+        assert!(t.focus_dir(Direction::Right, g));
+        assert_eq!(focused(&t), 2);
+        assert!(!t.focus_dir(Direction::Right, g));
+        assert!(t.focus_dir(Direction::Down, g));
+        assert_eq!(focused(&t), 3);
+        // From the wide bottom pane, up reaches the pane that shares most of its top edge.
+        assert!(t.focus_dir(Direction::Up, g));
+        assert_eq!(focused(&t), 2);
+        assert!(t.focus_dir(Direction::Left, g));
+        assert_eq!(focused(&t), 1);
+        assert!(t.focus_dir(Direction::Left, g));
+        assert_eq!(focused(&t), 0);
+        assert!(!t.focus_dir(Direction::Left, g));
+        assert!(!t.focus_dir(Direction::Up, g));
+    }
+
+    #[test]
+    fn focus_by_id_only_reaches_panes_of_the_active_tab() {
+        let mut t = uneven();
+        let other = t.new_tab("other");
+        assert!(!t.focus(PaneId(2)));
+        assert!(t.focus(other));
+        t.select(0);
+        assert!(t.focus(PaneId(2)));
+        assert_eq!(focused(&t), 2);
+        assert_eq!(t.tab_of(PaneId(3)), Some(0));
+        assert_eq!(t.tab_of(other), Some(1));
+        assert_eq!(t.tab_of(PaneId(77)), None);
+    }
+
+    #[test]
+    fn a_tab_keeps_its_id_while_its_panes_come_and_go() {
+        let mut t = Tabs::default();
+        let first = t.new_tab("a");
+        let second = t.new_tab("b");
+        let ids = |t: &Tabs| t.tabs().iter().map(Tab::id).collect::<Vec<_>>();
+        assert_eq!(ids(&t), [first.value(), second.value()]);
+        t.split_focused(Dir::Vertical);
+        t.close_pane(second);
+        t.move_tab(1, 0);
+        assert_eq!(ids(&t), [second.value(), first.value()]);
+        assert_eq!(t.tabs()[0].pane_count(), 1);
+        assert_ne!(t.tabs()[0].focused(), second, "the first pane left");
+    }
+
+    #[test]
+    fn zoom_shows_only_the_focused_pane_and_ends_on_any_structure_change() {
+        let g = geo(101, 41, 1, 2);
+        let mut t = uneven();
+        t.focus(PaneId(2));
+        assert!(t.toggle_zoom());
+        assert!(t.active().unwrap().zoomed());
+        assert_eq!(t.layout(g), vec![(PaneId(2), g.area)]);
+        assert!(t.dividers(g).is_empty());
+        assert!(t.divider_at(60, 20, g).is_none());
+        let before = root_of(&t).clone();
+        assert!(!t.resize_focused(Direction::Left, g));
+        assert_eq!(root_of(&t), &before);
+        // Focusing a pane (here by direction) shows the whole tab again.
+        assert!(t.focus_dir(Direction::Left, g));
+        assert!(!t.active().unwrap().zoomed());
+        assert_eq!(t.layout(g).len(), 4);
+        for end in 0..3 {
+            t.toggle_zoom();
+            assert!(t.active().unwrap().zoomed());
+            match end {
+                0 => assert!(t.split_focused(Dir::Horizontal).is_some()),
+                1 => assert!(matches!(t.close_focused(), CloseOutcome::Closed { .. })),
+                _ => assert!(t.focus(PaneId(3))),
+            }
+            assert!(!t.active().unwrap().zoomed(), "step {end}");
+        }
+    }
+
+    #[test]
+    fn zoom_needs_a_split_and_is_per_tab() {
+        let mut t = Tabs::default();
+        assert!(!t.toggle_zoom());
+        t.new_tab("a");
+        assert!(!t.toggle_zoom(), "one pane has nothing to zoom into");
+        t.split_focused(Dir::Vertical);
+        assert!(t.toggle_zoom());
+        t.new_tab("b");
+        assert!(!t.active().unwrap().zoomed());
+        let g = geo(60, 20, 1, 2);
+        assert_eq!(t.layout_of(0, g).len(), 1, "tab a stays zoomed");
+        assert_eq!(t.layout_of(1, g).len(), 1);
+        assert!(t.layout_of(9, g).is_empty());
+        assert!(!t.toggle_zoom());
+        t.select(0);
+        assert!(!t.toggle_zoom());
+        assert_eq!(t.layout(g).len(), 2);
+    }
+
+    #[test]
+    fn layout_of_places_background_tabs_like_the_active_one() {
+        let g = geo(61, 20, 1, 2);
+        let mut t = Tabs::default();
+        t.new_tab("a");
+        t.split_focused(Dir::Vertical);
+        t.new_tab("b");
+        let background = t.layout_of(0, g);
+        t.select(0);
+        assert_eq!(t.layout(g), background);
+        assert_eq!(background.len(), 2);
+    }
+
+    #[test]
+    fn closing_a_pane_hands_all_its_space_to_the_sibling() {
+        let g = geo(101, 41, 1, 2);
+        let mut t = uneven();
+        let before = rect_in(&t, 3, g);
+        t.close_pane(PaneId(1));
+        // The right column now splits 2 over 3 with the old ratio, and pane 2 has the width
+        // of the whole column.
+        assert_eq!(rect_in(&t, 2, g).w, before.w);
+        assert_tiles(&t, g);
+        t.close_pane(PaneId(2));
+        assert_eq!(rect_in(&t, 3, g).h, g.area.h);
+        assert_tiles(&t, g);
+    }
+
+    #[test]
+    fn keyboard_resize_never_leaves_a_pane_below_the_minimum() {
+        let g = geo(101, 41, 1, 12);
+        let mut t = uneven();
+        t.focus(PaneId(1));
+        for _ in 0..40 {
+            t.resize_focused(Direction::Left, g);
+            t.resize_focused(Direction::Right, g);
+            t.resize_focused(Direction::Up, g);
+            t.resize_focused(Direction::Down, g);
+            for (_, r) in t.layout(g) {
+                assert!(r.w >= 12 && r.h >= 12, "{r:?}");
+            }
+        }
+        for _ in 0..40 {
+            t.resize_focused(Direction::Right, g);
+        }
+        assert_eq!(rect_in(&t, 2, g).w, 12);
+        assert_tiles(&t, g);
     }
 }
