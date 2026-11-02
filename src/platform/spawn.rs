@@ -83,6 +83,42 @@ pub fn launch(exe: &Path, args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// The settings program, installed next to the terminal.
+pub const SETTINGS_TOOL: &str = "rusty-config.exe";
+/// Size of the settings window in cells.
+const SETTINGS_SIZE: &str = "100x30";
+/// What the settings window shows when the tool is not there: one line, then any key closes it.
+const MISSING_TOOL: &str =
+    "cmd.exe /d /c \"echo rusty-config.exe was not found next to rterm.exe. & pause >nul\"";
+
+/// Arguments for a new Rusty window that runs the settings tool in `exe_dir` on `config` (the
+/// tool gets the path whether or not the file exists yet). `window_config` is what the new
+/// window itself follows (`--config <file>`, or nothing). With `tool_found` false the window
+/// shows a short message instead.
+pub fn settings_args(
+    exe_dir: &Path,
+    tool_found: bool,
+    config: Option<&Path>,
+    window_config: &[String],
+) -> Vec<String> {
+    let tool_args: Vec<String> = config
+        .map(|c| vec!["--config".to_string(), c.display().to_string()])
+        .unwrap_or_default();
+    let cmd = if tool_found {
+        command_line(&exe_dir.join(SETTINGS_TOOL), &tool_args)
+    } else {
+        MISSING_TOOL.to_string()
+    };
+    let mut args = vec![
+        "--cmd".to_string(),
+        cmd,
+        "--size".to_string(),
+        SETTINGS_SIZE.to_string(),
+    ];
+    args.extend_from_slice(window_config);
+    args
+}
+
 /// Starts another copy of this executable with `args`.
 pub fn launch_self(args: &[String]) -> io::Result<()> {
     launch(&std::env::current_exe()?, args)
@@ -113,6 +149,36 @@ mod tests {
             line,
             r#""C:\Program Files\Rusty\rterm.exe" --cmd "cmd.exe /k dir""#
         );
+    }
+
+    #[test]
+    fn settings_window_runs_the_tool_on_the_config_or_shows_a_message() {
+        let dir = Path::new(r"C:\Program Files\Rusty");
+        let conf = Path::new(r"C:\Users\dev\rusty.conf");
+        let own = vec!["--config".to_string(), conf.display().to_string()];
+        let args = settings_args(dir, true, Some(conf), &own);
+        assert_eq!(
+            args,
+            [
+                "--cmd",
+                r#""C:\Program Files\Rusty\rusty-config.exe" --config C:\Users\dev\rusty.conf"#,
+                "--size",
+                "100x30",
+                "--config",
+                r"C:\Users\dev\rusty.conf",
+            ]
+        );
+        // No config file known: the tool picks its own, the window follows the default.
+        let args = settings_args(dir, true, None, &[]);
+        assert_eq!(args[1], r#""C:\Program Files\Rusty\rusty-config.exe""#);
+        assert_eq!(args.len(), 4);
+        // Tool missing: a message, no tool path.
+        let args = settings_args(dir, false, Some(conf), &[]);
+        assert!(
+            args[1].contains("rusty-config.exe was not found"),
+            "{args:?}"
+        );
+        assert!(!args[1].contains("Program Files"));
     }
 
     #[test]

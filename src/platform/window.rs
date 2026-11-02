@@ -119,8 +119,13 @@ pub struct Options {
     pub cmd: String,
     /// `--measure-ram`: after this many milliseconds print the memory counters and close.
     pub measure_ms: Option<u64>,
-    /// The config file in use (`--config`): passed on to new windows.
+    /// The config file in use (`--config`, else the default file): watched for changes and
+    /// passed on to new windows when it exists.
     pub config_path: Option<PathBuf>,
+    /// `--cwd`: directory the shell starts in.
+    pub cwd: Option<PathBuf>,
+    /// `--size`: initial window size in cells (columns, rows), over the config's.
+    pub size: Option<(u32, u32)>,
 }
 
 /// Work to do after the state borrow ends, plus the window procedure's answer.
@@ -770,6 +775,10 @@ impl State {
                 self.paste();
                 Some(self.refreshed())
             }
+            Action::OpenSettings => {
+                self.open_settings();
+                Some(Outcome::handled())
+            }
             _ => {
                 if cfg!(debug_assertions) {
                     eprintln!("rterm: action {action:?} is not implemented yet");
@@ -1100,7 +1109,10 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
 
     let dpi = dpi_api.dpi_for_window(hwnd).unwrap_or_else(screen_dpi);
     let renderer = Renderer::new(config, dpi, Surface::Window);
-    let (cols, rows) = (config.window.cols as usize, config.window.rows as usize);
+    let (cols, rows) = options
+        .size
+        .unwrap_or((config.window.cols, config.window.rows));
+    let (cols, rows) = (cols as usize, rows as usize);
     let (cw, ch) = renderer.client_size_for(cols, rows);
     // The system frame is gone (`WM_NCCALCSIZE`), so the window is exactly as big as its
     // client area.
@@ -1134,7 +1146,13 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             }
         })
     };
-    let mut session = match Session::spawn(&options.cmd, cols as u16, rows as u16, Some(notifier)) {
+    let mut session = match Session::spawn_in(
+        &options.cmd,
+        options.cwd.as_deref(),
+        cols as u16,
+        rows as u16,
+        Some(notifier),
+    ) {
         Ok(s) => s,
         Err(e) => {
             // SAFETY: valid window handle.

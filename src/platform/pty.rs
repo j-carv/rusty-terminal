@@ -19,6 +19,7 @@ use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
 use crate::sys::{last_error, to_wide, OwnedHandle};
 use std::ffi::c_void;
 use std::io;
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -137,7 +138,11 @@ fn kill_on_close_job() -> io::Result<OwnedHandle> {
 }
 
 /// Creates the child attached to `console`, suspended. Returns (process, main thread, pid).
-fn create_child(cmdline: &str, console: Hpcon) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
+fn create_child(
+    cmdline: &str,
+    cwd: Option<&Path>,
+    console: Hpcon,
+) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let mut size = 0usize;
     // SAFETY: a null list asks for the required size, which is written to `size` (the call is
     // documented to fail with ERROR_INSUFFICIENT_BUFFER in that case).
@@ -149,7 +154,7 @@ fn create_child(cmdline: &str, console: Hpcon) -> io::Result<(OwnedHandle, Owned
     if unsafe { k32::InitializeProcThreadAttributeList(list, 1, 0, &mut size) } == 0 {
         return Err(last_error());
     }
-    let result = spawn_in_list(cmdline, console, list);
+    let result = spawn_in_list(cmdline, cwd, console, list);
     // SAFETY: `list` was initialized above and is not used after this call.
     unsafe { k32::DeleteProcThreadAttributeList(list) };
     result
@@ -157,6 +162,7 @@ fn create_child(cmdline: &str, console: Hpcon) -> io::Result<(OwnedHandle, Owned
 
 fn spawn_in_list(
     cmdline: &str,
+    cwd: Option<&Path>,
     console: Hpcon,
     list: *mut c_void,
 ) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
@@ -178,6 +184,8 @@ fn spawn_in_list(
     }
     // CreateProcessW may modify the command line buffer, so it must be mutable.
     let mut cmd = to_wide(cmdline);
+    // The child's working directory: ours when none is given.
+    let cwd = cwd.map(|dir| to_wide(&dir.display().to_string()));
     // SAFETY: all-zero is valid for these plain structs (null pointers, zero integers).
     let mut si: k32::StartupInfoExW = unsafe { std::mem::zeroed() };
     si.startup_info.cb = size_of::<k32::StartupInfoExW>() as u32;
@@ -186,8 +194,8 @@ fn spawn_in_list(
     let mut pi: k32::ProcessInformation = unsafe { std::mem::zeroed() };
     // SAFETY: `cmd` is a mutable NUL-terminated UTF-16 buffer; `si` is a valid
     // STARTUPINFOEXW (its `cb` says so, and EXTENDED_STARTUPINFO_PRESENT is set) whose
-    // attribute list outlives the call; `pi` is a live out-structure. No handles are
-    // inherited. Suspended so the job assignment happens before the child runs.
+    // attribute list outlives the call; `pi` is a live out-structure; `cwd`, when given,
+    // is a NUL-terminated UTF-16 path that outlives the call. No handles are inherited. Suspended so the job assignment happens before the child runs.
     let ok = unsafe {
         k32::CreateProcessW(
             null(),
@@ -197,7 +205,7 @@ fn spawn_in_list(
             0,
             k32::EXTENDED_STARTUPINFO_PRESENT | k32::CREATE_SUSPENDED,
             null(),
-            null(),
+            cwd.as_ref().map_or(null(), |dir| dir.as_ptr()),
             &mut si.startup_info,
             &mut pi,
         )
@@ -257,6 +265,18 @@ impl Pty {
         rows: u16,
         notify: Option<Notifier>,
     ) -> io::Result<Pty> {
+        Self::spawn_in(cmdline, None, cols, rows, notify)
+    }
+
+    /// Like [`Pty::spawn_with_notifier`], with the child starting in directory `cwd` (this
+    /// process's directory when `None`).
+    pub fn spawn_in(
+        cmdline: &str,
+        cwd: Option<&Path>,
+        cols: u16,
+        rows: u16,
+        notify: Option<Notifier>,
+    ) -> io::Result<Pty> {
         let (in_read, in_write) = pipe()?;
         let (out_read, out_write) = pipe()?;
         let mut raw: Hpcon = null_mut();
@@ -274,7 +294,7 @@ impl Pty {
         check_hresult(hr)?;
         let console = ConsoleGuard(Some(raw));
         let job = kill_on_close_job()?;
-        let (process, thread, pid) = create_child(cmdline, raw)?;
+        let (process, thread, pid) = create_child(cmdline, cwd, raw)?;
         // SAFETY: valid job and (still suspended) process handles.
         if unsafe { k32::AssignProcessToJobObject(job.as_raw(), process.as_raw()) } == 0 {
             let err = last_error();

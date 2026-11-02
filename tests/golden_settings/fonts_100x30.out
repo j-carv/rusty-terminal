@@ -10,7 +10,7 @@ cursor 29,99 pending-wrap
  │                      │ ││   Type to filter or enter a name           │                         │
  │  ◐ Theme & colors    │ ││                                            │a Mono ▾                 │
  │                      │ ││▌ ● Cascadia Mono                           │                         │
- │  ▦ ANSI palette      │ ││    Cascadia Code                           │s ▾                      │
+ │  ▦ ANSI palette      │ ││    Cascadia Code                           │a Code, Consolas ▾       │
  │                      │ ││    Consolas                                │                         │
  │▌ A Font           ◆1 │ ││    Courier New                             │─────────  13.5 pt       │
  │                      │ ││    Lucida Console                          │                         │
@@ -166,10 +166,10 @@ r9 c28-31 fg=#0f1115 bg=#0f1115
 r9 c32-44 fg=#d7dae0 bg=#0f1115
 r9 c45-71 fg=#0f1115 bg=#0f1115
 r9 c72 fg=#e8743b bg=#0f1115
-r9 c73 fg=#727377 bg=#08090b
-r9 c74 fg=#08090b bg=#08090b
-r9 c75 fg=#4a4e55 bg=#08090b
-r9 c76-97 fg=#08090b bg=#08090b
+r9 c73-88 fg=#727377 bg=#08090b
+r9 c89 fg=#08090b bg=#08090b
+r9 c90 fg=#4a4e55 bg=#08090b
+r9 c91-97 fg=#08090b bg=#08090b
 r9 c98 fg=#16191e bg=#08090b
 r9 c99 fg=#0c0d0f bg=#0c0d0f
 r10 c0 fg=#0c0d0f bg=#0c0d0f

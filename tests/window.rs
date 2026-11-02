@@ -923,3 +923,41 @@ fn editing_the_config_file_reloads_it_and_an_invalid_file_keeps_the_previous_con
         "only the blink timer may exist; stderr: {stderr}"
     );
 }
+
+// ------------------------------------------------------------------------------ options ---
+
+#[test]
+fn size_and_cwd_options_shape_the_window_and_its_shell() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let child = Command::new(EXE)
+        .args(["--size", "40x10", "--cwd"])
+        .arg(std::env::temp_dir())
+        .args(["--measure-ram", "2500", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    // 40 columns of any plausible font fit in far less than the default 120 columns need.
+    assert!(client.width() < 600, "width {}", client.width());
+    assert!(client.height() < 330, "height {}", client.height());
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}

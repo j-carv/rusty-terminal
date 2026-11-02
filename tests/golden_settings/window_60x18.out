@@ -3,14 +3,14 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ▢ Window ›                         ○ ○ ○ ○ ● ○ ○ ○ ○ ○
- ╭─ Window ───────────────────────────────────────── 1/3 ─╮
+ ╭─ Window ───────────────────────────────────────── 1/4 ─╮
  │▌   Columns                   ━●────────────  120 cols  │
  │                                                        │
  │    Rows                      ━●─────────────  30 rows  │
  │                                                        │
- │    Padding                   ━●──────────────  4 px    │
+ │    Padding                   ━●──────────────  8 px    │
  │                                                        │
- │                                                        │
+ │    Icon                      ‹ Rusted iron ›           │
  │                                                        │
  │                                                        │
  │                                                        │
@@ -120,7 +120,11 @@ r8 c58 fg=#e8743b bg=#0f1115
 r8 c59 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
 r9 c1 fg=#e8743b bg=#0f1115
-r9 c2-57 fg=#0f1115 bg=#0f1115
+r9 c2-5 fg=#0f1115 bg=#0f1115
+r9 c6-9 fg=#d7dae0 bg=#0f1115
+r9 c10-31 fg=#0f1115 bg=#0f1115
+r9 c32-46 fg=#d7dae0 bg=#0f1115
+r9 c47-57 fg=#0f1115 bg=#0f1115
 r9 c58 fg=#e8743b bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d

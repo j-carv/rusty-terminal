@@ -562,15 +562,40 @@ impl State {
         }
     }
 
+    /// `--config <file>` for a new window, when the file exists (an explicit file that does
+    /// not exist would stop the window from opening; the default one is found by itself).
+    fn config_args(&self) -> Vec<String> {
+        match self.config_path.as_ref().filter(|p| p.is_file()) {
+            Some(path) => vec!["--config".to_string(), path.display().to_string()],
+            None => Vec::new(),
+        }
+    }
+
     /// "+": until tabs exist, a new Rusty window running the same shell.
     fn open_new_window(&self) {
         let mut args = vec!["--cmd".to_string(), self.cmd.clone()];
-        if let Some(path) = &self.config_path {
-            args.push("--config".to_string());
-            args.push(path.display().to_string());
-        }
+        args.extend(self.config_args());
         if let Err(e) = spawn::launch_self(&args) {
             eprintln!("rterm: cannot open a new window: {e}");
+        }
+    }
+
+    /// `Ctrl+,`: a small Rusty window running `rusty-config.exe` from this executable's folder
+    /// on the config file in use; a short message there when the tool is missing.
+    pub(super) fn open_settings(&self) {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_default();
+        let tool_found = exe_dir.join(spawn::SETTINGS_TOOL).is_file();
+        let args = spawn::settings_args(
+            &exe_dir,
+            tool_found,
+            self.config_path.as_deref(),
+            &self.config_args(),
+        );
+        if let Err(e) = spawn::launch_self(&args) {
+            eprintln!("rterm: cannot open the settings window: {e}");
         }
     }
 }

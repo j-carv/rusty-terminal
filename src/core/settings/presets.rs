@@ -40,23 +40,14 @@ const fn ansi(list: [u32; 16]) -> [Rgb; 16] {
     out
 }
 
-/// The built-in theme of `config.rs`; selecting it needs no `[themes.*]` section.
-pub const BUILTIN: &str = "campbell";
+/// The default theme of `config.rs`.
+pub const BUILTIN: &str = "rusty-dark";
+
+/// Themes `config.rs` embeds: selecting one needs no `[themes.*]` section.
+pub const EMBEDDED: [&str; 3] = ["rusty-dark", "rusty-light", "campbell"];
 
 /// Every theme the picker offers, in display order.
 pub const PRESETS: &[Preset] = &[
-    Preset {
-        name: "campbell",
-        label: "Campbell",
-        background: c(0x0C0C0C),
-        foreground: c(0xCCCCCC),
-        cursor: c(0xFFFFFF),
-        selection: c(0x264F78),
-        ansi: ansi([
-            0x0C0C0C, 0xC50F1F, 0x13A10E, 0xC19C00, 0x0037DA, 0x881798, 0x3A96DD, 0xCCCCCC,
-            0x767676, 0xE74856, 0x16C60C, 0xF9F1A5, 0x3B78FF, 0xB4009E, 0x61D6D6, 0xF2F2F2,
-        ]),
-    },
     Preset {
         name: "rusty-dark",
         label: "Rusty Dark",
@@ -74,6 +65,18 @@ pub const PRESETS: &[Preset] = &[
         cursor: RUSTY_LIGHT.cursor,
         selection: RUSTY_LIGHT.selection,
         ansi: RUSTY_LIGHT.ansi,
+    },
+    Preset {
+        name: "campbell",
+        label: "Campbell",
+        background: c(0x0C0C0C),
+        foreground: c(0xCCCCCC),
+        cursor: c(0xFFFFFF),
+        selection: c(0x264F78),
+        ansi: ansi([
+            0x0C0C0C, 0xC50F1F, 0x13A10E, 0xC19C00, 0x0037DA, 0x881798, 0x3A96DD, 0xCCCCCC,
+            0x767676, 0xE74856, 0x16C60C, 0xF9F1A5, 0x3B78FF, 0xB4009E, 0x61D6D6, 0xF2F2F2,
+        ]),
     },
     Preset {
         name: "one-dark",
@@ -187,10 +190,12 @@ mod tests {
     #[test]
     fn builtin_matches_the_first_preset_and_light_themes_are_detected() {
         assert_eq!(PRESETS[0].name, BUILTIN);
+        assert!(EMBEDDED.iter().all(|name| preset(name).is_some()));
         assert!(preset("rusty-light").unwrap().is_light());
         assert!(preset("solarized-light").unwrap().is_light());
         assert!(!preset("rusty-dark").unwrap().is_light());
         assert!(!preset("campbell").unwrap().is_light());
+        assert_eq!(PRESETS[1].name, "rusty-light");
         assert!(preset("nope").is_none());
     }
 }

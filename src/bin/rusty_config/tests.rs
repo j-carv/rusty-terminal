@@ -262,12 +262,12 @@ fn text_settings_are_edited_inline() {
 #[test]
 fn the_theme_picker_applies_a_theme_and_survives_cancel() {
     let mut app = screen("", (100, 30), "enter,down,esc");
-    assert_eq!(app.store.config().colors.theme, "campbell");
+    assert_eq!(app.store.config().colors.theme, "rusty-dark");
     assert!(!app.store.is_dirty());
     run(&mut app, "enter,down,enter");
-    assert_eq!(app.store.config().colors.theme, "rusty-dark");
+    assert_eq!(app.store.config().colors.theme, "rusty-light");
     assert!(app.store.is_dirty());
-    assert!(app.toast.as_ref().unwrap().text.contains("Rusty Dark"));
+    assert!(app.toast.as_ref().unwrap().text.contains("Rusty Light"));
     run(&mut app, "enter,end,enter");
     assert_eq!(app.store.config().colors.theme, "solarized-light");
     // A light terminal theme makes the UI itself light.
@@ -278,14 +278,14 @@ fn the_theme_picker_applies_a_theme_and_survives_cancel() {
 #[test]
 fn the_colour_editor_changes_channels_and_hex() {
     let mut app = screen("", (100, 30), "down,down,enter");
-    assert!(matches!(&app.mode, Mode::Color(s) if s.rgb == [0x0c, 0x0c, 0x0c]));
+    assert!(matches!(&app.mode, Mode::Color(s) if s.rgb == [0x16, 0x18, 0x1d]));
     run(&mut app, "right,right,shift+right,tab,end,tab,home");
     let Mode::Color(state) = &app.mode else {
         panic!("colour editor expected");
     };
-    assert_eq!(state.rgb, [0x0c + 2 + 16, 255, 0]);
+    assert_eq!(state.rgb, [0x16 + 2 + 16, 255, 0]);
     run(&mut app, "enter");
-    assert_eq!(app.store.plain(setting("colors", "background")), "#1eff00");
+    assert_eq!(app.store.plain(setting("colors", "background")), "#28ff00");
     run(&mut app, "enter,tab,tab,tab,ctrl+u,text:#336699,enter");
     assert_eq!(app.store.plain(setting("colors", "background")), "#336699");
     run(&mut app, "enter,tab,tab,tab,ctrl+u,text:zz,esc");
@@ -375,7 +375,7 @@ fn navigation_between_sidebar_and_panel() {
     run(&mut app, "tab,j,j");
     assert_eq!(app.cats[app.cat].label(), "Window");
     run(&mut app, "l,end");
-    assert_eq!(app.sel, 2);
+    assert_eq!(app.sel, 3);
     run(&mut app, "home,left");
     // Rows 0 is a slider here, so left adjusts instead of leaving the panel.
     assert!(app.store.is_dirty());
@@ -634,8 +634,8 @@ fn long_lists_scroll_to_keep_the_selection_visible() {
     let list = app.layout().unwrap().list;
     run(&mut app, "end");
     app.render();
-    assert_eq!(app.sel, 26);
-    assert!(app.scroll + list.h > 26 && app.scroll <= 26);
+    assert_eq!(app.sel, 27);
+    assert!(app.scroll + list.h > 27 && app.scroll <= 27);
     run(&mut app, "home");
     app.render();
     assert_eq!(app.scroll, 0);
