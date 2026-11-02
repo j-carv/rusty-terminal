@@ -1084,6 +1084,19 @@ Objetos GDI/USER de verdade só no Windows real (`cargo test --test stress_windo
 
 **Gate**: o núcleo roda ~45 s (debug, 4 threads) em cada alvo (a memória só é medida fora do Windows: a biblioteca instala o alocador próprio de `sys/alloc.rs` lá e o binário de teste não pode ter dois); a janela ~110 s sob o Wine (cada teste 4 a 15 s). `scripts/stress.sh` roda tudo em tamanho cheio.
 
+## Imagens inline na plataforma (GDI)
+
+Desenho dos placements do núcleo (`core/graphics`) com GDI, em `src/platform/render/images.rs`:
+
+- Cada placement visível é escalado **uma vez** para o tamanho em pixels (`scaled_bgra`, premultiplicado) e guardado num DIB section; o desenho usa `AlphaBlend` de `msimg32.dll`, carregado em tempo de execução (`src/sys/msimg32.rs`; sem a exportação, nenhuma imagem é desenhada e o resto segue). Cache limitado a 64 MiB de pixels, o menos usado sai primeiro; cópias de placements que saíram da grade são liberadas ao redesenhar a grade, e as de lojas descartadas (painel ou aba fechados) em `reap_images`, no pintar.
+- Por linha: z < 0 vai **sob o texto** (a linha recebe o fundo, depois a imagem, depois o texto; as células com o fundo comum são desenhadas sem fundo, `SetBkMode(TRANSPARENT)`, para a imagem aparecer; células com outra cor de fundo a cobrem, como no kitty). z >= 0 vai **sobre** o texto. Tudo recortado às células da linha, então painéis (splits, abas) e o padding não recebem desenho alheio.
+- Sem imagens: nenhuma alocação (o DC e o cache nascem vazios). Tamanho do `.exe`: 892 928 -> 927 232 bytes (+34 304, +3,8%; `check-size` avisa acima de 900 KiB, o limite de 1 MiB segue).
+- Tamanho da célula: o núcleo recebe `set_cell_pixels` em `apply_pane_geometry` (todos os painéis, os estacionados também), então `CSI 14 t` / `CSI 16 t` e os placements usam a célula real. Em `--screenshot` o renderer é criado antes da sessão.
+- `--screenshot` aceita `RTERM_SCREENSHOT_FEED=<arquivo>`: os bytes do arquivo entram no terminal antes da captura (o conhost do Wine não repassa APC/DCS de forma confiável, então é assim que as imagens entram nos testes e nas capturas; mesmo caminho de render).
+- Testes: `tests/screenshot.rs` (kitty PNG sobre o texto, kitty PNG sob o texto com texto por cima, sixel; PNG escrito à mão em `tests/support/png.rs`), `tests/window_images.rs` (as mesmas imagens na janela real, lidas de volta do DC da janela: o caminho da superfície de janela, não o DIB), `tests/stress_window.rs` (`images_in_tabs_that_open_and_close_in_a_loop_give_their_copies_back`: abas com imagens que abrem e fecham; GDI/USER/handles conferidos quando o sistema os informa), e testes unitários do recorte. Conferido: trocar a condição do fundo transparente faz `screenshot_draws_kitty_images...` falhar em "the image under the text shows through empty cells".
+- Capturas: `docs/screenshots/ui-images-kitty.png` e `ui-images-sixel.png` (`--screenshot` com o feed; a imagem do sixel usa P2=1, fundo transparente).
+- Pendências: validar no Windows real (sobreposição com a sombra do DWM, DPI misto, `AlphaBlend` com o driver de vídeo real); o cursor de bloco é desenhado antes das imagens com z >= 0 (uma imagem sobre o cursor o esconde); os glifos desenhados pelo próprio Rusty (caixas, blocos) são retângulos da cor misturada entre fundo e texto, sem alfa; sobre uma imagem sob o texto as bordas antialiasadas desses glifos ficam com a cor do fundo do tema.
+
 ## Paridade Windows (scripts PowerShell, log de falhas, roteiro de validação)
 
 Objetivo: o gate e os benchmarks do Windows nativo fazem **os mesmos passos, limiares e saídas** que os `.sh` (Linux + Wine), para

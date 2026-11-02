@@ -1461,6 +1461,91 @@ fn opening_and_closing_tabs_and_splits_in_a_loop_releases_everything() {
 }
 
 // ---------------------------------------------------------------------------------------
+// 3b. Inline images in tabs that come and go
+// ---------------------------------------------------------------------------------------
+
+#[path = "support/png.rs"]
+mod png;
+
+/// Every tab gets the inline images of `png::image_feed` (cached copies of them are made on
+/// screen), the tabs are closed again and the copies must be given back: the GDI objects, the
+/// handles and the memory of the window go back to their level before the loop.
+#[test]
+fn images_in_tabs_that_open_and_close_in_a_loop_give_their_copies_back() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    let mut spec = Spec::new(LONG);
+    spec.feed = true;
+    let mut rig = Rig::start(spec);
+    let tabs = scale(8, 30);
+    let rounds = scale(2, 3);
+    let image = png::image_feed();
+    // Warm-up: libraries, the first tab and the first copies of the images.
+    rig.key(F13);
+    rig.expect("tab opened: count=2");
+    rig.feed(0, &image);
+    rig.key(F14);
+    rig.expect("tab closed: count=1");
+    std::thread::sleep(Duration::from_millis(1000));
+    let base = rig.resources();
+    eprintln!("baseline: {base:?}");
+    for round in 0..rounds {
+        for k in 0..tabs {
+            rig.key(F13);
+            let line = rig.expect("tab opened:");
+            assert_eq!(field(&line, "count"), 2 + k, "round {round}");
+            rig.feed(0, &image);
+        }
+        rig.assert_healthy(&format!("round {round}, {tabs} tabs with images"));
+        for k in (0..tabs).rev() {
+            rig.key(F14);
+            let line = rig.expect("tab closed:");
+            assert_eq!(field(&line, "count"), 1 + k, "round {round}");
+        }
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    let after = rig.resources();
+    eprintln!("after {rounds} rounds of {tabs} tabs with images: {after:?}");
+    if base.gdi > 0 {
+        assert!(
+            after.gdi <= base.gdi + 5,
+            "GDI objects: {} -> {}",
+            base.gdi,
+            after.gdi
+        );
+    }
+    if base.user > 0 {
+        assert!(
+            after.user <= base.user + 5,
+            "USER objects: {} -> {}",
+            base.user,
+            after.user
+        );
+    }
+    if base.handles > 0 {
+        assert!(
+            after.handles <= base.handles + 10,
+            "handles: {} -> {}",
+            base.handles,
+            after.handles
+        );
+    }
+    assert!(
+        after.private_kb <= base.private_kb + 24 * 1024,
+        "memory kept: {} KB -> {} KB",
+        base.private_kb,
+        after.private_kb
+    );
+    rig.assert_healthy("after the loop");
+    let status = rig.close_and_wait();
+    assert!(status.success(), "status: {status:?}");
+}
+
+// ---------------------------------------------------------------------------------------
 // 4. Children that die
 // ---------------------------------------------------------------------------------------
 
