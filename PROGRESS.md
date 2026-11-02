@@ -168,3 +168,15 @@ Feito fora da ordem, sem ligar à janela (que vem no M5). Arquivos: `src/core/se
 - `Selection::{start(grid,pos,mode), update(grid,pos), extend(grid,pos), select_all, clear, validate(grid), is_active, is_empty, mode, range, col_range(line), contains(pos), text(grid, LineEnding), set_word_separators}`; modos `Simple/Word/Line/Block`; livres: `word_at`, `line_at`, `url_at`, `hyperlink_at` (OSC 8 -> URI), `hyperlink_span`. `extend` (Shift+clique) move a ponta mais próxima e mantém a outra (em bloco, o canto oposto). `text` junta linhas com soft-wrap sem quebra, apara brancos finais das linhas duras, pula spacers/fillers, mantém clusters; `LineEnding::{Lf, CrLf}`.
 - Sobrevive a rolagem e saída nova (coordenadas absolutas). `validate` limpa quando linhas foram descartadas, quando `resize_epoch` mudou (resize ou `reflow_step`; decisão: limpar em vez de remapear), quando a tela principal/alternativa foi trocada ou quando o texto de uma linha selecionada ainda na tela mudou (estilo sozinho não conta).
 - Lacunas conhecidas: sem regex nem seleção por semântica de shell; `url_at` só reconhece http/https/file/www; linha lógica com mais de 512 linhas de tela é juntada em pedaços; linhas abaixo da janela que não cabem num resize são descartadas (só células em branco coloridas na prática); linhas de histórico ainda pendentes de `reflow_step` aparecem cortadas/completadas na largura nova.
+
+
+## Interface moderna (pedido do usuário)
+
+Prioridade do usuário: janela moderna e bonita (Fluent, escura, calma). Especificação em `docs/DESIGN.md`.
+
+- [x] (a) Spec + geometria pura: `docs/DESIGN.md`, `src/core/chrome.rs` (faixa de título, abas com overflow, hit-test, bordas de redimensionar, padding, `grid_fit`, scrollbar overlay, reordenação de abas, `ellipsize`) e `src/core/chrome/palette.rs` (paletas Rusty Dark/Light com contraste WCAG testado). As paletas ainda não são temas embutidos: registrar em `config.rs` quando estiver livre.
+- [ ] (b) Moldura própria + tema + padding + scrollbar desenhados na janela (`WM_NCCALCSIZE`, `HTMAXBUTTON`, DWM, fonte Cascadia).
+- [ ] (c) Abas (M7) na faixa de título.
+- [ ] (d) Visual dos splits (M8): divisória de 1 px, borda de foco de acento.
+- [ ] (e) Caixa de busca (M6 UI).
+- [ ] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`.
