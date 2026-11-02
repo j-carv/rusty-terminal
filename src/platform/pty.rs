@@ -15,6 +15,7 @@
 //!    of hanging the UI;
 //! 4. close the remaining handles (input pipe, output read end, process).
 
+use crate::core::chan::{self as mpsc, Receiver, RecvTimeoutError};
 use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
 use crate::sys::{last_error, to_wide, OwnedHandle};
 use std::ffi::{c_void, OsString};
@@ -22,7 +23,6 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
