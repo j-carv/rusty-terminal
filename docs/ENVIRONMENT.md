@@ -99,14 +99,15 @@ perde ~15% de vazão e economiza ~80 KB.
 
 Ícone, manifesto e versão entram no `.exe` sem `windres`, `rc.exe` nem crates:
 
-- `build.rs` (só quando o alvo é Windows) lê `res/rterm.ico` e `res/rterm.manifest`, monta um **objeto COFF** com uma seção
+- `build.rs` (só quando o alvo é Windows) lê `res/rterm-rusted.ico`, `res/rterm-forged.ico` e `res/rterm.manifest`, monta um **objeto COFF** com uma seção
   `.rsrc` (árvore de diretórios de recursos: `RT_ICON`, `RT_GROUP_ICON`, `RT_MANIFEST`, `RT_VERSION`) em `OUT_DIR/rterm_res.o`
   (`.obj` no MSVC) e o entrega ao linker só para o binário (`cargo:rustc-link-arg-bins`). O gerador é `build/rsrc.rs`
   (incluído por `#[path]`), cada `OffsetToData` leva uma relocação `ADDR32NB` contra o símbolo da seção.
 - GNU ld (`x86_64-pc-windows-gnu`, validado aqui) e `link.exe` (MSVC, **ainda não validado**: não há alvo MSVC neste container)
   aceitam o objeto como arquivo de entrada comum. Também há suporte a `aarch64` e `x86` (constantes de relocação), sem teste.
 - `res/rterm.manifest` tem o placeholder `@VERSION@` (versão do crate com 4 campos). A versão em `RT_VERSION` vem de `CARGO_PKG_VERSION`.
-- O ícone é reproduzível: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon b res/rterm.ico [preview.png] [sheet.png]` (`b` = variante escolhida; `a` e `c` são alternativas).
+- **Dois ícones embutidos.** `RT_GROUP_ICON` **1 = rusted** (variante `a`, padrão; é o que o Explorer, a barra de tarefas do `.exe` e atalhos com índice 0 usam, e `LoadIconW(hinst, MAKEINTRESOURCE(1))`) e **2 = forged** (variante `b`, atalhos com índice 1). Membros `RT_ICON`: 1..=6 (rusted) e 7..=12 (forged), 16/20/24/32/48/256 px cada. Para trocar o ícone da janela em execução: `LoadImageW(hinst, MAKEINTRESOURCE(1 ou 2), IMAGE_ICON, cx, cy, 0)` + `WM_SETICON` (`ICON_BIG` e `ICON_SMALL`), a partir da chave de config `[window] icon = rusted | forged` (padrão rusted); atalhos e menu de contexto usam `rterm.exe,0` (rusted) ou `rterm.exe,1` (forged).
+- Os ícones são reproduzíveis: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon a res/rterm-rusted.ico && /tmp/gen_icon b res/rterm-forged.ico` (opcionais depois do `.ico`: `preview.png` e `sheet.png`; `c` é uma alternativa não embutida).
   O `.ico` é commitado, o build nunca roda o gerador.
 - `tests/resources.rs`: testes puros (rodam em qualquer alvo; reconstroem o objeto e o percorrem campo a campo) e testes
   `#[cfg(windows)]` (sob Wine no gate) que abrem o `rterm.exe` com `LoadLibraryExW(AS_DATAFILE)`, `FindResourceW`, `LoadImageW`

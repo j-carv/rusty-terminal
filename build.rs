@@ -1,7 +1,7 @@
 //! Build script, no dependencies. Two jobs:
 //!
 //! 1. Generates `$OUT_DIR/width_table.rs` from the vendored Unicode 16.0.0 data files in `data/`.
-//! 2. On Windows targets, compiles `res/` (icon, manifest, version info) into a COFF object with
+//! 2. On Windows targets, compiles `res/` (two icons, manifest, version info) into a COFF object with
 //!    a `.rsrc` section (`build/rsrc.rs`) and hands it to the linker for the binary only. This
 //!    needs neither `windres` nor `rc.exe`, so it works with GNU ld and with MSVC `link.exe`.
 //!
@@ -70,7 +70,12 @@ fn main() {
 
 /// Builds `$OUT_DIR/rterm_res.{o,obj}` from `res/` and links it into the binaries.
 fn embed_resources(manifest_dir: &Path, out: &Path) {
-    for f in ["res/rterm.ico", "res/rterm.manifest", "Cargo.toml"] {
+    for f in [
+        "res/rterm-rusted.ico",
+        "res/rterm-forged.ico",
+        "res/rterm.manifest",
+        "Cargo.toml",
+    ] {
         println!("cargo:rerun-if-changed={f}");
     }
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
@@ -87,10 +92,15 @@ fn embed_resources(manifest_dir: &Path, out: &Path) {
     let dotted = version.map(|n| n.to_string()).join(".");
 
     let mut res = rsrc::Resources::default();
-    let ico = fs::read(manifest_dir.join("res/rterm.ico")).expect("read res/rterm.ico");
-    // Group id 1: the lowest group icon is the one Explorer shows for the executable, and
-    // `LoadIconW(hinstance, MAKEINTRESOURCE(1))` finds it for the window class.
-    res.add_icon(1, &ico).expect("res/rterm.ico");
+    // Group id 1 (RT_ICON 1..=6) is the default "rusted" icon: the lowest group icon is the one
+    // Explorer shows for the executable, and `LoadIconW(hinstance, MAKEINTRESOURCE(1))` finds it
+    // for the window class. Group id 2 (RT_ICON 7..=12) is the "forged" alternative.
+    for (group, first, file) in [(1, 1, "rterm-rusted.ico"), (2, 7, "rterm-forged.ico")] {
+        let path = format!("res/{file}");
+        let ico = fs::read(manifest_dir.join(&path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+        res.add_icon(group, first, &ico)
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
     let manifest = fs::read_to_string(manifest_dir.join("res/rterm.manifest"))
         .expect("read res/rterm.manifest")
         .replace("@VERSION@", &dotted);

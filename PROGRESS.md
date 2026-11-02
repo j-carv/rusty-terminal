@@ -176,8 +176,9 @@ Feito fora da ordem, sem tocar em `src/`. Arquivos: `build.rs`, `build/rsrc.rs`,
 
 - [x] Compilador de recursos sem crates e sem ferramentas externas (`build/rsrc.rs` -> objeto COFF `.rsrc`, ligado só ao binário)
 - [x] Manifesto: DPI per-monitor v2 (`dpiAwareness` + `dpiAware true/pm`), `activeCodePage` UTF-8, Windows 10/11, `asInvoker`
-- [x] Ícone `res/rterm.ico` (16, 20, 24, 32, 48 e 256 px PNG; ~63 KB) e gerador reproduzível `scripts/icon/gen_icon.rs`
+- [x] Ícone (agora `res/rterm-*.ico`, ver M12.5) (16, 20, 24, 32, 48 e 256 px PNG; ~63 KB) e gerador reproduzível `scripts/icon/gen_icon.rs`
 - [x] M12.4: ícone novo "ferro forjado" (variante `b`, marca original, sem logo/letra/animal de terceiros): placa escura com brilho de brasa, borda ferrugem e prompt `>_` em branco-quente com bloom; 16 a 32 px sem textura e com o prompt alinhado ao pixel. Variantes `a` (placa oxidada com rebites) e `c` (laranja chapado) ficam no gerador. O PNG de 256 px usa filtros adaptativos + deflate com Huffman dinâmico próprio
+- [x] M12.5: **dois ícones embutidos**. `RT_GROUP_ICON` 1 = rusted (variante `a`, padrão; Explorer/barra de tarefas/atalhos `rterm.exe,0`), 2 = forged (variante `b`; `rterm.exe,1`); `RT_ICON` 1..=6 e 7..=12. `res/rterm.ico` removido (`res/rterm-rusted.ico`, `res/rterm-forged.ico`). Ícones: grupo 1 = rusted (padrão), grupo 2 = forged; o terminal troca o ícone da janela com `LoadImageW` + `WM_SETICON` ICON_BIG/ICON_SMALL a partir da chave de config `[window] icon = rusted | forged`, padrão rusted; atalhos/menu de contexto usam `rterm.exe,0` ou `rterm.exe,1` (a troca em `src/` é de outro engenheiro). `Resources::add_icon(group, first_icon_id, ico)`
 - [x] `RT_VERSION` (ProductName "Rusty", FileDescription "Rusty terminal", versão de `CARGO_PKG_VERSION`)
 - [x] `tests/resources.rs` (puros + Wine: `FindResourceW`, `LoadImageW` 16..256, `VerQueryValueW`)
 - [x] `scripts/install.ps1` / `uninstall.ps1` (cópia, menu de contexto nas 3 chaves, atalhos `.lnk` escritos byte a byte sem COM, PATH opcional, idempotentes; só ASCII + modo estrito)
