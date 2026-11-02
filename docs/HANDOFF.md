@@ -217,6 +217,12 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **`main` atualizada (2026-11-02, pedido do usuário):** `main` foi avançada (fast-forward) até `3b4171f` = tudo da branch de integração
   `claude/rusty-terminal-handoff-5tehp2` (249 commits; gate completo verde em `c81b77c`, depois só docs). A partir daqui: trabalho novo na branch de integração
   (ou numa branch nova a partir da `main`), merge na `main` por fast-forward depois do gate verde; tags de release saem da `main`.
+- **PEDIDO DO USUÁRIO (2026-11-02): colar imagem com Ctrl+V.** Ao colar, imagem na área de transferência (CF_DIB/CF_DIBV5/formato "PNG") ou arquivo(s) de imagem (CF_HDROP)
+  deve ser **renderizada inline** (colocação na posição do cursor, reaproveitando `core::graphics`: rola com o texto, vai ao scrollback, respeita `[graphics] memory_mb`) em vez de colar o caminho como texto.
+  Texto e arquivos que não são imagem seguem colando como hoje. Decodificação: GDI+ **flat API** carregado dinamicamente (`gdiplus.dll`, sem COM; JPEG/GIF/PNG/BMP/TIFF sem aumentar o `.exe`) e,
+  como fallback, o decodificador PNG/BMP próprio. Opção `[paste] images = inline | path | both` (padrão `inline` = só mostra, não envia nada ao programa; `path` = cola o caminho como hoje;
+  `both` = mostra e cola o caminho; para bitmap sem arquivo, `path`/`both` salvam `%TEMP%\Rusty\paste-<ts>.png`). Chave no config + schema do rusty-config + docs. Limites: imagem só na tela, o programa não a recebe.
+  **PRÉ-REQUISITO: passe de tamanho do `rterm.exe`** (1.035.776 bytes na fase 2a dos mods, limite 1.048.576) antes de acrescentar código. Rodar depois dos mods na janela.
 - **TODO pequeno (bug de teste):** os testes `tests/window.rs`/`tests/tabs.rs` usam `ping.exe ... >nul)` dentro de `cmd /c "..."`; sob o Wine o `cmd`
   cria um arquivo chamado `nul)` no diretório de trabalho (removido do repo em 2026-11-02). Trocar por `>nul )` ou `>NUL 2>&1 )` e adicionar `nul)` ao `.gitignore`.
 - **Estado em 2026-11-02 21:15 UTC (sessão 3):** branch de integração `claude/rusty-terminal-handoff-5tehp2` @ `c81b77c` com gate completo verde (15 passos): win32-input-mode, paridade Windows + crash log,
