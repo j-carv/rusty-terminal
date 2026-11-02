@@ -74,6 +74,8 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
 - M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB.
+- Gate: `scripts/lib.sh` usa um prefixo do Wine por checkout (`target/wineprefix`, criado na 1ª vez em ~10 s), então
+  worktrees em paralelo não colidem; ainda é preciso `CHECK_DISPLAY` diferente por gate paralelo.
 - M12.5: dois ícones embutidos — `RT_GROUP_ICON` 1 = enferrujado (`res/rterm-rusted.ico`, padrão, `RT_ICON` 1..6) e
   2 = forjado (`res/rterm-forged.ico`, `RT_ICON` 7..12); atalhos usam índice 0/1; `.exe` 728 KB. Falta a troca em tempo de
   execução (`[window] icon`, `LoadImageW` + `WM_SETICON`) no UI.2 e `-Icon` no instalador.
@@ -95,9 +97,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
   one-shot, focus events, print `m5-selection.png`. Display 106.
-- **Prefixo do Wine por checkout** (Haiku `xhigh`): `scripts/lib.sh` exporta `WINEPREFIX=<checkout>/target/wineprefix`;
-  testes de janela colidiam entre worktrees (`FindWindowW` pela classe num wineserver compartilhado). Até entrar, rodar o
-  gate com `WINEPREFIX=<checkout>/target/wineprefix-main` exportado. Display 112.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
 M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
