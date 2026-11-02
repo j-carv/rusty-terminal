@@ -1,6 +1,6 @@
 Windows Registry Editor Version 5.00
 
-; Remove o menu 'Abrir Rusty aqui' (o que rusty-context-menu.reg criou).
+; Removes the 'Open in Rusty' menu that rusty-context-menu.reg created.
 
 [-HKEY_CURRENT_USER\Software\Classes\Directory\shell\Rusty]
 

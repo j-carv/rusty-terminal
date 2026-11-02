@@ -5,10 +5,12 @@
 .DESCRIPTION
   Creates, all under the current user:
     - %LOCALAPPDATA%\Programs\Rusty\rterm.exe (and a copy of uninstall.ps1)
-    - Explorer context menu "Abrir Rusty aqui" on folders, folder background and drives
+    - Explorer context menu "Open in Rusty" on folders, folder background and drives
       (HKCU\Software\Classes\{Directory,Directory\Background,Drive}\shell\Rusty)
     - Start Menu shortcut "Rusty.lnk" (and Desktop with -Desktop)
-    - optionally the install folder in the user PATH (-AddToPath)
+    - the Unix commands: bin\rusty-utils.exe plus a hard link (copy as fallback) per command
+      (ls.exe, grep.exe, ...) and rusty-unix.ps1, the PowerShell alias override script
+    - optionally the install and bin folders in the user PATH (-AddToPath)
   Running it again is safe: every step overwrites what a previous run created.
   scripts\uninstall.ps1 removes everything this script creates.
 
@@ -36,6 +38,12 @@
 
 .PARAMETER NoStartMenu
   Skips the Start Menu shortcut.
+
+.PARAMETER UtilsSource
+  Path of rusty-utils.exe. Default: next to this script, then the usual cargo output folders.
+
+.PARAMETER NoUtils
+  Skips the Unix commands.
 #>
 [CmdletBinding()]
 param(
@@ -46,7 +54,9 @@ param(
     [switch]$Desktop,
     [switch]$AddToPath,
     [switch]$NoContextMenu,
-    [switch]$NoStartMenu
+    [switch]$NoStartMenu,
+    [string]$UtilsSource,
+    [switch]$NoUtils
 )
 
 Set-StrictMode -Version Latest
@@ -55,7 +65,7 @@ $ErrorActionPreference = 'Stop'
 # ----------------------------------------------------------------------------------------------
 # Constants. The values below are also read by scripts/install-check.py (keep the format).
 
-$MenuText = 'Abrir Rusty aqui'
+$MenuText = 'Open in Rusty'
 $MenuKeyName = 'Rusty'
 $MenuSubKeys = @(
     'Software\Classes\Directory\shell',
@@ -83,7 +93,7 @@ function Write-Step([string]$Text) {
 function Find-Source {
     if ($Source) {
         if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
-            throw "Arquivo nao encontrado: $Source"
+            throw "Not found: $Source"
         }
         return (Resolve-Path -LiteralPath $Source).ProviderPath
     }
@@ -98,7 +108,7 @@ function Find-Source {
     foreach ($c in $candidates) {
         if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
     }
-    throw 'rterm.exe nao encontrado. Rode "cargo build --release" ou passe -Source <caminho>.'
+    throw 'rterm.exe not found. Run "cargo build --release" or pass -Source <path>.'
 }
 
 # Name of the shell program the context menu starts.
@@ -140,7 +150,7 @@ function Install-ContextMenu([string]$Exe, [string]$ShellName) {
             $cmdKey.Close()
         }
     }
-    Write-Step "Menu de contexto: '$MenuText' ($ShellName)"
+    Write-Step "Context menu: '$MenuText' ($ShellName)"
 }
 
 # ---- .lnk writer (MS-SHLLINK, no COM) --------------------------------------------------------
@@ -225,7 +235,7 @@ function New-LnkBytes([string]$Target, [string]$WorkDir, [string]$IconPath, [int
 function Install-Shortcut([string]$Path, [string]$Exe) {
     $bytes = New-LnkBytes $Exe (Split-Path -Parent $Exe) $Exe 0
     [System.IO.File]::WriteAllBytes($Path, $bytes)
-    Write-Step "Atalho: $Path"
+    Write-Step "Shortcut: $Path"
 }
 
 # ---- user PATH -------------------------------------------------------------------------------
@@ -262,7 +272,7 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
         # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG
         [void][RustyInstall.Native]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
     } catch {
-        Write-Warning 'Nao foi possivel avisar o Explorer da mudanca no PATH; abra uma nova sessao para enxerga-la.'
+        Write-Warning 'Could not notify Explorer of the PATH change.'
     }
 }
 
@@ -271,13 +281,72 @@ function Add-ToUserPath([string]$Dir) {
     $wanted = $Dir.TrimEnd('\')
     foreach ($e in $entries) {
         if ($e.TrimEnd('\') -ieq $wanted) {
-            Write-Step 'PATH: ja contem a pasta do Rusty'
+            Write-Step "PATH: already has $Dir"
             return
         }
     }
     Set-UserPathRaw ((@($entries) + $Dir) -join ';')
     Send-EnvironmentChange
-    Write-Step "PATH do usuario: adicionado $Dir"
+    Write-Step "PATH: added $Dir"
+}
+
+# ---- Unix commands (rusty-utils) -------------------------------------------------------------
+
+$UtilsExeName = 'rusty-utils.exe'
+$BinDirName = 'bin'
+$AliasScriptName = 'rusty-unix.ps1'
+
+function Find-UtilsSource {
+    if ($UtilsSource) {
+        if (-not (Test-Path -LiteralPath $UtilsSource -PathType Leaf)) {
+            throw "Not found: $UtilsSource"
+        }
+        return (Resolve-Path -LiteralPath $UtilsSource).ProviderPath
+    }
+    $root = Split-Path -Parent $PSScriptRoot
+    $candidates = @(
+        (Join-Path $PSScriptRoot $UtilsExeName),
+        (Join-Path $root $UtilsExeName),
+        (Join-Path $root "target\release\$UtilsExeName"),
+        (Join-Path $root "target\x86_64-pc-windows-msvc\release\$UtilsExeName"),
+        (Join-Path $root "target\x86_64-pc-windows-gnu\release\$UtilsExeName")
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
+    }
+    return $null
+}
+
+# Copies rusty-utils.exe to bin\ and creates one hard link (or copy) per command next to it.
+function Install-Utils([string]$Source, [string]$Dir) {
+    $bin = Join-Path $Dir $BinDirName
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    $exe = Join-Path $bin $UtilsExeName
+    $same = (Test-Path -LiteralPath $exe) -and ((Resolve-Path -LiteralPath $exe).ProviderPath -ieq $Source)
+    if (-not $same) {
+        try {
+            Copy-Item -LiteralPath $Source -Destination $exe -Force
+        } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+            throw "Cannot overwrite $exe (in use?): $($_.Exception.Message)"
+        }
+    }
+    $names = @(& $exe --list)
+    foreach ($n in $names) {
+        $link = Join-Path $bin "$n.exe"
+        try {
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+            New-Item -ItemType HardLink -Path $link -Target $exe | Out-Null
+        } catch {
+            Copy-Item -LiteralPath $exe -Destination $link -Force
+        }
+    }
+    foreach ($candidate in @((Join-Path (Split-Path -Parent $PSScriptRoot) "utils\shell\$AliasScriptName"), (Join-Path $PSScriptRoot $AliasScriptName))) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            Copy-Item -LiteralPath $candidate -Destination (Join-Path $Dir $AliasScriptName) -Force
+            break
+        }
+    }
+    Write-Step "Unix commands: $($names.Count) in $bin"
 }
 
 # ----------------------------------------------------------------------------------------------
@@ -285,7 +354,7 @@ function Add-ToUserPath([string]$Dir) {
 
 $src = Find-Source
 $dest = Join-Path $InstallDir 'rterm.exe'
-Write-Host "Instalando Rusty em $InstallDir"
+Write-Host "Installing Rusty to $InstallDir"
 
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 $sameFile = (Test-Path -LiteralPath $dest) -and ((Resolve-Path -LiteralPath $dest).ProviderPath -ieq $src)
@@ -293,10 +362,10 @@ if (-not $sameFile) {
     try {
         Copy-Item -LiteralPath $src -Destination $dest -Force
     } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
-        throw "Nao foi possivel sobrescrever $dest. Feche o Rusty e rode de novo. ($($_.Exception.Message))"
+        throw "Cannot overwrite $dest (is Rusty running?): $($_.Exception.Message)"
     }
 }
-Write-Step "Copiado: $dest"
+Write-Step "Copied: $dest"
 
 $uninstallSrc = Join-Path $PSScriptRoot 'uninstall.ps1'
 if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {
@@ -312,8 +381,18 @@ if (-not $NoStartMenu) {
 if ($Desktop) {
     Install-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk') $dest
 }
+$utilsSrc = $null
+if (-not $NoUtils) {
+    $utilsSrc = Find-UtilsSource
+    if ($utilsSrc) {
+        Install-Utils $utilsSrc $InstallDir
+    } else {
+        Write-Warning 'rusty-utils.exe not found; Unix commands skipped.'
+    }
+}
 if ($AddToPath) {
     Add-ToUserPath $InstallDir
+    if ($utilsSrc) { Add-ToUserPath (Join-Path $InstallDir $BinDirName) }
 }
 
-Write-Host 'Pronto. Para remover: scripts\uninstall.ps1 (ou uninstall.ps1 na pasta de instalacao).'
+Write-Host 'Done.'

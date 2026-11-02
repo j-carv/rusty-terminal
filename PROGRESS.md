@@ -357,4 +357,4 @@ Não mexe em `src/` (a integração no terminal está descrita no fim desta seç
 - [ ] Grupo 2: `grep` (regex próprio, Pike VM) `sort uniq cut tr tee nl rev`
 - [ ] Grupo 3: `find xargs du df ln stat date tree`
 - [ ] Grupo 4: `diff sed less`
-- [ ] Instalação: `install.ps1`/`uninstall.ps1` (hard links em `bin\`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`
+- [x] Instalação (M13.2): `install.ps1`/`uninstall.ps1` (hard links em `bin\`, `-NoUtils`, `-UtilsSource`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`; menu do Explorer "Open in Rusty", mensagens dos scripts em inglês

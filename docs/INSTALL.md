@@ -5,7 +5,7 @@ Instalação por usuário: não precisa de administrador e não usa COM. Tudo qu
 
 ## Instalar
 
-1. Compile (ou use um `rterm.exe` já pronto): `cargo build --release`. O ícone, o manifesto e a versão já vão dentro do `.exe`
+1. Compile (ou use um `rterm.exe` e um `rusty-utils.exe` já prontos): `cargo build --release --workspace`. O ícone, o manifesto e a versão já vão dentro do `.exe`
    (ver `docs/ENVIRONMENT.md`).
 2. Na raiz do repositório, num PowerShell:
 
@@ -23,7 +23,9 @@ Opções do `install.ps1`:
 | `-InstallDir <pasta>` | Destino. Padrão: `%LOCALAPPDATA%\Programs\Rusty`. |
 | `-Shell auto\|pwsh\|powershell\|cmd` | Shell aberto pelo menu de contexto. `auto` escolhe `pwsh`, depois `powershell`, depois `cmd`. |
 | `-Desktop` | Cria também o atalho na Área de Trabalho. |
-| `-AddToPath` | Acrescenta a pasta de instalação ao PATH do usuário (para digitar `rterm` em qualquer terminal ou no Win+R). |
+| `-AddToPath` | Acrescenta a pasta de instalação e `bin\` ao PATH do usuário (para digitar `rterm`, `ls`, `grep`... em qualquer terminal ou no Win+R). |
+| `-UtilsSource <caminho>` | `rusty-utils.exe` a instalar. Padrão: ao lado do script, depois as pastas `target\...\release`. |
+| `-NoUtils` | Não instala os comandos Unix. |
 | `-NoContextMenu`, `-NoStartMenu` | Pulam o menu de contexto / o atalho do Menu Iniciar. |
 
 O script é idempotente: rodar de novo sobrescreve o que a execução anterior criou (use para atualizar o `.exe`; se o Rusty
@@ -34,10 +36,11 @@ estiver aberto o script avisa para fechá-lo).
 | Item | Local |
 | --- | --- |
 | Programa | `%LOCALAPPDATA%\Programs\Rusty\rterm.exe` e `uninstall.ps1` (cópia, para desinstalar sem o repositório) |
-| Menu "Abrir Rusty aqui" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
+| Menu "Open in Rusty" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
+| Comandos Unix | `%LOCALAPPDATA%\Programs\Rusty\bin\rusty-utils.exe` e um **hard link** por comando (`ls.exe`, `grep.exe`...; se o volume não aceitar, cópias), mais `%LOCALAPPDATA%\Programs\Rusty\rusty-unix.ps1` (ver `docs/UNIX.md`) |
 | Atalho do Menu Iniciar | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Rusty.lnk` |
 | Atalho da Área de Trabalho (`-Desktop`) | `Rusty.lnk` na pasta Desktop do usuário (respeita OneDrive) |
-| PATH (`-AddToPath`) | valor `Path` em `HKCU\Environment` (mantido como `REG_EXPAND_SZ`) |
+| PATH (`-AddToPath`) | valor `Path` em `HKCU\Environment` (mantido como `REG_EXPAND_SZ`): a pasta de instalação e `bin\` |
 
 Os atalhos `.lnk` são escritos byte a byte seguindo o MS-SHLLINK (cabeçalho + `LinkInfo` com `LocalBasePath` + nome, pasta de
 trabalho e ícone em UTF-16), sem `WScript.Shell`. Não há `LinkTargetIDList`; o Shell a reconstrói a partir do `LinkInfo`.
@@ -65,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 ```
 
 (ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
-Menu Iniciar e da Área de Trabalho, a entrada do PATH, `rterm.exe` e `uninstall.ps1` da pasta de instalação (a pasta só se
+Menu Iniciar e da Área de Trabalho, as entradas do PATH, os comandos Unix (`bin\`, `rusty-unix.ps1`), `rterm.exe` e `uninstall.ps1` da pasta de instalação (a pasta só se
 ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido se foi usado na instalação (exceto
 ao rodar a cópia instalada). Arquivos de configuração do usuário não são tocados.
 
@@ -78,7 +81,7 @@ Para quem prefere não rodar PowerShell: dê duplo clique em `scripts\rusty-cont
 - Os caminhos usam `%LOCALAPPDATA%`, que só é expandido em valores `REG_EXPAND_SZ`; por isso `Icon` e `command` estão como
   `hex(2):` (UTF-16 em hexadecimal). Não edite à mão: rode `python3 -I scripts/install-check.py --write` para regenerar
   (ele também confere que o conteúdo bate com o `install.ps1`).
-- Os `.reg` não criam atalhos, não copiam o `.exe` e não mexem no PATH; para isso use o `install.ps1`.
+- Os `.reg` não criam atalhos, não copiam o `.exe`, não instalam os comandos Unix e não mexem no PATH; para isso use o `install.ps1`.
 - Para outro shell edite o texto de `command` ou use `install.ps1 -Shell`.
 
 ## Terminal padrão do Windows 11 (não suportado)
@@ -94,7 +97,7 @@ Alternativas que funcionam sem COM:
 
 - **Menu Iniciar / pesquisa**: digite "Rusty" e abra; clique com o botão direito e "Fixar na barra de tarefas" (ou "Fixar em
   Iniciar") para ter o ícone sempre à mão e abrir com Win+<número>.
-- **"Abrir Rusty aqui"** no Explorer (pastas, fundo de pasta e discos), que cobre o uso mais comum do terminal padrão.
+- **"Open in Rusty"** no Explorer (pastas, fundo de pasta e discos), que cobre o uso mais comum do terminal padrão.
 - **`-AddToPath`**: `rterm` no Win+R, no `cmd` ou em qualquer shell (use `start rterm` para abrir uma janela e voltar ao prompt).
 - **Atalho de teclado**: nas propriedades do `Rusty.lnk` do Menu Iniciar, o campo "Tecla de atalho" (ex.: Ctrl+Alt+T).
 - Terminais embutidos de editores (VS Code etc.) continuam usando o próprio painel.

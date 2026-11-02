@@ -42,13 +42,13 @@ function Remove-ContextMenu {
         # throwOnMissingSubKey = $false: nothing to do when it is already gone.
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($path, $false)
     }
-    Write-Step 'Menu de contexto removido'
+    Write-Step 'Context menu removed'
 }
 
 function Remove-Shortcut([string]$Path) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
         Remove-Item -LiteralPath $Path -Force
-        Write-Step "Atalho removido: $Path"
+        Write-Step "Removed: $Path"
     }
 }
 
@@ -64,7 +64,7 @@ function Remove-FromUserPath([string]$Dir) {
     } finally {
         $key.Close()
     }
-    Write-Step "PATH do usuario: removido $Dir"
+    Write-Step "PATH: removed $Dir"
     try {
         if (-not ('RustyInstall.Native' -as [type])) {
             Add-Type -Namespace RustyInstall -Name Native -MemberDefinition @'
@@ -76,8 +76,35 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
         # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG
         [void][RustyInstall.Native]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
     } catch {
-        Write-Warning 'Nao foi possivel avisar o Explorer da mudanca no PATH; abra uma nova sessao para enxerga-la.'
+        Write-Warning 'Could not notify Explorer of the PATH change.'
     }
+}
+
+# Removes the Unix command links, rusty-utils.exe, the alias script and bin\ (if empty).
+function Remove-Utils([string]$Dir) {
+    $bin = Join-Path $Dir 'bin'
+    if (Test-Path -LiteralPath $bin -PathType Container) {
+        $exe = Join-Path $bin 'rusty-utils.exe'
+        $names = @()
+        if (Test-Path -LiteralPath $exe -PathType Leaf) {
+            try { $names = @(& $exe --list) } catch { $names = @() }
+        }
+        foreach ($n in (@($names) + 'rusty-utils')) {
+            $file = Join-Path $bin "$n.exe"
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            try {
+                Remove-Item -LiteralPath $file -Force
+            } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+                Write-Warning "Cannot remove $file (in use?)"
+            }
+        }
+        if (@(Get-ChildItem -LiteralPath $bin -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $bin -Force
+        }
+        Write-Step "Unix commands removed: $bin"
+    }
+    $alias = Join-Path $Dir 'rusty-unix.ps1'
+    if (Test-Path -LiteralPath $alias -PathType Leaf) { Remove-Item -LiteralPath $alias -Force }
 }
 
 function Remove-InstallFiles([string]$Dir) {
@@ -89,21 +116,23 @@ function Remove-InstallFiles([string]$Dir) {
             Remove-Item -LiteralPath $file -Force
             Write-Step "Removido: $file"
         } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
-            Write-Warning "Nao foi possivel remover $file (em uso?). Feche o Rusty e rode de novo."
+            Write-Warning "Cannot remove $file (in use?)"
         }
     }
     if (@(Get-ChildItem -LiteralPath $Dir -Force).Count -eq 0) {
         Remove-Item -LiteralPath $Dir -Force
-        Write-Step "Pasta removida: $Dir"
+        Write-Step "Removed: $Dir"
     } else {
-        Write-Step "Pasta mantida (nao esta vazia): $Dir"
+        Write-Step "Kept (not empty): $Dir"
     }
 }
 
-Write-Host 'Removendo Rusty'
+Write-Host 'Removing Rusty'
 Remove-ContextMenu
 Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rusty.lnk')
 Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk')
+Remove-FromUserPath (Join-Path $InstallDir 'bin')
 Remove-FromUserPath $InstallDir
+Remove-Utils $InstallDir
 Remove-InstallFiles $InstallDir
-Write-Host 'Pronto.'
+Write-Host 'Done.'
