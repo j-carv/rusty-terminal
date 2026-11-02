@@ -95,6 +95,8 @@ pub struct Font {
     pub fallback: String,
     /// Size in points (4 to 100).
     pub size: f32,
+    /// Draw box, block, Powerline and Braille glyphs with built-in shapes instead of the font.
+    pub builtin_glyphs: bool,
 }
 
 /// Which of the two embedded application icons the window shows.
@@ -400,6 +402,7 @@ impl Default for Config {
                 family: "Cascadia Mono".into(),
                 fallback: "Cascadia Code, Consolas".into(),
                 size: 12.0,
+                builtin_glyphs: true,
             },
             window: Window {
                 cols: 120,
@@ -940,6 +943,7 @@ fn font_key(font: &mut Font, key: &str, v: &Value) -> Result<(), Problem> {
         "family" => font.family = want_text(v)?,
         "fallback" => font.fallback = want_text(v)?,
         "size" => font.size = want_float(v, 4.0, 100.0)?,
+        "builtin_glyphs" => font.builtin_glyphs = want_bool(v)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())

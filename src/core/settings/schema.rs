@@ -362,6 +362,16 @@ pub static SETTINGS: &[Setting] = &[
         Apply::Live,
     ),
     setting(
+        "font",
+        "builtin_glyphs",
+        Kind::Bool,
+        "true",
+        "Built-in glyphs",
+        "Draw box, block and Powerline symbols itself so lines join with any font.",
+        Category::Font,
+        Apply::Live,
+    ),
+    setting(
         "cursor",
         "style",
         Kind::Choice(CURSOR_STYLES),
