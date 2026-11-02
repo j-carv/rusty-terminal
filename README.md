@@ -18,7 +18,7 @@ Identidade: ferro enferrujado e ferro forjado incandescente. Fundo grafite (`#16
 laranja-ferrugem (`#E8743B`), no tema padrão **Rusty Dark**.
 
 [Instalação](#instalação) · [Galeria](#galeria) · [Recursos](#recursos) · [Métricas](#métricas) ·
-[Arquitetura](#arquitetura) · [Configuração](#configuração) · [Atalhos](#atalhos-principais) ·
+[Arquitetura](#arquitetura) · [Configuração](#configuração) · [Mods](#mods-em-luau) · [Atalhos](#atalhos-principais) ·
 [Status](#status-e-roadmap) · [English](README.en.md)
 
 </div>
@@ -317,6 +317,18 @@ ctrl+shift+n = new_tab   # chord = ação; "none" remove um atalho padrão
 
 Seções: `font`, `window`, `scrollback`, `cursor`, `colors`, `mouse`, `clipboard`, `keys`, `shell` e
 `shell_integration`, além de `[themes.<nome>]` e `[profile.<nome>]`.
+
+## Mods em Luau
+
+O Rusty roda mods escritos em Luau: uma pasta com `mod.ini` e `init.luau`, sandbox, limites de memória e de tempo, e
+permissões declaradas no manifesto. O motor só é carregado quando há um mod habilitado.
+
+- **[Guia de início](docs/MODDING.md)**: o primeiro mod em 5 minutos, a referência do `mod.ini`, eventos, API, segurança e receitas.
+- **[Modelos](docs/mods-template/)**: o mod `hello`, o mesmo do guia.
+- **[Especificação](docs/MODS.md)**: o contrato técnico, com as decisões e as pendências.
+
+> Estado: o motor, o host e a API já estão no código e são testados. A ligação com a janela (`[mods] enabled`, eventos e
+> pedidos) chega na próxima integração.
 
 ## Atalhos principais
 

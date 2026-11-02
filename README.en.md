@@ -18,7 +18,7 @@ Identity: rusted iron and forged, incandescent iron. A graphite background (`#16
 rust-orange accent (`#E8743B`), in the default **Rusty Dark** theme.
 
 [Installation](#installation) · [Gallery](#gallery) · [Features](#features) · [Metrics](#metrics) ·
-[Architecture](#architecture) · [Configuration](#configuration) · [Shortcuts](#main-shortcuts) ·
+[Architecture](#architecture) · [Configuration](#configuration) · [Mods](#luau-mods) · [Shortcuts](#main-shortcuts) ·
 [Status](#status-and-roadmap) · [Português](README.md)
 
 </div>
@@ -317,6 +317,18 @@ ctrl+shift+n = new_tab   # chord = action; "none" removes a default shortcut
 
 Sections: `font`, `window`, `scrollback`, `cursor`, `colors`, `mouse`, `clipboard`, `keys`, `shell` and
 `shell_integration`, plus `[themes.<name>]` and `[profile.<name>]`.
+
+## Luau mods
+
+Rusty runs mods written in Luau: a folder with `mod.ini` and `init.luau`, a sandbox, memory and time limits, and
+permissions declared in the manifest. The engine is only loaded when a mod is enabled.
+
+- **[Getting-started guide](docs/MODDING.en.md)**: your first mod in 5 minutes, the `mod.ini` reference, events, API, safety and recipes.
+- **[Templates](docs/mods-template/)**: the `hello` mod, the same one the guide uses.
+- **[Specification](docs/MODS.md)**: the technical contract, with decisions and open questions (in Portuguese).
+
+> Status: the engine, the host and the API are in the code and tested. Wiring into the window (`[mods] enabled`, events
+> and requests) arrives in the next integration.
 
 ## Main shortcuts
 
