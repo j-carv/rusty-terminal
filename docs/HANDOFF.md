@@ -178,7 +178,8 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- Nenhum. Pausado a pedido do usuário (2026-11-02, "pode parar"). Próximas frentes já planejadas, sem nenhum commit
+- Retomado em 2026-11-02 (sessão 3, orquestrador da sessão 1): **win32-input-mode (?9001) + PSReadLine** e **paridade Windows** (scripts `.ps1` iguais aos `.sh`, checador estático, crash log, `docs/WINDOWS-CHECKLIST.md`) rodando em worktrees. Se a sessão cair, relançar a partir da descrição abaixo.
+- (Histórico) Pausado a pedido do usuário (2026-11-02, "pode parar"). Próximas frentes já planejadas, sem nenhum commit
   feito (relançar do zero quando o usuário retomar): **win32-input-mode (?9001) + PSReadLine** (codificador puro no
   núcleo, key up/down com scan code e estado de controle na janela, `docs/KEYS.md`) — maior bloqueio para usar o Rusty
   como janela diária do PowerShell; **paridade Windows** (`verify.ps1`/`bench.ps1` iguais ao `.sh` com checador estático,
