@@ -3,6 +3,7 @@
 
 pub mod alloc;
 pub mod console;
+pub mod diag;
 pub mod dwmapi;
 pub mod gdi32;
 pub mod imm32;
