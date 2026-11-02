@@ -10,6 +10,7 @@ pub mod glyphs;
 pub mod grid;
 pub mod input;
 pub mod layout;
+pub mod mods;
 pub mod scrollback;
 pub mod search;
 pub mod selection;

@@ -1181,3 +1181,22 @@ Motor dos mods, separado do terminal. `vendor/luau` é o Luau 0.745 sem alteraç
 - **Teste:** `scripts/test-luau-engine.sh` compila `mods/engine/test_engine.cpp`, carrega o DLL como o rterm (LoadLibrary + GetProcAddress) e roda sob Wine. Cobre ABI, valores e tabelas pela fronteira, chamada de função Lua com argumentos, erros (sintaxe, execução, host), sandbox, isolamento entre VMs, cap de memória, orçamento (inclusive `pcall` e handle que gira), `require` e `util`. Passo `luau-engine` do `verify.sh`: com o DLL em cache leva segundos; o primeiro build leva ~80 s.
 - **Decisões:** a ABI é a do header (valores codificados e handles de função), não um contexto por chamada. Chave de mapa é string sem tag. Um mod só enxerga `rusty.*` registrado antes do `rl_seal`.
 - **Pendências:** o lado Rust (`src/platform/mods/ffi.rs`, `src/core/mods/value.rs`); `verify.ps1` ainda não tem o passo `luau-engine` (fora do escopo desta frente).
+## Mods (Luau): núcleo (puro, sem VM)
+
+Modelo puro dos mods em `src/core/mods/`: só dados e regras, sem Luau, sem Win32 e sem `unsafe`. A VM fica numa DLL à parte e o host liga estes tipos depois (`mods/engine`, `docs/MODS.md`). Testes: 93 em `core::mods`, rodando nativos (`cargo test --lib core::mods`) e no gate.
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `manifest.rs` | `mod.ini` no estilo do `config.rs`: `#`/`;` comentam, `key = value`, `"texto"` com escapes (`\" \\ \n \t \r`) ou palavra solta até `#`/`;` (assim `permissions = clipboard, spawn` não precisa de aspas). Obrigatórias: `name`, `version`, `main` (caminho relativo terminado em `.luau`) e `api` (só `1`). Opcionais: `author`, `description`, `permissions` (`clipboard`, `fs_read`, `spawn`), `memory_mb` (padrão 8, de 1 a 64) e `time_ms` (padrão 20, de 1 a 200, por callback). Seção, chave desconhecida, chave repetida e valor inválido são erro, com a linha (0 = arquivo inteiro). Todos os erros saem numa passada. |
+| `events.rs` | `EventKind` com os 18 nomes Luau (`tab_opened`, …, `output_line`), `Event` com os payloads, `Verdict` (`Pass`/`Consume`, para `key`) e `Subscriptions`: uma máscara de bits por mod, `listens(kind)` em O(1) para o host pular o despacho e `listeners(kind)` na ordem de inclusão. Nada é inscrito por padrão, `output_line` inclusive. |
+| `actions.rs` | `Action` (pedidos ao host), `Action::validate` (tamanhos, caracteres, esquemas de link, forma do chord, schema de setting) e `Action::check(granted)`, que devolve `Refusal::Invalid` ou `Refusal::Denied(Permission)`. `spawn`: `open_tab`, `split`, `send_text` e `run_action` de `new_tab*`/`split_*`. `clipboard`: `copy_text` e `run_action` de `copy*`/`paste`. `fs_read`: `open_url` com `file:`. `http:`, `https:` e `mailto:` não pedem permissão. |
+| `widgets.rs` | `Widget` (Text, Row, Column, List, Input, Progress, Spacer), `layout(root, area)` em células (a raiz fica no tamanho natural limitado à área; linhas e colunas esticam no eixo transversal; spacers dividem a sobra), `hit(nodes, x, y)` (nó mais interno e item da lista), `Widget::node(i)` (mesma ordem do layout) e `filled_cells` para barras. |
+| `store.rs` | Armazenamento por mod: texto, número e booleano. Número é o `f64` gravado em bits hex (ida e volta exata; NaN e infinito são recusados). Limites: 256 chaves e 64 KiB (chaves + valores). Arquivo `rusty-store 1`, uma entrada por linha, ordenado por chave (sempre os mesmos bytes). `parse` nunca entra em pânico (testes de corrupção por linha e de mutação determinística). |
+
+Decisões:
+- `config::parse_action` e `parse_chord` são privados e este trabalho não mexe em `config.rs`. Por isso `run_action` só valida o formato do nome (`a-z0-9_-`) e `register_keybinding` só a forma do chord; o host resolve o nome contra a config e recusa o que não existe.
+- As ações built-in com permissão são casadas pelo começo do nome, na tabela `GATED_ACTIONS` de `actions.rs`. Uma ação nova com efeito sensível precisa de entrada nessa tabela.
+- Manifesto sem seções e com chave desconhecida é erro: um `memory_mb` digitado errado não passa em silêncio. Mudanças incompatíveis passam por `api`.
+- O número do store é o padrão de bits, não texto: formatar `f64` custa binário (ver "Passe de tamanho do binário"), e aqui o round-trip é exato sem formatar float.
+
+Gate: `CHECK_DISPLAY=75 scripts/verify.sh` verde (`VERIFY: PASS`). `rterm.exe` = 836 096 bytes, igual ao build de referência do mesmo commit (o código novo não entra no binário sem uso). `check-core-purity` passa.
