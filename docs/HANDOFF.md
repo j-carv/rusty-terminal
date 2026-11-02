@@ -95,6 +95,9 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **UI.2 janela moderna** (Sonnet `high`): tema Rusty Dark padrão (+ Light), moldura própria (WM_NCCALCSIZE/NCHITTEST,
+  botões desenhados, Snap Layouts via HTMAXBUTTON, DWM dinâmico), padding, scrollbar sobreposta, `[window] icon`,
+  hot reload da config, `Ctrl+,` abre o `rusty-config`, flag `--cwd`; prints `ui-*.png`. Display 106/116.
 - **CFG rusty-config** (Sonnet `high`): TUI de configurações + schema + goldens + prints `config-tui-*.png`. Display 114/124.
 - **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
   `m14-prompt.png`. Display 111/121.
