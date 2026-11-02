@@ -219,6 +219,9 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   (ou numa branch nova a partir da `main`), merge na `main` por fast-forward depois do gate verde; tags de release saem da `main`.
 - **PEDIDO DO USUÁRIO (2026-11-02): colar imagem com Ctrl+V.** Ao colar, imagem na área de transferência (CF_DIB/CF_DIBV5/formato "PNG") ou arquivo(s) de imagem (CF_HDROP)
   deve ser **renderizada inline** (colocação na posição do cursor, reaproveitando `core::graphics`: rola com o texto, vai ao scrollback, respeita `[graphics] memory_mb`) em vez de colar o caminho como texto.
+  **ATUALIZAÇÃO (compat. com Claude Code etc.):** o Claude Code lê a imagem da área de transferência por conta própria quando recebe a tecla de colar (Ctrl+V / Alt+V no Windows, a confirmar) ou aceita o caminho do arquivo colado como texto;
+  se o Rusty capturar o Ctrl+V e só desenhar, o programa não recebe nada. Por isso a opção é `[paste] images = auto | inline | path | both | passthrough` com padrão **`auto`**: no prompt do shell mostra a imagem (inline);
+  se o programa em primeiro plano ativou modo de teclado avançado (kitty keyboard / ?9001 / outros sinais) ou for TUI em tela alternativa, repassa o Ctrl+V como tecla (passthrough). `passthrough` nunca captura. Validar com o Claude Code no Windows real (checklist).
   Texto e arquivos que não são imagem seguem colando como hoje. Decodificação: GDI+ **flat API** carregado dinamicamente (`gdiplus.dll`, sem COM; JPEG/GIF/PNG/BMP/TIFF sem aumentar o `.exe`) e,
   como fallback, o decodificador PNG/BMP próprio. Opção `[paste] images = inline | path | both` (padrão `inline` = só mostra, não envia nada ao programa; `path` = cola o caminho como hoje;
   `both` = mostra e cola o caminho; para bitmap sem arquivo, `path`/`both` salvam `%TEMP%\Rusty\paste-<ts>.png`). Chave no config + schema do rusty-config + docs. Limites: imagem só na tela, o programa não a recebe.
