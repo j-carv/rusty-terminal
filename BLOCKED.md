@@ -136,12 +136,8 @@ Modelo:
   (`KEYINJECT_NOSYNC=1`). `Uc` de Ctrl+Backspace sai 8 sob Wine (o `TranslateMessage` do Windows real da 127).
 - Hipotese: o conhost do Wine 9 nao implementa o parser de entrada do modo `?9001`. PSReadLine, ConPTY e o `Uc` real: validar no Windows real (`docs/KEYS.md`).
 
-## [MODS] Luau 0.745 precisa de linha aprovada em DEPS.md (proposta, aguarda aprovação humana)
+## [M12] Teste de abas/splits em laço sob Wine: falha intermitente com a máquina carregada (corrigido no teste, não no app)
 - Data: 2026-11-02
-- O que foi tentado: o `docs/HANDOFF.md` diz que o Luau foi "registrado em DEPS.md como aprovado pelo usuário", mas o `DEPS.md`
-  deste ramo não tem linha para ele. `CLAUDE.md` diz que nova dependência só entra com entrada aprovada em `DEPS.md` e que o agente
-  propõe aqui. Por isso não acrescentei a linha. O motor (`vendor/luau`, Luau 0.745, MIT, sem alterações, commit
-  `2a3d8937c19c8fd9f7b72b6ec9068c62760e6588`) é compilado por `scripts/build-luau.sh` no gate.
-- Erro (saída relevante): nenhum erro de gate; `scripts/check-deps.sh` passa (o Luau não é crate). A pendência é só de registro.
-- Hipotese: basta uma linha em `DEPS.md`, aprovada pelo humano, por exemplo:
-  `| Luau 0.745 (fonte em vendor/luau, nao e crate; compilado em rusty-luau.dll) | 0.745 | VM dos mods (ver docs/MODS.md) | <aprovador> | <data> |`
+- Sintoma: `opening_and_closing_tabs_and_splits_in_a_loop_releases_everything` falhava com `no log line with "tab closed: count=1"` em cerca de metade das execuções sob Wine + Xvfb.
+- Causa: o teste previa o número de painéis por uma janela fixa de 80 ms; sob carga, a linha `pane split` chega atrasada e a conta fica um painel abaixo. O app estava certo (ver PROGRESS.md, "Teste de abas e splits em laço").
+- Não é regressão: o mesmo sintoma aparece em d415df6 e em 32050f1. Corrigido no teste (sem enfraquecer asserções).

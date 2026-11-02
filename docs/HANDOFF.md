@@ -209,6 +209,11 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   **Pegadinha do gate:** `CHECK_DISPLAY` recebe só o número (`61`, não `:61`); um socket velho em `/tmp/.X11-unix/X<n>` sem Xvfb faz o
   `lib.sh` achar que o display existe e os passos com janela falham — usar um número sem socket. TODO: `lib.sh` deve testar se o
   display responde antes de confiar no socket.
+- **Luau mergeado na branch de integração (sessão 3):** motor C++ (`mods/engine/`, `scripts/build-luau.sh`; `rusty-luau.dll` 1,3 MB com -O2, 80 checagens no Wine, loop infinito cortado em ~100 ms), núcleo puro `src/core/mods/` (93 testes), `docs/MODS.md` + 9 exemplos
+  e `vendor/luau/` (0.745). fmt/clippy limpos e 607 testes da lib verdes após o merge (o gate completo rodou em cada worktree). **Em andamento
+  (Haiku high):** host Rust `src/platform/mods/` (carregar a DLL só com mod habilitado, FFI, eventos, fila de ações, orçamento) + permissão `pane_text` + `value.rs`;
+  paridade `.ps1` do passo luau-engine + `ensure_display` robusto (socket velho) + doc do CONFIG-TUI. **Depois (fase 2):** ligar na janela (barra de status,
+  overlays, paleta, menus, `[mods]` no config + rusty-config, hot reload). Pendente: imagens (desenho GDI em andamento; logo alta resolução; `[graphics]` + schema).
 - (Histórico) **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
   - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
   - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits

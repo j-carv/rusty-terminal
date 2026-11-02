@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.pane.info, rusty.pane.process_name, rusty.path.basename, rusty.settings.get, rusty.str.truncate, rusty.tab.set_title, rusty.timer.after are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Tab titles: the running program while a command runs, otherwise the folder name.
 -- A title set here overrides the title the program sets with OSC 0/2, until this mod clears it
 -- (rusty.tab.set_title(tab, nil)).

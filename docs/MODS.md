@@ -40,7 +40,7 @@ especificação, que pedem confirmação. Cada uma aparece também no ponto do t
 | Motor | Luau oficial (`vendor/luau`, 0.745) compilado em `rusty-luau.dll`; carregado só com mod habilitado. |
 | Sandbox | Sem `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`, `getfenv`, `setfenv`. `require` próprio, só para a pasta do mod. |
 | Memória | 8 MB por VM (`memory_mb`, padrão 8). Estourou: mod desativado. |
-| Tempo | 20 ms por callback (`budget_ms`, padrão 20). Estourou: callback abortado e mod desativado, com notificação. |
+| Tempo | 20 ms por callback (`time_ms`, padrão 20). Estourou: callback abortado e mod desativado, com notificação. |
 | Permissões | Declaradas no `mod.ini`: `clipboard`, `fs_read`, `spawn`, `pane_text`. Sem rede, em nenhuma hipótese. |
 | Timers | Não existem a menos que o mod chame `rusty.timer.every` ou `rusty.timer.after` (opt-in). |
 | Onde ficam | `%APPDATA%\Rusty\mods\<nome>\` com `mod.ini` e `init.luau`. |
@@ -58,7 +58,7 @@ especificação, que pedem confirmação. Cada uma aparece também no ponto do t
 | D4 | **As configurações do mod são declaradas no `mod.ini`** (`[setting.<chave>]`), não no código Lua. | O `rusty-config` precisa desenhar a tela de configurações sem rodar Lua. O código declara só o uso. |
 | D5 | **Erro de configuração de mod não rejeita o `rusty.conf`.** O valor inválido vira aviso no log e o padrão é usado. | O arquivo principal continua válido; um mod não derruba as configurações do terminal. (O parser do `rusty.conf` rejeita o arquivo inteiro, como hoje.) |
 | D6 | **Timers de mod pausam com a janela sem foco ou minimizada**, e disparam uma vez ao voltar. `background = true` no `opts` mantém o timer rodando. | A regra do projeto: nenhum timer com a janela ociosa e sem foco. |
-| D7 | **Dados do mod** (`rusty.store`) ficam em `%LOCALAPPDATA%\Rusty\mod-data\<nome>\store.json`, não no `%APPDATA%` (que é itinerante). **Log** em `%LOCALAPPDATA%\Rusty\mods.log`. | Dados locais não devem subir no perfil itinerante. |
+| D7 | **Dados do mod** (`rusty.store`) ficam em `%LOCALAPPDATA%\Rusty\mod-data\<nome>\store.txt` (formato de texto do núcleo, `rusty-store 1`, ver 9.0), não no `%APPDATA%` (que é itinerante). **Log** em `%LOCALAPPDATA%\Rusty\mods.log`. | Dados locais não devem subir no perfil itinerante. |
 | D8 | **Recarga com erro mantém a versão anterior rodando** e mostra a mensagem. | O usuário está editando; um erro de sintaxe não deve apagar o mod da tela. |
 | D9 | **Um overlay por vez no processo inteiro.** Abrir outro com um já aberto é recusado. | Evita empilhar popups de mods diferentes. |
 | D10 | **Todo item de UI de mod leva o nome do mod** (grupo na paleta, título do overlay e da notificação). | Um mod não pode se passar pela interface do próprio Rusty. |
@@ -75,21 +75,21 @@ src/core/mods/        puro, sem Win32 e sem unsafe (regra do projeto)
   perms.rs            conjunto de permissões e a checagem por chamada
   events.rs           fila de eventos por mod, com a regra de descarte
   limits.rs           tabela de limites (seção 10)
-  store.rs            formato do store (JSON próprio) e limites
+  store.rs            formato do store (texto próprio, `rusty-store 1`) e limites
   regex.rs            motor de regex próprio (Pike VM, sem retrocesso)
   scope.rs            regras de escopo de arquivos (sobre caminhos já canônicos)
   value.rs            codificação de valores do ABI (tags 0 a 7)
 
 src/platform/mods/    unsafe permitido, com // SAFETY:
   ffi.rs              LoadLibraryW/GetProcAddress e as funções rl_* do ABI
-  vm.rs               uma VM por mod, orçamento de tempo (relógio), memória
+  vm.rs               (fase 2) uma VM por mod, orçamento de tempo (relógio), memória; hoje está em ffi.rs e host.rs
   host.rs             implementação das funções rusty.* que tocam o sistema
-  watch.rs            observa a pasta mods\ (reaproveita a thread de recarga)
+  watch.rs            (fase 2) observa a pasta mods\ (reaproveita a thread de recarga)
 
 mods/engine/rusty_luau.h   ABI C do rusty-luau.dll (versão 1; cabeçalho no ramo)
-mods/engine/...            shim C++ sobre a VM do Luau (a escrever)
+mods/engine/shim.cpp       shim C++ sobre a VM do Luau; test_engine.cpp testa a DLL
 vendor/luau/               Luau 0.745 (VENDOR.txt); não é dependência do Cargo
-scripts/build-luau.sh      compila vendor/luau + shim em rusty-luau.dll (a escrever)
+scripts/build-luau.sh      compila vendor/luau + shim em rusty-luau.dll
 ```
 
 - O **núcleo** (`src/core/mods/`) decide tudo que não precisa do sistema: validação, permissões, fila, limites, regex,
@@ -97,8 +97,7 @@ scripts/build-luau.sh      compila vendor/luau + shim em rusty-luau.dll (a escre
 - O **DLL** é um binário separado do `rterm.exe`, instalado ao lado dele. O `rterm` faz `LoadLibraryW` só quando
   `[mods] enabled` não está vazio, e confere `rl_abi_version() == 1`. Sem o DLL, os mods habilitados ficam com erro
   e o terminal segue normal.
-- O **Luau não é dependência do Cargo**. Ele entra como fonte vendorizada, compilada por um script. Pelo `DEPS.md`, a
-  entrada tem de ser aprovada antes da implementação (pendência, seção 16).
+- O **Luau não é dependência do Cargo**. Ele entra como fonte vendorizada, compilada por um script. a entrada está aprovada em `DEPS.md` (2026-11-02).
 - Os valores cruzam a fronteira com a codificação binária do ABI (`mods/engine/rusty_luau.h`): nil, boolean, número
   (f64), string, lista, mapa, e funções como handles inteiros.
 
@@ -120,20 +119,23 @@ O nome da pasta é o nome do mod, e tem de ser igual ao campo `name`.
 
 | Chave | Obrigatória | Padrão | Regra |
 | --- | --- | --- | --- |
-| `name` | sim | | `^[a-z0-9][a-z0-9-]{0,31}$`, igual ao nome da pasta. |
-| `version` | sim | | Texto, até 32 caracteres. Mostrado no `rusty-config`. |
-| `author` | não | vazio | Texto, até 64 caracteres. |
-| `description` | sim | | Texto em inglês, até 160 caracteres. |
-| `main` | não | `init.luau` | Caminho relativo dentro da pasta, terminando em `.luau`, sem `..`. |
+| `name` | sim | | Texto de 1 a 48 bytes, igual ao nome da pasta. |
+| `version` | sim | | Um a três números separados por ponto, como `1.2.0`. |
+| `author` | não | vazio | Texto, até 64 bytes. |
+| `description` | não | vazio | Texto em inglês, até 200 bytes. |
+| `main` | sim | | Caminho relativo dentro da pasta, terminando em `.luau`, sem `..`. |
 | `api` | sim | | Inteiro. Precisa ser `1` (seção 11). |
-| `permissions` | não | vazio | Lista separada por vírgula: `clipboard`, `fs_read`, `spawn`, `pane_text`. Vazia = nenhuma. |
-| `memory_mb` | não | 8 | 1 a 32. |
-| `budget_ms` | não | 20 | 1 a 200. |
+| `permissions` | não | nenhuma | Lista separada por vírgula: `clipboard`, `fs_read`, `spawn`, `pane_text`. |
+| `memory_mb` | não | 8 | 1 a 64. |
+| `time_ms` | não | 20 | 1 a 200. |
 
-Chaves desconhecidas geram aviso e são ignoradas. Um `mod.ini` inválido deixa o mod com erro (a linha e a causa vão
-para o `rusty-config` e para o log); os outros mods não são afetados.
+Nesta fase, chave desconhecida, chave repetida e valor inválido são erro, com a linha e a causa; o mod fica com
+erro e os outros não são afetados. Seções (`[setting.*]`, da 4.2) ainda não são lidas: um `mod.ini` com elas é erro
+nesta fase.
 
 ### 4.2 Configurações do mod: `[setting.<chave>]`
+
+> **Fase 2.** Nesta fase o `mod.ini` não tem seções. Os exemplos com `[setting.*]` trazem a nota "Needs phase 2".
 
 Cada seção `[setting.<chave>]` declara uma configuração que o usuário pode alterar no `rusty-config`, na categoria
 **Mods**. A chave tem o formato `^[a-z][a-z0-9_]{0,31}$`; até 32 configurações por mod.
@@ -172,7 +174,7 @@ main = init.luau
 api = 1
 permissions =
 memory_mb = 8
-budget_ms = 20
+time_ms = 20
 ```
 
 ```lua
@@ -344,6 +346,47 @@ Notas:
 
 ## 9. API
 
+### 9.0 API registrada nesta fase
+
+Esta é a API que o host registra hoje (`src/platform/mods/host.rs`, ABI 1). Os nomes das seções 9.1 a 9.11 que não
+aparecem aqui são **fase 2**: descrevem o alvo e não existem no host até serem registrados. Os exemplos usam esses
+nomes e dizem isso no topo do `init.luau`.
+
+| Função | Devolve | Notas |
+| --- | --- | --- |
+| `rusty.on(evento, fn)` | id (número) | Evento desconhecido, ou `output_line` sem `pane_text`: erro. |
+| `rusty.off(id)` | boolean | `false` se o id não existe. |
+| `rusty.log(texto, nível?)` | nada | Nível `info` (padrão), `warn` ou `error`; outro valor é erro. |
+| `rusty.api.version()` | `1` | |
+| `rusty.mod.info()` | mapa `name`, `version`, `dir`, `api` | |
+| `rusty.store.get(chave)` | texto, número, booleano ou nil | |
+| `rusty.store.set(chave, valor)` | boolean | `false` quando a store está cheia (256 chaves ou 64 KB). |
+| `rusty.store.delete(chave)` | boolean | |
+| `rusty.store.keys()` | lista de textos | |
+| `rusty.action(nome)` | boolean | `false` se a fila (64) está cheia. Permissão negada: erro. |
+| `rusty.notify(texto)` | boolean | Mostra "nome: texto". Uma por segundo por mod; `false` no excedente. |
+| `rusty.pane.send_text(texto, painel)` | boolean | `painel` é o número do painel. Exige `spawn`. Até 64 KB. |
+| `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
+| `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
+
+**Desvios da especificação.** O ABI registra só funções, e cada chamada devolve um valor. Estas são as decisões
+do orquestrador de 2026-11-02, que aceitou os desvios:
+
+| Especificado | Como está |
+| --- | --- |
+| `rusty.on` devolve um objeto `Sub` com `:off()` | Devolve o id; `rusty.off(id)` remove. |
+| `rusty.api.version` e `rusty.mod.info` como constante e campos | São funções. Um `rl_set_value` no ABI 2 permitiria valores (P13). |
+| `rusty.log.warn(t)` e `rusty.log.error(t)` | `rusty.log(t, "warn")` e `rusty.log(t, "error")`. |
+| `rusty.store.set` devolve `true` ou `nil, motivo` | Devolve `true`, ou `false` quando a store está cheia. Valor de tipo errado é erro. |
+| `rusty.pane.send_text(texto)` escreve no painel focado | Recebe o número do painel. O exemplo guarda o painel focado a partir de `pane_focused`. |
+| `rusty.action` com nome desconhecido é erro | Não é erro neste host; quem executa decide (P14). |
+| `budget_ms` no `mod.ini` | `time_ms`. (`budget_ms` continua sendo o parâmetro de `rl_run`, no ABI.) |
+| Store de 1 MB no total, 16 KB por valor | 64 KB no total; 16 KB por valor é o limite do ABI (P15). |
+| `rusty.notify` com 200 caracteres | 512 bytes, somando "nome: ". |
+| Dados em `mod-data\<nome>\store.json` (D7) | `store.txt`, na mesma pasta. |
+| Erro de execução desativa na hora (pedido inicial) | 5 erros em 60 s desativam (6.4). Decidido pelo orquestrador. |
+| Eventos com campos extras (`tab` em `resize`, `repeat` e `text` em `key`, `dropped` em `output_line`) | Ficam de fora: o núcleo ainda não carrega esses campos (fase 2). |
+
 ### 9.1 Convenções
 
 - **Erros de programação** (tipo errado, nome de ação desconhecido, configuração não declarada, permissão não concedida)
@@ -357,7 +400,7 @@ Notas:
 ```lua
 type Color   = string      -- "text" | "muted" | "accent" | "success" | "warning" | "error" | "#rrggbb"
 type Style   = { fg: Color?, bg: Color?, underline: boolean?, bold: boolean? }
-type Sub     = { off: (self: Sub) -> () }                     -- rusty.on
+type Sub     = number                                          -- rusty.on devolve o id; rusty.off(id) remove (fase 2: objeto com :off())
 type Timer   = { cancel: (self: Timer) -> () }                -- rusty.timer.*
 type Regex   = { find: (self: Regex, text: string, init: number?) -> (number?, number?, ...string?),
                  gmatch: (self: Regex, text: string) -> () -> (number?, number?, ...string?) }
@@ -367,37 +410,45 @@ type Widget  = table       -- criado por rusty.ui.Text, Row, Column, List, Input
 
 ### 9.2 Núcleo
 
+Registrado nesta fase:
+
 ```lua
-rusty.mod.name      : string    -- nome do mod
-rusty.mod.version   : string
-rusty.mod.dir       : string    -- caminho absoluto da pasta do mod (só leitura)
-rusty.mod.api       : number    -- 1
+rusty.mod.info() -> { name, version, dir, api }    -- função; ver 9.0
+rusty.api.version() -> 1                            -- função
+
+rusty.on(event: string, fn: (ev: table) -> any?) -> number
+-- Devolve o id da assinatura. Evento desconhecido, ou output_line sem pane_text: erro.
+-- Limite: 256 assinaturas por mod.
+
+rusty.off(id: number) -> boolean
+
+rusty.action(name: string) -> boolean
+-- Enfileira uma ação nativa (apêndice A). false quando a fila (64) está cheia.
+-- Ação que exige permissão não concedida (spawn, clipboard): erro.
+-- Nome desconhecido não é erro neste host; quem executa decide (P14).
+
+rusty.notify(text: string) -> boolean
+-- Mostra "nome-do-mod: texto" na barra de status. Até 512 bytes no total.
+-- No máximo 1 por segundo por mod: o excedente devolve false.
+
+rusty.log(text: string, level: "info" | "warn" | "error"?)
+-- Escreve "nome [nível] texto" em %LOCALAPPDATA%\Rusty\mods.log. Nível desconhecido: erro.
+-- Passa de 100 linhas por segundo por mod: o excedente é descartado sem aviso.
+-- Não há rusty.log.warn nem rusty.log.error (seção 9.0).
+```
+
+Fase 2 (ainda não registrado):
+
+```lua
+rusty.mod.name, rusty.mod.version, rusty.mod.dir, rusty.mod.api   -- campos; hoje: rusty.mod.info()
 rusty.version       : string    -- versão do Rusty
-rusty.api.version   : number    -- 1
-rusty.api.has(feature: string) -> boolean   -- "ui.overlay", "pane.process_name", ...
-
-rusty.on(event: string, fn: (ev: table) -> any?) -> Sub
--- Evento desconhecido: erro. Limite de 256 assinaturas por mod.
-
-rusty.action(name: string) -> boolean | (nil, string)
--- Enfileira uma ação nativa (lista no apêndice A). Nome desconhecido: erro.
--- Devolve true quando entrou na fila; nil, "queue full" se a fila (64) estiver cheia.
-
-rusty.notify(text: string, opts: { title: string?, level: "info" | "warn" | "error"?, pane: number? }?) -> boolean
--- Mostra uma mensagem: uma linha na barra de status por 5 s, ponto de atenção na aba (ou
--- na aba de `pane`) e pisca da barra de tarefas se a janela não tem foco (como OSC 9).
--- O texto leva o nome do mod ("git-branch: ..."). Até 200 caracteres somados; no máximo
--- 1 por segundo por mod (o excedente é descartado).
--- Com `pane`, clicar na notificação foca o painel.
-
-rusty.log(text: string)
-rusty.log.warn(text: string)
-rusty.log.error(text: string)
--- Escreve em %LOCALAPPDATA%\Rusty\mods.log com o nome do mod. `print` e `warn` do Luau
--- chamam rusty.log e rusty.log.warn. Limite de 100 linhas por segundo por mod.
+rusty.api.has(feature: string) -> boolean
+rusty.notify(text, opts: { title, level, pane }?)                  -- opções
 ```
 
 ### 9.3 Abas e painéis
+
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
 
 ```lua
 rusty.tab.open(opts: { profile: string?, cwd: string?, title: string? }?) -> number | (nil, string)
@@ -429,6 +480,8 @@ rusty.pane.process_name(pane: number?) -> string?
 
 ### 9.4 Texto e seleção dos painéis
 
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+
 ```lua
 rusty.pane.text(pane: number?, opts: { lines: number? }?) -> string
 -- Tela visível, com `lines` linhas do histórico acima (até 5000). Linhas separadas por "\n",
@@ -452,6 +505,8 @@ Ler texto de painel (`pane.text`, `last_output`, `selection`) e assinar `output_
 
 ### 9.5 Ambiente: hora, sistema e variáveis
 
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+
 ```lua
 rusty.time.now() -> { year: number, month: number, day: number, hour: number, min: number,
                       sec: number, wday: number, yday: number, unix: number }
@@ -472,6 +527,8 @@ rusty.env(name: string) -> string?
 ```
 
 ### 9.6 Arquivos, caminhos e `require`
+
+> **Nesta fase:** só `require`, que já funciona (ver 9.0). O resto desta seção é fase 2.
 
 Permissão `fs_read`. Escopo (decisão D1):
 
@@ -508,6 +565,8 @@ valor que o módulo retorna. Não há `require` de bibliotecas do sistema.
 
 ### 9.7 Processos
 
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+
 Permissão `spawn`.
 
 ```lua
@@ -528,6 +587,8 @@ type SpawnResult = { code: number?, stdout: string, stderr: string, timed_out: b
 
 ### 9.8 Área de transferência, links e busca
 
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+
 ```lua
 rusty.clipboard.get() -> string?          -- Permissão: clipboard. Texto Unicode; nil se vazio ou não textual.
 rusty.clipboard.set(text: string) -> boolean  -- Permissão: clipboard. Até 1 MB.
@@ -544,6 +605,8 @@ rusty.search.close() -> boolean
 Colar é `rusty.action("paste")`, que não exige permissão.
 
 ### 9.9 Interface
+
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
 
 #### Barra de status
 
@@ -665,6 +728,8 @@ rusty.ui.Spacer{ size: number? }                          -- espaço flexível; 
 
 ### 9.10 Configuração, temas e teclas
 
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+
 ```lua
 rusty.config.get(key: string) -> boolean | number | string
 -- Leitura de qualquer chave do rusty.conf, exceto [keys] e [profile.*]. Chave inexistente: erro
@@ -693,6 +758,8 @@ rusty.keys.unbind(chord: string) -> boolean
 ```
 
 ### 9.11 Dados, temporizadores, regex e texto
+
+> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
 
 ```lua
 rusty.store.get(key: string) -> Value?
@@ -729,15 +796,15 @@ Bibliotecas padrão do Luau que **não** tocam o sistema estão disponíveis: `m
 
 | Item | Padrão | Máximo ou regra |
 | --- | --- | --- |
-| Memória por VM | 8 MB (`memory_mb`) | 1 a 32 MB; estouro desativa o mod |
-| Tempo por callback | 20 ms (`budget_ms`) | 1 a 200 ms; estouro desativa o mod |
+| Memória por VM | 8 MB (`memory_mb`) | 1 a 64 MB; estouro desativa o mod |
+| Tempo por callback | 20 ms (`time_ms`) | 1 a 200 ms; estouro desativa o mod |
 | Erros de execução | 5 em 60 s desativam | |
-| Código (`init.luau` e `require`) | | 256 KB no total |
+| Código (`init.luau` e cada `require`) | | 256 KB por arquivo |
 | Assinaturas de evento | | 256 por mod |
 | Fila de eventos por mod | | 1000 itens; `output_line` e depois `resize`/`cwd_changed` são descartados ou fundidos |
 | `output_line` | | 200 linhas por segundo por mod |
 | Ações na fila (`rusty.action`) | | 64 |
-| Notificações | | 1 por segundo por mod; 200 caracteres |
+| Notificações | | 1 por segundo por mod; 512 bytes com o nome do mod |
 | Log (`rusty.log`) | | 100 linhas por segundo por mod |
 | Timers | | 64 por mod; `every` ≥ 250 ms |
 | Segmentos de status | | 16 por mod; 64 células de texto |
@@ -750,7 +817,7 @@ Bibliotecas padrão do Luau que **não** tocam o sistema estão disponíveis: `m
 | Temas registrados | | 8 por mod; exatamente 16 cores de palette |
 | Configurações do mod | | 32 `[setting.*]` |
 | Overlay | | 1 no processo; 20x5 a 120x50 células; 500 widgets; 1000 itens por lista |
-| Store | | 256 chaves; chave até 64 bytes; valor até 16 KB; total 1 MB |
+| Store | | 256 chaves; chave até 64 bytes; valor até 16 KB (ABI); total 64 KB nesta fase (P15) |
 | `rusty.fs.read` | | 256 KB por chamada |
 | `rusty.fs.find_up` | | 32 níveis |
 | Área de transferência | | 1 MB por leitura ou escrita |
@@ -850,7 +917,8 @@ instalado faria; ele tenta:
   eventos gravados em JSON, e imprime as chamadas de API, o tempo gasto por callback e a memória. Serve para testes de
   regressão.
 - **Testes do repositório**: `src/core/mods/` tem testes unitários para manifesto, permissões, regex, escopo e store, e
-  rodam no gate do Linux. Testes de integração com o DLL rodam sob Wine, como o restante da janela.
+  rodam no gate do Linux. `tests/mods_host.rs` (host com o DLL real) e `tests/mods_examples.rs` (exemplos) rodam sob
+  Wine, como o restante da janela.
 - **Antes de publicar um mod**: teste com `rusty.config.get` e `rusty.settings.get` nos valores de borda das
   configurações; teste a recarga salvando o arquivo; confira o log em `mods.log`.
 
@@ -873,6 +941,10 @@ Cada pasta em [`docs/mods-examples/`](mods-examples/) tem `mod.ini` e `init.luau
 | [`command-duration`](mods-examples/command-duration/) | Distintivo na aba quando um comando longo termina em segundo plano, e notificação com a duração. | nenhuma | `command_finished`, `ui.tab.decorate`, `ui.tab.clear`, `notify`, `pane.info.visible` |
 | [`kitchen-sink`](mods-examples/kitchen-sink/) | Um exemplo de cada área: configurações de todos os tipos, store, tecla, tecla que engole, tema, menu, destaque, glifo, overlay com Row/Column/Progress/Spacer/List/Input, paleta. | `clipboard` | quase toda a API |
 
+Nesta fase nenhum exemplo roda por inteiro: cada um usa funções da fase 2 e tem a nota "Needs phase 2" no topo do
+`init.luau` (e no `mod.ini`, quando tem `[setting.*]`). `tests/mods_examples.rs` confere que cada nome usado está
+registrado ou anotado, que os `mod.ini` sem seções são válidos e que todos os `init.luau` compilam.
+
 Para a configuração completa de um exemplo, veja os comentários do `init.luau`. Os valores de `[mods.<nome>]` usados
 pelos exemplos são os das seções `[setting.*]` dos `mod.ini`.
 
@@ -880,12 +952,10 @@ pelos exemplos são os das seções `[setting.*]` dos `mod.ini`.
 
 ## 16. Pendências e perguntas em aberto
 
-Itens que dependem de decisão ou de trabalho fora deste documento. Não foram escritos em `BLOCKED.md` nem em `DEPS.md`
-porque esta tarefa é só de documentação.
+Itens que dependem de decisão ou de trabalho fora deste documento.
 
-- **P1. Dependência Luau (`DEPS.md`).** O Luau é uma dependência nova (C++ vendorizado, compilado para o DLL). Precisa de
-  entrada aprovada em `DEPS.md` antes da implementação. Também é preciso decidir o tamanho aceitável do DLL (o gate de
-  tamanho cobre só o `rterm.exe`).
+- **P1. Dependência Luau (`DEPS.md`).** Resolvido em 2026-11-02: linha do Luau 0.745 aprovada em `DEPS.md`, a pedido do
+  usuário. Falta decidir o tamanho aceitável do DLL (o gate de tamanho cobre só o `rterm.exe`).
 - **P2. Paleta de comandos.** Não existe como ação nativa neste ramo (`config.rs` não tem `command_palette`), e a tecla
   que a abre não está decidida. A API `ui.palette.*` depende dela.
 - **P3. Barra de status e overlay.** Não existem na janela. Precisam de render próprio (GDI), e a barra de status precisa
@@ -906,6 +976,14 @@ porque esta tarefa é só de documentação.
   fora do escopo de leitura. Os exemplos mostram "worktree" nesse caso. Aceitável ou não?
 - **P11. Cache de temas do `rusty-config`.** A lista de temas de mods vem do cache escrito na última carga. Confirmar.
 - **P12. Ordem das teclas.** A ordem da seção 7 (mod antes do usuário, para `key`) é uma escolha. Confirmar.
+
+- **P13. ABI 2: valores constantes.** O ABI 1 só registra funções, por isso `rusty.api.version()` e
+  `rusty.mod.info()` são funções. Um `rl_set_value` no ABI 2 permitiria `rusty.api.version` e campos como
+  `rusty.mod.name`. Mudança de ABI: incrementa `RL_ABI_VERSION` (seção 11).
+- **P14. Nome de ação desconhecido.** O host não confere `rusty.action(nome)` contra o apêndice A; isso fica para quem
+  executa a ação (a janela, na fase 2). Decidir se a conferência passa a ser do host, com erro Lua.
+- **P15. Tamanho da store.** A especificação diz 1 MB no total; o código tem 64 KB (`MAX_BYTES`). Confirmar o valor
+  antes da fase 2, porque mudar o limite muda o formato que os mods já gravaram.
 
 ---
 
@@ -948,6 +1026,7 @@ Exemplos usados nos exemplos: `https?://[A-Za-z0-9._~:/?#@!$&'*+,;=%-]*[A-Za-z0-
   `3` número (f64 little-endian), `4` string (u32 + bytes), `5` lista (u32 + valores), `6` mapa (u32 + pares string/valor),
   `7` função (u32, handle).
 - Funções do host são registradas por caminho com `rl_register` (por exemplo `rusty.status.set`), antes de `rl_seal`.
+  Nesta fase só há funções; por isso `rusty.api.version` e `rusty.mod.info` são funções (P13).
   O `require` do motor pede a fonte do módulo ao host (`RL_HOST_REQUIRE`).
 - Limite de memória e orçamento de tempo entram em `rl_config.memory_limit` e no parâmetro `budget_ms` de `rl_run` e
   `rl_call`. Estouro devolve `RL_ERR_MEMORY` ou `RL_ERR_BUDGET`, que disparam a desativação (seção 6.4).

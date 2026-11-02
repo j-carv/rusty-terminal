@@ -40,6 +40,7 @@ impl Folder {
     fn host(&self) -> Host {
         Host::new(Options {
             mods_dir: self.root.clone(),
+            data_dir: Some(self.root.join("mod-data")),
             log_path: Some(self.log()),
             engine_path: Some(PathBuf::from(ENGINE)),
         })
@@ -81,6 +82,7 @@ fn actions(host: &mut Host) -> Vec<Action> {
 fn without_any_mod_nothing_is_loaded_or_dispatched() {
     let mut host = Host::new(Options {
         mods_dir: PathBuf::from("does-not-exist"),
+        data_dir: None,
         log_path: None,
         engine_path: Some(PathBuf::from("does-not-exist.dll")),
     });
@@ -96,6 +98,7 @@ fn without_the_engine_the_mod_is_disabled_and_the_host_goes_on() {
     folder.write("plain", "", "rusty.log('never runs')\n");
     let mut host = Host::new(Options {
         mods_dir: folder.root.clone(),
+        data_dir: Some(folder.root.join("mod-data")),
         log_path: Some(folder.log()),
         engine_path: Some(folder.root.join("missing.dll")),
     });
@@ -139,7 +142,14 @@ end)
     assert!(folder.log_text().contains("greeter [info] tab 7 opened"));
 
     host.flush();
-    let store = fs::read_to_string(folder.root.join("greeter").join("store.txt")).unwrap();
+    let store = fs::read_to_string(
+        folder
+            .root
+            .join("mod-data")
+            .join("greeter")
+            .join("store.txt"),
+    )
+    .unwrap();
     assert!(store.starts_with("rusty-store 1"), "{store}");
     assert!(store.contains("t last tab 7"), "{store}");
 

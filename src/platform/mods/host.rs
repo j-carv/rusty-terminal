@@ -74,6 +74,9 @@ const LOG_FILE: &str = "mods.log";
 pub struct Options {
     /// One folder per mod: `%APPDATA%\Rusty\mods`.
     pub mods_dir: PathBuf,
+    /// `%LOCALAPPDATA%\Rusty\mod-data`: one folder per mod, with its `store.txt`.
+    /// `None` keeps the stores in memory only (nothing is saved).
+    pub data_dir: Option<PathBuf>,
     /// `%LOCALAPPDATA%\Rusty\mods.log`; `None` writes no log.
     pub log_path: Option<PathBuf>,
     /// The engine to load, instead of searching for it (tests use this).
@@ -92,6 +95,7 @@ impl Options {
         let local = var("LOCALAPPDATA").map(|dir| dir.join("Rusty"));
         Options {
             mods_dir: roaming.join("Rusty").join("mods"),
+            data_dir: local.as_ref().map(|dir| dir.join("mod-data")),
             log_path: local.map(|dir| dir.join(LOG_FILE)),
             engine_path: None,
         }
@@ -177,7 +181,7 @@ struct Ctx {
     started: Instant,
     log_path: Option<PathBuf>,
     store: Store,
-    store_path: PathBuf,
+    store_path: Option<PathBuf>,
     store_dirty: bool,
     handlers: Vec<Handler>,
     next_handler: u32,
@@ -342,8 +346,15 @@ impl Host {
         self.configure(index, &manifest);
         let source = read_code(&dir.join(&manifest.main))?;
         let engine = self.engine()?;
-        let store_path = dir.join(STORE_FILE);
-        let (store, warning) = load_store(&store_path);
+        let store_path = self
+            .options
+            .data_dir
+            .as_ref()
+            .map(|data| data.join(&name).join(STORE_FILE));
+        let (store, warning) = match &store_path {
+            Some(path) => load_store(path),
+            None => (Store::new(), None),
+        };
         if let Some(warning) = warning {
             self.notice(index, warning);
         }
@@ -913,13 +924,16 @@ fn save_store(ctx: &mut Ctx) {
     if !ctx.store_dirty {
         return;
     }
-    let tmp = ctx.store_path.with_extension("txt.tmp");
-    let result = ctx
-        .store_path
+    let Some(path) = ctx.store_path.clone() else {
+        ctx.store_dirty = false;
+        return;
+    };
+    let tmp = path.with_extension("txt.tmp");
+    let result = path
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(&tmp, ctx.store.to_text()))
-        .and_then(|()| fs::rename(&tmp, &ctx.store_path));
+        .and_then(|()| fs::rename(&tmp, &path));
     match result {
         Ok(()) => ctx.store_dirty = false,
         Err(e) => ctx.log("error", &format!("store not saved: {e}")),
@@ -956,6 +970,7 @@ fn describe(failure: &Failure) -> String {
         ffi::RL_ERR_BUDGET => "ran past its time budget".into(),
         ffi::RL_ERR_MEMORY => "reached its memory limit".into(),
         ffi::RL_ERR_INTERNAL => format!("internal engine error: {}", failure.message),
+        ffi::RL_ERR_COMPILE => format!("syntax error: {}", failure.message),
         _ => failure.message.clone(),
     }
 }

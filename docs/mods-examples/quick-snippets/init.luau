@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.keys.bind, rusty.settings.get, rusty.ui, rusty.ui.overlay.open, rusty.ui.palette.add are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Quick snippets: Ctrl+Alt+S (or the palette entry) opens a popup with a filterable list.
 -- Enter types the chosen snippet into the focused pane. Typing is an action of the program
 -- running in the pane, so this mod asks for the spawn permission.
@@ -12,6 +14,8 @@ local SNIPPETS = {
 }
 
 local overlay = nil
+local focused_pane = nil -- from pane_focused: where send_text types
+rusty.on("pane_focused", function(ev) focused_pane = ev.pane end)
 local filter = ""
 
 local function find_snippet(id: string)
@@ -57,7 +61,9 @@ local function handle(ev)
             if rusty.settings.get("press_enter") then
                 text = text .. "\n" -- a newline is sent as Enter
             end
-            rusty.pane.send_text(text)
+            if focused_pane then
+                rusty.pane.send_text(text, focused_pane)
+            end
         end
     elseif ev.type == "close" then
         overlay = nil

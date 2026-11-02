@@ -1,3 +1,5 @@
+-- Needs phase 2: rusty.clipboard.set, rusty.config.get, rusty.keys.bind, rusty.settings.get, rusty.theme.register, rusty.theme.set, rusty.time.format, rusty.ui, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- calls to them fail when they run.
 -- Kitchen sink: one small block per API area. Read it from top to bottom.
 local ui = rusty.ui
 local panel = nil -- the open overlay, if any
@@ -155,10 +157,10 @@ ui.palette.add{
     keywords = "kitchen panel demo",
     run = function()
         open_panel()
-        rusty.log.warn("panel opened from the palette")
+        rusty.log("panel opened from the palette", "warn")
     end,
 }
 
 rusty.on("startup", function()
-    rusty.log("kitchen-sink loaded, API " .. tostring(rusty.api.version))
+    rusty.log("kitchen-sink loaded, API " .. tostring(rusty.api.version()))
 end)

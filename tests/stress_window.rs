@@ -1332,27 +1332,39 @@ fn opening_and_closing_tabs_and_splits_in_a_loop_releases_everything() {
             rig.key(F13);
             rig.expect("tab opened:");
             created += 1;
-            let mut panes = 1;
+            // The window refuses a split that leaves a pane too small, and says so only by not
+            // logging it, so the number of panes is not known up front. The window handles the
+            // keys in order, so every split line comes before the first close line: close panes
+            // until the tab closes, then count what the log says was split (a split can be
+            // logged long after its key under load, so no timing is trusted here).
+            let mark = rig.seen.len();
             for k in 0..splits {
-                let mark = rig.seen.len();
                 rig.key(if k % 2 == 0 { F15 } else { F16 });
                 std::thread::sleep(Duration::from_millis(80));
-                rig.pump();
-                if rig.seen[mark..]
-                    .iter()
-                    .any(|l| l.starts_with("rterm: pane split:"))
-                {
-                    created += 1;
-                    panes += 1;
-                }
             }
-            assert!(panes >= 3, "only {panes} panes fit: the splits did nothing");
-            panes_total += panes;
-            for _ in 0..panes {
+            let mut pane_closes = 0;
+            loop {
                 rig.key(F17);
-                std::thread::sleep(Duration::from_millis(80));
+                let line = rig.expect("closed:");
+                if line.starts_with("rterm: tab closed:") {
+                    assert_eq!(field(&line, "count"), 1, "round {round}");
+                    break;
+                }
+                pane_closes += 1;
             }
-            rig.expect("tab closed: count=1");
+            let splits_done = rig.seen[mark..]
+                .iter()
+                .filter(|l| l.starts_with("rterm: pane split:"))
+                .count();
+            assert!(
+                splits_done >= 2,
+                "only {} panes fit: the splits did nothing",
+                splits_done + 1
+            );
+            // Every split pane is closed once; the last pane closes the tab.
+            assert_eq!(pane_closes, splits_done, "round {round}");
+            created += splits_done;
+            panes_total += splits_done + 1;
         }
         eprintln!(
             "round {round}: {tabs} tabs, then {split_tabs} tabs with {panes_total} panes in all; {:?} so far",
