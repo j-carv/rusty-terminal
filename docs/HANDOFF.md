@@ -66,7 +66,9 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
-- M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB; `.exe` 547 KB.
+- M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB.
+- M11 parte A: núcleo 4-6x mais rápido (100 MB em 0,42 s; ASCII 252 MB/s), `opt-level = 2`, `.exe` 660 KB; benchmarks
+  em `tests/throughput.rs` (`cargo test --release --test throughput -- --ignored --nocapture`).
 - UI.1: `docs/DESIGN.md` (paletas Rusty Dark/Light com contraste, métricas, componentes) + `src/core/chrome.rs` (geometria
   pura da barra de título/abas/botões/hit-test/conteúdo/scrollbar, 70 testes) + `chrome/palette.rs`.
 - M12 parte A: ícone/manifesto/versão embutidos (`build/rsrc.rs`), `install.ps1`/`uninstall.ps1`, `.reg`, `docs/INSTALL.md`.
@@ -82,8 +84,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
   one-shot, focus events, print `m5-selection.png`. Display 106.
-- **M11 parte A** (Sonnet `high`): vazão do núcleo (parser + grid + scrollback): benchmarks `tests/throughput.rs`,
-  otimizações sem mudar comportamento, decisão de `opt-level` (tamanho < 1 MB vs vazão). Display 108.
 - **Prefixo do Wine por checkout** (Haiku `xhigh`): `scripts/lib.sh` exporta `WINEPREFIX=<checkout>/target/wineprefix`;
   testes de janela colidiam entre worktrees (`FindWindowW` pela classe num wineserver compartilhado). Até entrar, rodar o
   gate com `WINEPREFIX=<checkout>/target/wineprefix-main` exportado. Display 112.
