@@ -1,0 +1,55 @@
+# Minimal: one line, no backgrounds, standard Unicode only.
+
+[theme]
+description = "One line, no coloured backgrounds, standard Unicode only"
+style = plain
+gap = " "
+blank_line = false
+newline = false
+left = "admin user path git venv status duration jobs"
+right = ""
+
+[colors]
+text = #D7DAE0
+muted = #8B93A1
+accent = #E8743B
+green = #7BC96F
+amber = #E9B44C
+red = #E5534B
+blue = #6CB6FF
+
+[char]
+symbol = "\u{276f}"
+fg_ok = accent
+fg_error = red
+transient = "{char} "
+
+[path]
+fg = accent
+bold = true
+max_length = 28
+
+[git]
+fg = muted
+show_clean = true
+
+[venv]
+fg = blue
+icon = "py"
+
+[user]
+fg = muted
+
+[admin]
+fg = amber
+icon = "\u{2605}"
+
+[status]
+fg = red
+bold = true
+
+[duration]
+fg = amber
+
+[jobs]
+fg = blue

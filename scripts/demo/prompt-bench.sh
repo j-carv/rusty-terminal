@@ -22,6 +22,4 @@ bench "status (full)" status "$REPO"
 bench "status --no-untracked" status "$REPO" --no-untracked
 bench "status --no-files" status "$REPO" --no-files
 bench "status --threads 1" status "$REPO" --threads 1
-if "$BIN" print --help >/dev/null 2>&1; then
-  bench "print (default theme)" print --status 0
-fi
+bench "print (rusty theme, git)" print --status 0 --width 100 --cwd "$REPO"

@@ -1,0 +1,104 @@
+# Powerline: arrow-joined blocks with icons. Needs a Nerd Font (or Rusty, which draws the Powerline
+# separators U+E0B0..E0B3 itself) to show U+E0A0 and the other private-use glyphs.
+
+[theme]
+description = "Powerline arrows and Nerd Font icons (Rusty draws the arrows itself)"
+style = powerline
+blank_line = true
+newline = true
+left = "admin user path git venv node rust"
+right = "status duration jobs time"
+
+[colors]
+dark = #16181D
+text = #D7DAE0
+muted = #8B93A1
+accent = #E8743B
+surface = #2D323D
+surface2 = #3A404D
+green = #7BC96F
+amber = #E9B44C
+red = #E5534B
+blue = #6CB6FF
+alert = #7A2A2E
+
+[char]
+symbol = "\u{276f}"
+fg_ok = accent
+fg_error = red
+
+[path]
+fg = dark
+bg = accent
+bold = true
+icon = "\u{f07b}"
+style = short
+max_length = 40
+
+[git]
+fg = text
+bg = surface
+bg_dirty = surface
+bg_alert = alert
+icon = "\u{e0a0}"
+detached = "\u{f417} "
+stash = "\u{f01c} "
+fg_staged = green
+fg_modified = amber
+fg_deleted = red
+fg_untracked = blue
+fg_conflicted = red
+fg_ahead = green
+fg_behind = amber
+fg_state = amber
+fg_stash = muted
+fg_clean = green
+
+[venv]
+fg = dark
+bg = blue
+icon = "\u{e73c}"
+
+[node]
+fg = dark
+bg = green
+icon = "\u{e718}"
+
+[rust]
+fg = dark
+bg = amber
+icon = "\u{e7a8}"
+
+[user]
+fg = text
+bg = surface2
+icon = "\u{f489}"
+
+[admin]
+fg = dark
+bg = amber
+bold = true
+icon = "\u{f023}"
+
+[status]
+fg = text
+bg = red
+bold = true
+fail_icon = "\u{f00d}"
+ok_icon = "\u{f00c}"
+
+[duration]
+fg = dark
+bg = amber
+icon = "\u{f017}"
+threshold_ms = 2000
+
+[jobs]
+fg = text
+bg = surface2
+symbol = "\u{f013}"
+
+[time]
+fg = text
+bg = surface
+icon = "\u{f017}"
