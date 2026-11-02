@@ -103,3 +103,26 @@ Modelo:
   (já descrito em `docs/ENVIRONMENT.md`). Contorno: as capturas usam o renderizador GDI do Rusty alimentado direto com o quadro
   (`examples/config_shot.rs`, `scripts/demo/config-shots.sh`). A interação de ponta a ponta (teclas reais no ConPTY) fica para o
   Windows real; o mapeamento de registros do console é coberto por testes puros e a CLI real por `tests/settings_cli.rs`.
+
+## [M12] Estresse sob Wine 9: sem contadores GDI/USER, sem inundacao real pelo console, Ctrl+C mata o filho (limitacoes do Wine, nao bloqueiam)
+- Data: 2026-11-02
+- O que foi tentado: `tests/stress_window.rs` (janela real sob Wine 9 + Xvfb) pedindo recursos do processo do `rterm.exe` ao sistema e
+  empurrando saida pelo console.
+- Erro (saida relevante):
+  1. **`GetGuiResources` (GDI e USER) e `GetProcessHandleCount` devolvem 0 sempre** (um processo com 50 janelas e 100 objetos GDI
+     abertos continua em 0; medido com um programa de teste descartavel). O teste de abrir e fechar abas/splits em laco confere os numeros
+     quando o sistema os da (baseline > 0, no Windows real: tolerancia de 5 objetos GDI/USER e 10 handles) e, sob Wine, usa como
+     substituto o **lado Linux do processo** lido em `Z:\proc\<pid>` (o `cmdline` de um processo Wine e a linha de comando do Windows):
+     threads (`task`) e descritores (`fd`), mais os bytes privados (`K32GetProcessMemoryInfo`) e a contagem de processos filho
+     (Toolhelp). Nao vê objetos GDI de verdade: um vazamento so de `HBITMAP`/`HFONT` passaria; validar no Windows real
+     (`cargo test --test stress_window opening_and_closing`).
+  2. **Um filho que escreve no console (`CONOUT$`) nao gera inundacao de verdade**: 16 MiB escritos em 0,1 s chegam ao rterm como um
+     fio de saida (o conhost do Wine reemite o proprio buffer; um ConPTY real tambem coalesce). A inundacao que estressa o parser e o
+     orcamento de `WM_PTY` vem do `WM_COPYDATA` com `RTERM_FEED=1` (83 MiB em 6 s no executavel de debug); o teste dos filhos prova que
+     a saida chega (`tab activity` da aba de fundo) e que digitar continua rapido.
+  3. **Ctrl+C (`WM_CHAR` 0x03) mata o filho do pseudo console mesmo com `SetConsoleCtrlHandler(NULL, TRUE)`** (ja descrito na secao
+     [M4] deste arquivo): o teste da tempestade de Ctrl+C aceita as duas saidas (janela viva, ou filhos mortos e janela fechada com
+     sucesso) e exige so "sem panico, sem travar".
+  4. `GetProcessTimes` sob Wine nao anda (40 ms parados mesmo depois de 80 MiB processados): o uso de CPU nao serve de medida aqui.
+- Hipotese: lacunas do Wine 9 (`NtUserGetGuiResources` e contagem de handles sao stubs; conhost proprio). No Windows real os testes
+  usam os contadores de verdade. Nada disso bloqueia o gate.

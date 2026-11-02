@@ -12,6 +12,10 @@ pub const MAX_PARAMS: usize = 32;
 pub const MAX_INTERMEDIATES: usize = 3;
 /// Longest OSC payload kept, in bytes; the rest is dropped.
 pub const MAX_OSC_LEN: usize = 1 << 20;
+/// Parts an OSC string is split into at `;`. The last one keeps the rest of the string, `;`
+/// included (the handlers join what follows their fixed parameters anyway): a megabyte of
+/// separators would otherwise be a list of a million slices.
+pub const MAX_OSC_PARTS: usize = 64;
 
 /// CSI / DCS parameters: groups separated by `;`, each holding one or more values
 /// separated by `:` (subparameters). Missing values read as 0. Values saturate at 65535.
@@ -167,6 +171,9 @@ pub struct Parser {
     /// Set when the sequence must not be dispatched (too many intermediates).
     ignore: bool,
     osc: Vec<u8>,
+    /// The previous byte inside a sequence was 0xC2, the lead of U+0080..U+009F: a following
+    /// 0x9C is the UTF-8 form of ST, which ends any string.
+    c2: bool,
     // UTF-8 decoder (WHATWG algorithm).
     needed: u8,
     seen: u8,
@@ -248,6 +255,7 @@ impl Parser {
             n_inter: 0,
             ignore: false,
             osc: Vec::new(),
+            c2: false,
             needed: 0,
             seen: 0,
             cp: 0,
@@ -350,9 +358,11 @@ impl Parser {
 
     fn byte<P: Perform>(&mut self, b: u8, p: &mut P) {
         if self.state == State::Ground {
+            self.c2 = false;
             self.ground(b, p);
             return;
         }
+        let after_c2 = std::mem::replace(&mut self.c2, b == 0xC2);
         match b {
             0x18 | 0x1A => {
                 self.leave_string(p, false);
@@ -363,8 +373,30 @@ impl Parser {
                 self.clear();
                 self.state = State::Escape;
             }
+            0x9C if after_c2 && self.in_string() => {
+                // U+009C (ST). The lead byte went into the OSC buffer already (unless it was full).
+                if self.state == State::OscString && self.osc.last() == Some(&0xC2) {
+                    self.osc.pop();
+                }
+                self.leave_string(p, true);
+                self.state = State::Ground;
+            }
             _ => self.in_sequence(b, p),
         }
+    }
+
+    /// DCS, OSC, SOS, PM and APC states: the ones a string terminator ends.
+    fn in_string(&self) -> bool {
+        matches!(
+            self.state,
+            State::OscString
+                | State::DcsEntry
+                | State::DcsParam
+                | State::DcsIntermediate
+                | State::DcsPassthrough
+                | State::DcsIgnore
+                | State::SosPmApcString
+        )
     }
 
     /// Exit actions of the string states. `finish` dispatches the OSC (ESC \ terminator);
@@ -392,7 +424,7 @@ impl Parser {
     }
 
     fn dispatch_osc<P: Perform>(&mut self, p: &mut P, bell: bool) {
-        let parts: Vec<&[u8]> = self.osc.split(|&b| b == b';').collect();
+        let parts: Vec<&[u8]> = self.osc.splitn(MAX_OSC_PARTS, |&b| b == b';').collect();
         p.osc_dispatch(&parts, bell);
         drop(parts);
         self.reset_osc();
@@ -476,6 +508,7 @@ impl Parser {
 
     /// A decoded C1 control (U+0080..U+009F) in the ground state.
     fn c1<P: Perform>(&mut self, c: u8, p: &mut P) {
+        self.c2 = false;
         match c {
             0x90 => {
                 self.clear();
@@ -1152,5 +1185,95 @@ mod tests {
         let (ev, st) = run("\x1b[1\u{e9}mX".as_bytes());
         assert_eq!(ev, [Ev::Print('X')]);
         assert_eq!(st, State::Ground);
+    }
+
+    #[test]
+    fn utf8_st_ends_every_kind_of_string() {
+        // U+009C is the UTF-8 form of ST (C2 9C); the string openers U+0090 / U+0098 /
+        // U+009D / U+009E / U+009F used to swallow the rest of the stream without it.
+        for open in [
+            "\u{90}q",
+            "\u{98}",
+            "\u{9d}0;t",
+            "\u{9e}",
+            "\u{9f}Gx",
+            "\x1bPq",
+            "\x1b]0;t",
+            "\x1b_",
+            "\x1b^",
+            "\x1bX",
+        ] {
+            let input = format!("{open}\u{9c}after");
+            let (ev, st) = run(input.as_bytes());
+            let prints: String = ev
+                .iter()
+                .filter_map(|e| if let Ev::Print(c) = e { Some(*c) } else { None })
+                .collect();
+            assert_eq!(prints, "after", "{open:?}: {ev:?}");
+            assert_eq!(st, State::Ground, "{open:?}");
+            // Cut anywhere (also between C2 and 9C): same events.
+            for at in 0..input.len() {
+                assert_eq!(run_split(input.as_bytes(), at), ev, "{open:?} cut at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn utf8_st_dispatches_the_osc_without_its_lead_byte() {
+        let (ev, _) = run("\x1b]0;title\u{9c}x".as_bytes());
+        assert_eq!(
+            ev[0],
+            Ev::Osc(vec![b"0".to_vec(), b"title".to_vec()], false),
+            "{ev:?}"
+        );
+        // A C2 that is not followed by 9C stays in the string like any other byte.
+        let (ev, _) = run("\x1b]0;caf\u{e9}\x07".as_bytes());
+        assert_eq!(
+            ev[0],
+            Ev::Osc(vec![b"0".to_vec(), "caf\u{e9}".as_bytes().to_vec()], true)
+        );
+    }
+
+    #[test]
+    fn a_stale_c2_does_not_end_the_next_string() {
+        // ESC C2 goes back to ground; the raw 9C that follows is invalid UTF-8, and the OSC
+        // opened after it must not see the old C2.
+        let (ev, st) = run(b"\x1b\xc2\x1b]0;a\x9cb\x07z");
+        assert_eq!(st, State::Ground);
+        assert!(
+            ev.contains(&Ev::Osc(vec![b"0".to_vec(), b"a\x9cb".to_vec()], true)),
+            "{ev:?}"
+        );
+    }
+
+    #[test]
+    fn an_osc_is_split_into_a_bounded_number_of_parts() {
+        let mut input = b"\x1b]7;".to_vec();
+        for i in 0..100 {
+            input.extend_from_slice(format!("p{i};").as_bytes());
+        }
+        input.push(7);
+        let (ev, _) = run(&input);
+        let Ev::Osc(parts, true) = &ev[0] else {
+            panic!("{ev:?}")
+        };
+        assert_eq!(parts.len(), MAX_OSC_PARTS);
+        assert_eq!(parts[1], b"p0");
+        // The last part is the rest of the string, separators included.
+        assert!(
+            parts[MAX_OSC_PARTS - 1].starts_with(b"p62;p63;"),
+            "{:?}",
+            parts[63]
+        );
+        assert!(parts[MAX_OSC_PARTS - 1].ends_with(b"p99;"));
+        // A million separators are still a handful of parts.
+        let mut input = b"\x1b]0;".to_vec();
+        input.extend(std::iter::repeat_n(b';', 1 << 20));
+        input.push(7);
+        let (ev, _) = run(&input);
+        let Ev::Osc(parts, true) = &ev[0] else {
+            panic!("{:?}", ev.len())
+        };
+        assert_eq!(parts.len(), MAX_OSC_PARTS);
     }
 }

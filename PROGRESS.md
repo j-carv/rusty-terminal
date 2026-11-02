@@ -911,3 +911,89 @@ com editor, Ctrl solto tira o hover, sem Ctrl o clique é normal).
 Validar no Windows real: `FlashWindowEx` de verdade (botão laranja na barra, parar ao ativar), o `ShellExecuteW` de `http`, `mailto` e `file:`, `IDC_HAND` na tela, Ctrl+clique com um
 programa que usa o mouse (Ctrl+Shift), `editor = "code -g {path}:{line}:{col}"`, marcas OSC 133 chegando pelo ConPTY real (versões antigas do conhost as descartam), e os
 tracinhos nos 4 DPIs.
+
+## M12 — robustez (estresse)
+
+Testes de estresse do núcleo e da janela, com sementes fixas, para o "sem bugs" do pedido do usuário: `tests/stress_core.rs`
+(28 testes, nativo e sob o Wine no gate), `tests/stress_window.rs` (14 testes + o filho auxiliar `__stress_child` + 2 `#[ignore = "BUG: ..."]`, janela real
+sob o Wine no gate com tamanhos pequenos) e `scripts/stress.sh` (os mesmos testes em tamanho cheio, mais o núcleo em release, os bugs
+pendentes e a inundação contra o `rterm.exe` de release). Os números saem com `eprintln!` (rodar com `--nocapture`).
+
+**O que cobre (núcleo, `stress_core.rs`)**
+- Linhas longas sem `\n`: 1 MiB de `x` (13 108 linhas visuais, histórico no limite, seleção de tudo = uma linha lógica sem quebra, reflow
+  para 1, 2, 7, 300, 2000 colunas), 200 000 caracteres com reflow que conserva o texto, e linhas de 1 MiB de largos / combinantes / ZWJ /
+  indicadores regionais / espaços / C0.
+- 10^6 linhas pelo scrollback com o limite mudando (0, 1, 3, 5, 100, 10 000, 50 000, 200 000, 10^6) e a vista rolada para trás; a memória
+  do histórico acompanha o limite (300 000 linhas: 1,7 MiB; limite 100: 23 KiB).
+- Tela alternativa em tempestade (`?1049`, `?47`, `?1047`, com resize, `3J`, `S`/`T`, `r`): nada entra no scrollback; 50 000 linhas na alt: 0 B.
+- Bytes inválidos: cada byte (0..=255) depois de 23 prefixos (ESC, CSI, OSC, DCS, APC, PM, SOS, `ESC (`, UTF-8 cortado...) e 4 sufixos, com
+  o fluxo cortado em todos os pontos (23 552 combinações x cortes: mesma tela do fluxo inteiro); todos os 65 536 pares; todos os triplos de
+  39 bytes "que importam" (líderes, bordas, C1); 19 codificações ruins famosas; UTF-8 cortado em blocos de 1 a 64 bytes.
+- CSI com 500 000 parâmetros (`1;`), 200 000 `38:2:...`, 2 milhões de dígitos e 1 milhão de intermediários, para 12 finais: o parser volta ao
+  estado inicial e a memória não se mexe (0 KiB). OSC de 10 MiB para 17 números e 3 terminadores: pico 2 MiB (teto de 1 MiB do parser + cópia).
+  DCS/APC/PM/SOS (inclusive o formato `\x90`...) de 4 MiB com 7 finais: pico 44 KiB. Consultas (DSR, DA, XTVERSION, DECRQSS, `?u`...):
+  amplificação ≤ 3,2x (DA1: 3 bytes -> 9,6 bytes).
+- Resize em tempestade com saída, reflow em fatias, rolagem, seleção (4 modos), busca (8 consultas, `Count` até o teto) em cada passo:
+  1x1, 1x500, 2000x1, 2000x500, 40x100... 3 sementes x 110 passos (pico 17 a 31 MiB, quase tudo é a grade 2000x500); 200 resizes seguidos
+  (o mais lento 39 a 52 ms em debug, em 2000x500 não, na faixa 20 a 200 colunas).
+- Marcas OSC 133 (30 000 passos aleatórios com `2J`, `3J`, `L`/`M`, `S`/`T`, `?1049`, `RIS`, limites do scrollback, resize, navegação de prompts)
+  e 100 000 prompts: tabela de marcas no teto (`MAX_MARKS`), filas do host ≤ 64, memória 1 MiB.
+- Vazamento: 12 rodadas de 150 000 tokens que criam estilos, clusters e links o mais rápido possível (heap plano em 1,2 a 3,8 MiB), 24 MiB
+  de bytes aleatórios (0,9 -> 0,7 MiB), 50 terminais abertos e fechados (0 B retidos), `ShellWatch` com 2 000 comandos+notificações x 50 (460 KiB).
+
+**O que cobre (janela, `stress_window.rs`; executável de debug sob o Wine 9)**
+- Inundação por `WM_COPYDATA` (blocos de 512 KiB, o mais rápido que a janela aceita) com digitação: 83 MiB em 6 s (~14 MiB/s no debug),
+  `SendMessage(WM_NULL)` p50 14 ms / p95 19 ms / máx 62 ms, caractere digitado até o log de entrada p50 1,2 ms / máx 37 ms, memória plana
+  depois do histórico encher. Filhos que inundam o console (aba ativa e aba de fundo): ping p50 0,25 ms, máx 19 a 79 ms.
+- 60 `SetWindowPos` aleatórios (de 100x80 a 1270x790) com 46 MiB entrando + `WM_SIZE` cru 0x0, 1x1, 0x300, 8000x2000 + minimizar/maximizar/restaurar:
+  resize p50 52 ms, p95 76 ms, máx 82 ms; os timers acabam todos desarmados.
+- Abas e splits em laço: 20 abas x 2 rodadas + 2 abas divididas até caber (4 painéis) por rodada; 56 sessões criadas = 57 descartadas (contador
+  `dropped=`), processos filho 22 no pico -> 1, **threads 4 -> 4, descritores 25 -> 25, bytes privados +2,5 MB** (Linux lado do Wine, ver abaixo).
+- Filhos mortos por `TerminateProcess` (Toolhelp, um executável por aba): aba de fundo, aba de fundo inundando, painel de aba de fundo, aba ativa,
+  último filho (a janela termina com sucesso) e aba ativa morrendo no meio de inundação + resize.
+- Tempestades: 500 `^C` (`WM_CHAR` 0x03) com saída entrando (sob o Wine o conhost mata os filhos; janela viva ou fechada com sucesso, sem pânico);
+  400 pares de foco com `?1004` (~1 900 mensagens postadas, a janela leva ~0,9 s para vencer a fila; o timer do cursor é armado/morto em par e o último evento é `KillTimer`; atenção: mensagens postadas só são tratadas depois das enviadas, então um `SendMessage` de teste NÃO prova que a fila esvaziou: o teste digita um caractere e espera o log de entrada); 20 `WM_DPICHANGED` com retângulo
+  sugerido escrito no espaço da janela (`VirtualAllocEx`), DPIs 96 a 384, e 12 DPIs absurdos (0, 1, 2, 7, 24, 600, 1000, 4000, 65535) + retângulos
+  vazio e invertido: nenhum derruba.
+- Colar 5 MiB (com e sem colagem entre colchetes), busca aberta durante 38 MiB de inundação (ping p50 61 ms, máx 122 ms, contagem em fatias, timers
+  em dia), 14 reescritas do config alternando válido/inválido (8 recargas, 3 rejeitadas, termina no último válido, nenhum timer) e o "macaco":
+  4 000 mensagens aleatórias (mouse com coordenadas absurdas, 256 teclas virtuais, `WM_CHAR` com meios substitutos, foco, captura, timers que
+  ninguém armou, `WM_SIZE`, IME) + saída aleatória com escapes em painéis que existem e que não existem; memória +16 a 31 MB, sem pânico.
+
+**Números em release** (`scripts/stress.sh nucleo` e `release`): núcleo: 24 MiB de bytes aleatórios em 1,1 s, 200 resizes seguidos com o mais lento em 4,2 ms,
+3 tempestades de resize em 2,1 s, os 28 testes em 12,8 s. Janela (`rterm.exe` de release, Wine, `RTERM_STRESS_FULL=1`): inundação de `WM_COPYDATA` com digitação por 30 s =
+**2 516 MiB processados (~84 MiB/s)**, `SendMessage(WM_NULL)` p50 2,7 ms / p95 4,2 ms / **máx 7,0 ms**, caractere digitado até o log de entrada p50 1,0 ms / máx 6,9 ms,
+memória privada plana (11 340 KB aos 2 s, 11 392 KB no fim).
+
+**Bugs achados**
+- *Corrigidos no núcleo (cada um com teste de regressão)*:
+  1. **Tabela de hyperlinks cheia para sempre** (`grid.rs` `intern_link`): os 4096 ids nunca eram liberados; depois de 4096 links (`ls --hyperlink` numa
+     pasta grande, `git log` com links) todo OSC 8 novo virava texto sem link até o fim da sessão. Agora a coleta de lixo de estilos também compacta a tabela
+     (estilos vivos, caneta e canetas salvas por DECSC mantêm os seus; ids renumerados), com limite de 2048 e recuo exponencial quando a tabela está cheia de links vivos.
+     Testes: `handler::dead_hyperlinks_are_recycled_and_live_ones_keep_their_targets`, `an_open_link_survives_compactions_in_the_pen`,
+     `a_table_full_of_live_links_does_not_collect_on_every_sequence`.
+  2. **URI de OSC 8 sem limite** (`handler.rs` `set_hyperlink`): 64 links de 900 KiB seguravam 57,6 MiB (4096 x 1 MiB = 4 GB possíveis). Alvo acima de 8192 bytes
+     não vira link (o texto sai igual), `id=` cortado em 256. Teste: `overlong_hyperlink_targets_are_not_links`.
+  3. **ST em UTF-8 (U+009C) não terminava string nenhuma** (`parser.rs`): `U+009D`, `U+0090`, `U+0098`, `U+009E`, `U+009F` abriam OSC/DCS/SOS/PM/APC mas só `ESC \`, BEL,
+     CAN e SUB fechavam, então um texto com um desses (arquivo binário, Latin-1 mal lido) engolia o resto do fluxo. Agora `C2 9C` termina qualquer string.
+     Testes: `utf8_st_ends_every_kind_of_string`, `utf8_st_dispatches_the_osc_without_its_lead_byte`, `a_stale_c2_does_not_end_the_next_string`.
+  4. **OSC de separadores = lista de 1 milhão de fatias** (`parser.rs` `dispatch_osc`): 1 MiB de `;` custava 18 MiB transitórios por sequência (16x) e ~0,4 s em debug.
+     O OSC passa a ser dividido em no máximo 64 partes (a última guarda o resto com os `;`, os tratadores já juntam o que sobra). Teste: `an_osc_is_split_into_a_bounded_number_of_parts`.
+  5. Histórico que encolhe não devolvia o bookkeeping (`scrollback.rs` `set_limit`): 300 000 linhas -> limite 100 deixavam 215 KiB (fila de 2 400 blocos); agora 23 KiB.
+     Teste: `a_shrinking_limit_gives_the_bookkeeping_back`.
+- *Pendentes na plataforma (não corrigidos; `#[ignore = "BUG: ..."]` que falha ao ser reativado)*:
+  1. `src/platform/window.rs:803` `on_dpi_changed`: `*(lparam as *const Rect)` sem checar nulo — qualquer processo pode postar `WM_DPICHANGED` com `lParam = 0` e o
+     rterm morre (debug: "null pointer dereference occurred" e abort; release: violação de acesso). Sugestão: `if lparam == 0 { return Outcome::default() }` (e ignorar `dpi == 0`).
+     Teste: `a_dpi_change_message_without_its_rectangle_does_not_crash_the_window`.
+  2. `src/platform/window/clip.rs:102` `paste` -> `src/platform/pty.rs:447` `write_input`: colar 5 MiB faz um `WriteFile` síncrono no thread da interface; a digitação
+     seguinte espera 8,1 s e 4,2 s (debug, Wine; no Windows real depende da velocidade do conhost, mas o thread da interface nunca deveria esperar o filho).
+     Sugestão: um thread escritor por sessão (fila de bytes, `core::chan`) para a entrada do PTY, mantendo a ordem teclas/colagem.
+     Teste: `pasting_five_megabytes_leaves_the_window_deaf_for_less_than_a_second`.
+  3. Sem rede de segurança contra pânico: nenhum `catch_unwind` na janela (o HANDOFF previa), e `panic = "abort"` em release; qualquer pânico futuro no thread da interface
+     derruba todas as abas (o log de debug mostra "thread caused non-unwinding panic. aborting"). Não há teste: fica como recomendação.
+
+**Limitações do Wine** (`BLOCKED.md`, entrada [M12]): `GetGuiResources` e `GetProcessHandleCount` devolvem 0 (o teste usa os números quando são > 0 e, sob Wine, threads/descritores
+em `Z:\proc` + bytes privados + processos filho); filhos que escrevem no console não inundam de verdade (a inundação vem do `WM_COPYDATA`); Ctrl+C mata o filho; `GetProcessTimes` parado.
+Objetos GDI/USER de verdade só no Windows real (`cargo test --test stress_window opening_and_closing`).
+
+**Gate**: o núcleo roda ~45 s (debug, 4 threads) em cada alvo (a memória só é medida fora do Windows: a biblioteca instala o alocador próprio de `sys/alloc.rs` lá e o binário de teste não pode ter dois); a janela ~110 s sob o Wine (cada teste 4 a 15 s). `scripts/stress.sh` roda tudo em tamanho cheio.
