@@ -174,6 +174,7 @@ impl State {
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
         self.mouse.captured = false;
         self.set_pressed(None);
+        self.scrollbar_capture_lost();
         self.end_drag()
     }
 
@@ -195,6 +196,9 @@ impl State {
         // The keyboard layer hides the pointer while typing; a click brings it back.
         self.show_pointer();
         let at = point_from_lparam(lparam);
+        if let Some(outcome) = self.scrollbar_button(button, down, at) {
+            return outcome;
+        }
         if let Some(outcome) = self.strip_button(button, down, at) {
             return outcome;
         }
@@ -228,6 +232,9 @@ impl State {
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
+        if let Some(drag) = self.scrollbar_motion(at) {
+            return drag;
+        }
         if let Some(strip) = self.strip_motion(at) {
             return strip;
         }

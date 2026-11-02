@@ -747,3 +747,69 @@ fn the_custom_frame_answers_hit_tests_for_edges_strip_and_caption_buttons() {
     let out = child.wait_with_output().expect("wait for rterm");
     assert!(out.status.success(), "status: {:?}", out.status);
 }
+
+#[test]
+fn the_scrollbar_lingers_on_a_one_shot_timer_and_reacts_to_clicks_and_drags() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // Enough lines for scrollback.
+    let file = std::env::temp_dir().join("rterm-scrollbar-test.txt");
+    let text: String = (0..300)
+        .map(|i| format!("scrollbar test line {i}\n"))
+        .collect();
+    std::fs::write(&file, text).expect("write the scrollback source");
+    let cmd = repeating(&format!("type {} >CON", file.display()));
+    let (child, hwnd) = start_window("9000", &cmd);
+    std::thread::sleep(Duration::from_millis(3000));
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    let (w, h) = (client.width(), client.height());
+    let wheel = |delta: i16| (delta as u16 as usize) << 16;
+    let mut screen = user32::Point { x: 200, y: 200 };
+    // SAFETY: valid window handle and a live POINT.
+    unsafe { user32::ClientToScreen(hwnd, &mut screen) };
+    // Scrolling back arms the linger timer (and the view stays scrolled back).
+    for _ in 0..3 {
+        post(
+            hwnd,
+            user32::WM_MOUSEWHEEL,
+            wheel(120 * 5),
+            mouse_lparam(screen.x, screen.y),
+        );
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Hover over the edge, a click on the rail below the thumb, then a drag of the thumb.
+    let edge = w - 8;
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(edge, h - 60));
+    click_left(hwnd, edge, h - 60, 1);
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(edge, 60));
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(edge, 60));
+    for y in (60..h - 60).step_by(40) {
+        post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(edge, y));
+    }
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(edge, h - 60));
+    post(hwnd, user32::WM_MOUSELEAVE, 0, 0);
+    std::thread::sleep(Duration::from_millis(2500));
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&file);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    let timer: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("Timer id=5"))
+        .collect();
+    assert!(!timer.is_empty(), "no scrollbar timer; stderr: {stderr}");
+    assert_eq!(timer[0], "rterm: SetTimer id=5 ms=1200", "stderr: {stderr}");
+    // Re-arming restarts it; the last word is always a kill, so nothing is left running.
+    assert_eq!(
+        timer.last(),
+        Some(&"rterm: KillTimer id=5"),
+        "stderr: {stderr}"
+    );
+}

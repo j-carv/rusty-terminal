@@ -58,6 +58,7 @@
 mod clip;
 mod frame;
 mod pointer;
+mod scrollbar;
 
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
@@ -92,6 +93,8 @@ const TIMER_SYNC: usize = 2;
 const TIMER_SCROLL: usize = 3;
 /// One-shot timer that rewraps the old scrollback after a resize, a slice at a time.
 const TIMER_REFLOW: usize = 4;
+/// One-shot timer that hides the scrollbar a while after the last scroll.
+const TIMER_SCROLLBAR: usize = 5;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -196,6 +199,8 @@ struct State {
     drawn_sel: Vec<Option<(usize, usize)>>,
     /// The custom frame: strip hover and press state, maximized flag (see `frame.rs`).
     chrome: frame::ChromeState,
+    /// The overlay scrollbar (see `scrollbar.rs`).
+    sb: scrollbar::ScrollbarState,
     /// Command line of the shell, for a new window opened from the strip.
     cmd: String,
     /// The config file in use, for the same.
@@ -463,6 +468,7 @@ impl State {
             }
             TIMER_SCROLL => self.on_autoscroll(),
             TIMER_REFLOW => self.on_reflow_timer(),
+            TIMER_SCROLLBAR => self.on_scrollbar_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -525,6 +531,10 @@ impl State {
     /// highlight differs from what is drawn (the grid knows nothing of the selection).
     fn pending_rows(&self) -> Vec<usize> {
         let grid = &self.session.term.grid;
+        // A new, moved or hidden scrollbar may have covered cells: redraw them all.
+        if self.scrollbar_changed() {
+            return (0..grid.rows()).collect();
+        }
         (0..grid.rows())
             .filter(|&r| {
                 let drawn = self.drawn_sel.get(r).copied().flatten();
@@ -535,6 +545,7 @@ impl State {
 
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
+        self.note_scroll();
         let mut run: Option<(usize, usize)> = None;
         let mut any = false;
         for row in self.pending_rows() {
@@ -597,6 +608,7 @@ impl State {
         self.force_paint = false;
         let cursor = self.cursor_view();
         let rows = self.pending_rows();
+        self.scrollbar_prepare_paint();
         let grid = &mut self.session.term.grid;
         self.drawn_sel.resize(grid.rows(), None);
         for &row in &rows {
@@ -605,6 +617,7 @@ impl State {
         self.renderer.draw_rows(grid, rows, cursor, &self.selection);
         grid.clear_dirty();
         self.drawn_cursor = cursor;
+        self.scrollbar_paint();
     }
 
     // ----- geometry -----
@@ -620,6 +633,7 @@ impl State {
         if !same_size {
             self.renderer.resize(width, height);
             self.chrome.strip_dirty = true;
+            self.sb.drawn = None;
         }
         let (cols, rows) = self.renderer.grid_size_for(width, height);
         let grid = &self.session.term.grid;
@@ -1148,6 +1162,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         selection: Selection::new(),
         drawn_sel: Vec::new(),
         chrome: frame::ChromeState::new(frame::shell_name(&options.cmd)),
+        sb: scrollbar::ScrollbarState::default(),
         cmd: options.cmd.clone(),
         config_path: options.config_path.clone(),
     };

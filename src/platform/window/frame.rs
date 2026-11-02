@@ -278,6 +278,11 @@ impl State {
             self.renderer.metrics().resize_border,
             self.chrome.maximized,
         );
+        // A visible scrollbar sits inside the resize border: its thumb must stay clickable, so
+        // the border gives way there, except for the outermost pixels and the corners.
+        let m = self.renderer.metrics();
+        let over_scrollbar = self.sb.drawn.is_some() && pt.x < w - m.sb_margin as i32;
+        let edge = edge.filter(|e| !(*e == Edge::Right && over_scrollbar));
         let hit = self.hit_at(pt.x, pt.y);
         Outcome {
             result: Some(hit_test_code(edge, hit)),
@@ -325,7 +330,11 @@ impl State {
     pub(super) fn on_mouse_leave(&mut self) -> Outcome {
         self.chrome.mouse_tracking = false;
         let changed = self.set_hover(Hit::None);
-        Self::repaint(changed)
+        let sb = self.set_scrollbar_hover(false);
+        if sb {
+            self.invalidate_dirty();
+        }
+        Self::repaint(changed || sb)
     }
 
     /// Asks for one leave notification (client or non-client) unless one is pending.

@@ -3,6 +3,7 @@
 #   ui-chrome.png       the whole window: title strip (tab, "+", caption buttons) over a realistic session
 #   ui-hover-close.png  the close button under the pointer
 #   ui-scrollbar.png    scrolled back, with the overlay scrollbar
+#   ui-scrollbar-hover.png  the same with the pointer over the right edge (wider, stronger thumb)
 #   ui-light.png        the Rusty Light theme
 #   ui-forged-icon.png  the forged icon (`[window] icon = forged`)
 # The terminal content is a plain session (prompt, git, listing, build log) written by play.exe line
@@ -66,14 +67,28 @@ session() {
   printf '%s' "$PS"
 }
 
-# A long build log, so there is scrollback to scroll through.
+# A long git log followed by a build, so there is scrollback to scroll through.
 long_session() {
   printf "${E}]0;PowerShell${E}\\\\"
-  for i in $(seq 1 14); do
-    printf '%s' "$PS"; printf 'git log --oneline -n 1\r\n'
-    printf '%s%07x%s %s\r\n' "${E}[33m" $((0x2d2831b + i * 7919)) "${E}[0m" "UI.2: window chrome step $i"
+  printf '%sgit log --oneline -n 24\r\n' "$PS"
+  local n=0 msg
+  for msg in \
+    "Add overlay scrollbar with hover and drag" "Draw caption buttons with Segoe Fluent glyphs" \
+    "Center the grid inside the padded body" "Track hover with TrackMouseEvent, no timers" \
+    "Load dwmapi.dll dynamically and ignore failures" "Register Rusty Dark and Rusty Light themes" \
+    "Keep the strip colours in sync with the theme" "Fix selection highlight on wide characters" \
+    "Reflow scrollback lazily after a resize" "Handle OSC 52 clipboard writes" \
+    "Report SGR mouse events to the program" "Accumulate high resolution wheel deltas" \
+    "Add smart Ctrl+C and Ctrl+V" "Translate AltGr and dead keys through the layout" \
+    "Implement the kitty keyboard protocol stack" "Resize the pseudo console with the window" \
+    "Close pipe ends on the PTY side after CreateProcess" "Drain ConPTY output on a dedicated thread" \
+    "Parse CSI, OSC and DCS sequences" "Store scrollback in a compact ring" \
+    "Render dirty rows into the back buffer" "Open a window and pump messages" \
+    "Spawn the shell on a pseudo console" "Initial commit"; do
+    n=$((n + 1))
+    printf '%s%07x%s %s\r\n' "${E}[33m" $((0x2d2831b - n * 104729)) "${E}[0m" "$msg"
   done
-  printf '%scargo build --release\r\n' "$PS"
+  printf '%s' "$PS"; printf 'cargo build --release\r\n'
   for c in core platform sys vt grid input layout config chrome palette render window pty; do
     printf '   %sCompiling%s rterm-%s v0.1.0\r\n' "${E}[1;32m" "${E}[0m" "$c"
   done
@@ -109,21 +124,25 @@ shot() { # name config session pause-ms [poke args...]
   local raw="$WORK/$name-raw.png"
   # The real pointer stays where the last shot left it: park it away from the new window.
   wine "$WORK/poke.exe" 0 park 1200 760 >/dev/null 2>&1
-  if [ $# -gt 0 ]; then
-    wine "$WORK/poke.exe" 5500 "$@" >/dev/null 2>&1 &
-    local poke=$!
-  fi
+  # Every poke command waits for the window and then the same time, so they run side by side.
+  local pokes=()
+  for command in "$@"; do
+    # shellcheck disable=SC2086  # a poke command is a few words
+    wine "$WORK/poke.exe" 5500 $command >/dev/null 2>&1 &
+    pokes+=($!)
+  done
   EXE="$EXE" SCREENSHOT_DISPLAY="$DISPLAY_NUM" "$ROOT/scripts/screenshot.sh" "$raw" 8 -- \
     --config "$(win "$WORK/$config.conf")" \
     --cmd "$(win "$WORK/play.exe") $(win "$WORK/$text") $pause 60" >/dev/null
-  [ -n "${poke:-}" ] && kill "$poke" 2>/dev/null || true
+  for poke in ${pokes[@]+"${pokes[@]}"}; do kill "$poke" 2>/dev/null || true; done
   # Crop to the window (the Xvfb background is pure black; the window never is).
   convert "$raw" -fuzz 1% -trim +repage "$OUT/$name.png"
   echo "ui-shots: $OUT/$name.png"
 }
 
 shot ui-chrome ui-dark ui-session.txt 40
-shot ui-hover-close ui-dark ui-session.txt 40 move -23 16
-shot ui-scrollbar ui-dark ui-long.txt 25 wheel 200 300 6
+shot ui-hover-close ui-dark ui-session.txt 40 "move -23 16"
+shot ui-scrollbar ui-dark ui-long.txt 25 "wheel 200 300 6"
+shot ui-scrollbar-hover ui-dark ui-long.txt 25 "wheel 200 300 6" "move -6 300"
 shot ui-light ui-light ui-session.txt 40
 shot ui-forged-icon ui-forged ui-session.txt 40
