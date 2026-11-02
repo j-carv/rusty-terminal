@@ -1,0 +1,102 @@
+# Rusty: the default theme. Flat blocks with half-block edges (standard Unicode, no Nerd Font needed).
+# Palette: Rusty Dark (bg #16181D, text #D7DAE0, accent rust-orange #E8743B).
+
+[theme]
+description = "Flat rust-orange blocks, standard Unicode (no Nerd Font needed)"
+style = blocks
+cap_left = "\u{2590}"     # right half block: the block starts mid-cell
+cap_right = "\u{258c}"    # left half block: the block ends mid-cell
+gap = " "
+blank_line = true
+newline = true
+left = "admin user path git venv node rust"
+right = "status duration jobs time"
+
+[colors]
+dark = #16181D
+text = #D7DAE0
+muted = #8B93A1
+accent = #E8743B
+surface = #262A33
+surface2 = #313641
+green = #7BC96F
+amber = #E9B44C
+red = #E5534B
+blue = #6CB6FF
+alert = #4A2326
+
+[char]
+symbol = "\u{276f}"
+fg_ok = accent
+fg_error = red
+transient = "{char} "
+
+[path]
+fg = dark
+bg = accent
+bold = true
+style = short
+max_length = 36
+separator = "/"
+
+[git]
+fg = text
+bg = surface
+bg_dirty = surface
+bg_alert = alert
+fg_staged = green
+fg_modified = amber
+fg_deleted = red
+fg_untracked = blue
+fg_conflicted = red
+fg_ahead = green
+fg_behind = amber
+fg_state = amber
+fg_stash = muted
+fg_clean = green
+
+[venv]
+fg = blue
+bg = surface2
+icon = "py"
+
+[node]
+fg = green
+bg = surface2
+label = "node"
+
+[rust]
+fg = accent
+bg = surface2
+label = "rust"
+
+[user]
+fg = text
+bg = surface2
+
+[admin]
+fg = dark
+bg = amber
+bold = true
+icon = "\u{2605}"
+
+[status]
+fg = red
+bg = none
+bold = true
+fail_icon = "\u{2717}"
+show_ok = false
+
+[duration]
+fg = amber
+bg = none
+threshold_ms = 2000
+
+[jobs]
+fg = blue
+bg = none
+symbol = "\u{2726}"
+
+[time]
+fg = muted
+bg = none
