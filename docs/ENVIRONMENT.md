@@ -81,11 +81,32 @@ para `KeyChord` (-27 KB), deflate do PNG dos ícones (-16 KB, pixels idênticos)
 | `1` | 872960 | 196 MB/s | 98 MB/s | 126 MB/s | 168 MB/s |
 | `2` (atual) | 867328 | 245 a 251 MB/s | 124 a 126 MB/s | 141 a 145 MB/s | 243 a 252 MB/s |
 
-(n/m = não medido.) Decisão mantida: **`2`**. Dividir o núcleo quente numa crate em `2` e o resto em `"s"` não funciona com LTO (o
+(n/m = não medido.) Decisão da época: **`2`** (superada pela parte B, abaixo: agora `"s"`). Dividir o núcleo quente numa crate em `2` e o resto em `"s"` não funciona com LTO (o
 LTO total re-otimiza no nível da crate final: 777 728 bytes mas -14% na carga a; `lto = "thin"` -19%; sem LTO 1,5 MB) e
 quebraria "`[dependencies]` vazio". `-C force-unwind-tables=no` é recusado neste alvo, e os 139 KB do backtrace da std só saem com
 `-Zbuild-std` (nightly). `scripts/check-size.sh` avisa acima de 900 KiB. Para medir de novo: build com
 `CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR=<outro dir>` e `x86_64-w64-mingw32-nm -C -S --size-sort` sobre o `.exe`.
+
+**Passe de tamanho, parte B (SZ.8 a SZ.11; `PROGRESS.md`, "Passe de tamanho do binário", "Parte B").** O `rterm.exe` tinha chegado a
+981 504 bytes (934b679, `opt-level = 2`); agora está em **807 936** (limite < 1 048 576, aviso acima de 900 KiB):
+
+| Etapa | `rterm.exe` (bytes) |
+| --- | --- |
+| 934b679 | 981 504 |
+| SZ.8 quadros de 16 a 48 px dos ícones como PNG no ICO (pixels idênticos) | 959 488 |
+| SZ.9 alocador global (`src/sys/alloc.rs`): `HeapFree` fora de linha em ~1200 pontos de descarte | 946 688 |
+| SZ.10 `IdMap` no lugar de `HashMap` em `State`, glifos em `Vec` ordenado, `with_pane` sem genéricos | 923 648 |
+| SZ.11 `opt-level = "s"` com os laços quentes escritos a mão (SWAR em `ascii_run_len`, preenchimento de 4 células por passo, LZ com uma checagem por posição) | **807 936** |
+
+**Decisão do `opt-level`: agora `"s"`** (era `2`). Antes o `"s"` custava de 9% a 16% de vazão porque o LLVM só desenrola e vetoriza no
+`2`; com os laços críticos escritos de forma independente do nível, a vazão do núcleo ficou igual ou melhor que a do `2` anterior
+(a 238 a 246 MB/s contra 244 a 248; b 123 a 125 contra 115; c 153 a 156 contra 142; d 228 a 233 contra 208 a 214; 100 MB de texto 0,429 s
+contra 0,422 s). O `2` com os mesmos laços daria mais 3% a 8% (a 255 a 259) por +116 KB. Se a vazão voltar a ser medida com
+`"s"` e uma carga cair mais de 3%, o primeiro lugar a olhar é um laço escalar que o `2` vetorizava (callgrind por função, `valgrind
+--tool=callgrind` sobre `tests/throughput.rs` com `THROUGHPUT_ONLY`/`THROUGHPUT_MB=2` e `CARGO_PROFILE_RELEASE_STRIP=none`).
+Como medir o tamanho por contribuinte: `CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR=<outro dir> cargo build --release --target
+x86_64-pc-windows-gnu -p rterm --bin rterm`, depois `x86_64-w64-mingw32-nm -C -S --size-sort` e `objdump -h`; para achar código inlinado em
+muitos lugares, `objdump -d -C` e contar os alvos de `call` (foi assim que o `GetProcessHeap`/`HeapFree` apareceu 1171 vezes).
 
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
