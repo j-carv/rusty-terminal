@@ -77,7 +77,8 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M5 mouse/seleção/clipboard | concluído (sessão 2); validar mouse/DPI/clipboard reais no Windows |
 | M7 abas | concluído (sessão 2) |
 | M8 splits | concluído (sessão 2) |
-| M6 UI da busca, M9 (quase: hot reload + rusty-config feitos), M10–M12 | pendentes |
+| M6 UI da busca, M9 | concluídos (sessão 2) |
+| M10–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
@@ -92,6 +93,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M6 concluído (UI da busca)**: caixa flutuante por painel (`ctrl+shift+f`; Enter/F3/↓ próxima, Shift+Enter/↑ anterior,
+  Alt+C maiúsculas, Esc fecha), destaques (atual em laranja), marcas na scrollbar, contagem até 999 com orçamento (timer só
+  enquanto incompleta); prints `ui-search*.png`. **M9** (config/temas/atalhos/hot reload) coberto pelo UI.2 + rusty-config.
+  **Milestone atual = M10** (polimento de TUI: OSC 8 clicável, fallback de fonte; validar nvim/btop/lazygit/helix no Windows).
 - **Passe de tamanho**: −91 KB (ícones com deflate ótimo, config sem `f64` fmt/parse e sem `BTreeMap`, `core::chan`);
   `rterm.exe` 913 KB; `check-size.sh` avisa acima de 900 KiB (limite de 1 MB intocado). Falta trocar `std::sync::mpsc` por
   `core::chan` em `platform/pty.rs` (−33 KB, linha no relatório). Ideias futuras: `opt-level "s"` + `#[inline(always)]` nos
@@ -145,8 +150,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M6 UI da busca** (Sonnet `high`): caixa flutuante no painel (contador, anterior/próximo/fechar, `Aa`), destaques
-  (atual em laranja), marcas na scrollbar com a caixa aberta, contagem com orçamento; prints `ui-search*.png`. Display 106/116.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
