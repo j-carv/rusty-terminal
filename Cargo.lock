@@ -9,3 +9,7 @@ version = "0.1.0"
 [[package]]
 name = "rusty-prompt"
 version = "0.1.0"
+
+[[package]]
+name = "rusty-utils"
+version = "0.1.0"

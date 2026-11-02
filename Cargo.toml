@@ -27,6 +27,6 @@ panic = "abort"
 strip = true
 
 [workspace]
-members = ["prompt"]
+members = ["prompt", "utils"]
 # Git worktrees of other branches live under .claude/worktrees/; they are separate checkouts, not members.
 exclude = [".claude"]

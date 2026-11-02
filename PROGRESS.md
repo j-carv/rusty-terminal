@@ -374,3 +374,38 @@ Decisões das marcas:
 
 **Testes**: unitários em `marks/tests.rs` (API, descarte, tampa, ED/EL/RIS, regiões, IL/DL, resize, reflow preguiçoso, lista), `osc/tests.rs`, `cwd/tests.rs` (URLs, percent, unidades, ConEmu, notificações, limites, cortes byte a byte), `handler.rs` (1016/1015, DECRQM), `input/tests.rs` (urxvt, matriz sem pânico); goldens `osc133_*` (17, mais `osc133_and_cwd_prompt_like_rusty_init`), `osc7_*`, `osc9_*`, `mouse_1016_*`, `mouse_1015_*`, `osc133_and_cwd_prompt_like_rusty_init`; o snapshot ganhou `cwd`/`cwd-host` no cabeçalho, seções `--- marks` e `--- commands` e o token `mouse-enc=sgr-pixels`, todos só quando há o que mostrar (nenhum golden antigo mudou); `tests/fuzz.rs` ganhou fuzz com sequências de shell/cwd/notificação/mouse e operações de linha (marcas sempre dentro das linhas guardadas, em ordem, até `MAX_MARKS`; filas limitadas; byte a byte igual ao inteiro) e `check_invariants` verifica as marcas.
 - Lacunas: sem OSC 633 (VS Code), sem OSC 99 (kitty), sem o progresso 9;4 (taskbar), sem coluna nas marcas (sem "selecionar só a linha de comando"), `OSC 7` com máquina diferente é guardado como veio quando `set_local_host` não foi chamado.
+
+## M13 — Comandos Unix nativos (pedido do usuário)
+
+Pedido do usuário: `ls`, `grep`, `cat`... disponíveis no Rusty como executáveis nativos do Windows (sem WSL, sem Git-Bash, sem
+binários de terceiros). Pacote novo `utils/` (`rusty-utils`, zero crates), um binário multi-call; referência em `docs/UNIX.md`.
+Não mexe em `src/` (a integração no terminal está descrita no fim desta seção).
+
+- [x] Esqueleto: workspace (`[workspace] members = ["prompt", "utils"]` no `Cargo.toml` raiz), `utils/build.rs` (ícone + manifesto UTF-8 + versão
+      "Rusty Unix utilities" pelo `build/rsrc.rs` da raiz via `#[path]`), `unsafe` só em `utils/src/sys/`
+- [x] Núcleo comum: parser de opções GNU, glob + parser da linha de comando do Windows (aspas decidem o que expande), ordem de nomes,
+      cores (`LS_COLORS`, `NO_COLOR`, VT no console), `strftime`/datas, `PATH`/`PATHEXT`, erros no texto do GNU
+- [x] Grupo 1 (M13.1): `ls cat head tail wc pwd echo touch mkdir rm cp mv which clear true false basename dirname realpath env sleep yes seq`
+- [x] `scripts/verify.sh` (workspace nativo + Windows, clippy, fmt `--all`, `install-check`), `check-deps.sh` (lê `utils/Cargo.toml`),
+      `check-size.sh` (`rusty-utils.exe` < 1,5 MB)
+- [x] Grupo 2 (M13.3): `grep` (regex próprio: parser BRE/ERE, Pike VM leftmost-longest, backtracking só para `\1`) `sort uniq cut tr tee nl rev`
+- [x] Grupo 3 (M13.4): `find xargs du df ln stat date tree`
+- [x] Grupo 4 (M13.5): `diff` (Myers, normal e unificado, diretórios) `sed` (comandos, endereços, `-i`, grupos `\1`) `less` (paginador nativo; lógica testada, modo bruto do console a validar no Windows real)
+- [x] Instalação (M13.2): `install.ps1`/`uninstall.ps1` (hard links em `bin\`, `-NoUtils`, `-UtilsSource`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`; menu do Explorer "Open in Rusty", mensagens dos scripts em inglês
+- [x] Rebase no M12.5/M14 (M13.6): `utils/build.rs` embute `res/rterm-rusted.ico` (`add_icon(1, 1, ...)`); `install.ps1`/`uninstall.ps1` ganharam
+      `rusty-config.exe` ao lado do `rterm.exe`, `bin\rusty-prompt.exe`, `shell\rusty-init.ps1`, `-PromptProfile` (bloco `# >>> rusty-prompt >>>` nos perfis
+      `CurrentUserCurrentHost` do `pwsh` e do `powershell`, idempotente; o desinstalador remove o bloco e mantém `%LOCALAPPDATA%\Rusty`) e `-Icon rusted|forged`
+      (`rterm.exe,0` / `rterm.exe,1` no atalho e no menu de contexto); `install-check.py` confere tudo isso
+
+Notas e pendências do M13:
+- Testes: ~600 comparações diferenciais com o GNU (coreutils 9.4, grep 3.11, findutils 4.9, sed 4.9, diff 3.10) em `utils/tests/gnu_*.rs`,
+  unitários em `utils/src/**`, Windows sob Wine em `utils/tests/windows.rs`.
+- Integração no terminal (`src/` é de outros): ao criar o filho PowerShell/cmd, pôr `%LOCALAPPDATA%\Programs\Rusty\bin` na frente do
+  `PATH` do processo filho (`Path`) e, para `pwsh.exe`/`powershell.exe`, iniciar com `-NoLogo -NoExit -Command ". '<instalação>\rusty-unix.ps1'"`
+  (ou `-File` com um perfil que a carregue); `cmd.exe` só precisa do `PATH`. O script remove só os aliases/funções em conflito
+  (`ls cat cp mv rm echo sort tee pwd sleep diff clear mkdir`) e é idempotente.
+- Pendente / limitações conhecidas: `ls -D/-Z/--dired`; `cp --backup/--reflink`; `grep -P -z -T` e cores `sl/cx/rv`; `sed w r l e` e `M`;
+  `diff -c -e -y` e o mesmo script de edição do GNU em casos de empate; `date` com sigla de fuso (`BRT`) e `-s`; `df` com tipos
+  de sistema de arquivos no Windows; `du` no Windows não deduplica hard links (precisa abrir cada arquivo); `less` sem `+cmd`,
+  marcas e múltiplos arquivos navegáveis (`:n`); `tree -s -h -o`; `find -ok -newerXY -user -group -lname`; validação do
+  `install.ps1`/`uninstall.ps1` (hard links, PATH) e do `less` num Windows real.

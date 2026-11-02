@@ -44,20 +44,23 @@ core_purity() {
   grep -q '^#!\[forbid(unsafe_code)\]' src/core/mod.rs
 }
 
-# (a) build sem warnings
-step build-windows-release cargo build --release --target "$WIN"
-step build-native cargo build
-# (b) testes: nucleo + golden nativos, e no alvo Windows via Wine
-step test-native cargo test
-step test-windows cargo test --target "$WIN"
+# (a) build sem warnings (workspace: o terminal e os comandos Unix em utils/)
+step build-windows-release cargo build --release --workspace --target "$WIN"
+step build-native cargo build --workspace
+# (b) testes: nucleo + golden nativos, e no alvo Windows via Wine. Em utils/ os testes
+# diferenciais contra o GNU coreutils rodam so no Linux; os de Windows rodam sob Wine.
+step test-native cargo test --workspace
+step test-windows cargo test --workspace --target "$WIN"
 # (c) clippy
-step clippy-native cargo clippy --all-targets -- -D warnings
-step clippy-windows cargo clippy --all-targets --target "$WIN" -- -D warnings
-step fmt cargo fmt --check
+step clippy-native cargo clippy --workspace --all-targets -- -D warnings
+step clippy-windows cargo clippy --workspace --all-targets --target "$WIN" -- -D warnings
+step fmt cargo fmt --all --check
 # (d) a (f) politicas do projeto
 step check-deps scripts/check-deps.sh
 step check-ram scripts/check-ram.sh
 step check-size scripts/check-size.sh
+# (f2) instaladores (PowerShell nao roda aqui: conferencia estatica e leitura dos .lnk/.reg)
+step install-check python3 -I scripts/install-check.py
 # (g) pureza do nucleo
 step check-core-purity core_purity
 

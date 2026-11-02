@@ -4,11 +4,15 @@
 
 .DESCRIPTION
   Creates, all under the current user:
-    - %LOCALAPPDATA%\Programs\Rusty\rterm.exe (and a copy of uninstall.ps1)
-    - Explorer context menu "Abrir Rusty aqui" on folders, folder background and drives
+    - %LOCALAPPDATA%\Programs\Rusty\rterm.exe, rusty-config.exe and a copy of uninstall.ps1
+    - Explorer context menu "Open in Rusty" on folders, folder background and drives
       (HKCU\Software\Classes\{Directory,Directory\Background,Drive}\shell\Rusty)
     - Start Menu shortcut "Rusty.lnk" (and Desktop with -Desktop)
-    - optionally the install folder in the user PATH (-AddToPath)
+    - the Unix commands: bin\rusty-utils.exe plus a hard link (copy as fallback) per command
+      (ls.exe, grep.exe, ...) and rusty-unix.ps1, the PowerShell alias override script
+    - the prompt: bin\rusty-prompt.exe and shell\rusty-init.ps1
+    - optionally a marker block in the PowerShell profiles that loads the prompt (-PromptProfile)
+    - optionally the install and bin folders in the user PATH (-AddToPath)
   Running it again is safe: every step overwrites what a previous run created.
   scripts\uninstall.ps1 removes everything this script creates.
 
@@ -36,6 +40,30 @@
 
 .PARAMETER NoStartMenu
   Skips the Start Menu shortcut.
+
+.PARAMETER UtilsSource
+  Path of rusty-utils.exe. Default: next to this script, then the usual cargo output folders.
+
+.PARAMETER NoUtils
+  Skips the Unix commands.
+
+.PARAMETER Icon
+  Icon of the Start Menu shortcut and of the context menu: rusted (rterm.exe,0, default) or
+  forged (rterm.exe,1).
+
+.PARAMETER ConfigSource
+  Path of rusty-config.exe. Default: next to this script, then the usual cargo output folders.
+
+.PARAMETER PromptSource
+  Path of rusty-prompt.exe. Default: next to this script, then the usual cargo output folders.
+
+.PARAMETER NoPrompt
+  Skips rusty-prompt.exe and shell\rusty-init.ps1.
+
+.PARAMETER PromptProfile
+  Adds (or updates) a marker block in the CurrentUserCurrentHost profile of pwsh and
+  powershell that loads shell\rusty-init.ps1. Running it again never duplicates the block;
+  uninstall.ps1 removes it.
 #>
 [CmdletBinding()]
 param(
@@ -46,7 +74,15 @@ param(
     [switch]$Desktop,
     [switch]$AddToPath,
     [switch]$NoContextMenu,
-    [switch]$NoStartMenu
+    [switch]$NoStartMenu,
+    [string]$UtilsSource,
+    [switch]$NoUtils,
+    [ValidateSet('rusted', 'forged')]
+    [string]$Icon = 'rusted',
+    [string]$ConfigSource,
+    [string]$PromptSource,
+    [switch]$NoPrompt,
+    [switch]$PromptProfile
 )
 
 Set-StrictMode -Version Latest
@@ -55,7 +91,7 @@ $ErrorActionPreference = 'Stop'
 # ----------------------------------------------------------------------------------------------
 # Constants. The values below are also read by scripts/install-check.py (keep the format).
 
-$MenuText = 'Abrir Rusty aqui'
+$MenuText = 'Open in Rusty'
 $MenuKeyName = 'Rusty'
 $MenuSubKeys = @(
     'Software\Classes\Directory\shell',
@@ -73,6 +109,10 @@ $LnkFlags = 0x000000D6
 $LnkShowNormal = 1
 $LnkDescription = 'Rusty terminal'
 
+# Icon groups embedded in rterm.exe (resource order): 0 = rusted, 1 = forged.
+$IconIndexRusted = 0
+$IconIndexForged = 1
+
 # ----------------------------------------------------------------------------------------------
 # Helpers
 
@@ -80,25 +120,51 @@ function Write-Step([string]$Text) {
     Write-Host "  $Text"
 }
 
-function Find-Source {
-    if ($Source) {
-        if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
-            throw "Arquivo nao encontrado: $Source"
+# Looks for a built program: the explicit path, else next to this script, else the cargo outputs.
+# Returns $null when it is not found (an explicit path that does not exist is an error).
+function Find-Binary([string]$Name, [string]$Override) {
+    if ($Override) {
+        if (-not (Test-Path -LiteralPath $Override -PathType Leaf)) {
+            throw "Not found: $Override"
         }
-        return (Resolve-Path -LiteralPath $Source).ProviderPath
+        return (Resolve-Path -LiteralPath $Override).ProviderPath
     }
     $root = Split-Path -Parent $PSScriptRoot
     $candidates = @(
-        (Join-Path $PSScriptRoot 'rterm.exe'),
-        (Join-Path $root 'rterm.exe'),
-        (Join-Path $root 'target\release\rterm.exe'),
-        (Join-Path $root 'target\x86_64-pc-windows-msvc\release\rterm.exe'),
-        (Join-Path $root 'target\x86_64-pc-windows-gnu\release\rterm.exe')
+        (Join-Path $PSScriptRoot $Name),
+        (Join-Path $root $Name),
+        (Join-Path $root "target\release\$Name"),
+        (Join-Path $root "target\x86_64-pc-windows-msvc\release\$Name"),
+        (Join-Path $root "target\x86_64-pc-windows-gnu\release\$Name")
     )
     foreach ($c in $candidates) {
         if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
     }
-    throw 'rterm.exe nao encontrado. Rode "cargo build --release" ou passe -Source <caminho>.'
+    return $null
+}
+
+function Find-Source {
+    $found = Find-Binary 'rterm.exe' $Source
+    if (-not $found) {
+        throw 'rterm.exe not found. Run "cargo build --release" or pass -Source <path>.'
+    }
+    return $found
+}
+
+# Copies a program unless it already is the destination. A running program cannot be replaced.
+function Copy-Exe([string]$From, [string]$To) {
+    $same = (Test-Path -LiteralPath $To) -and ((Resolve-Path -LiteralPath $To).ProviderPath -ieq $From)
+    if ($same) { return }
+    try {
+        Copy-Item -LiteralPath $From -Destination $To -Force
+    } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+        throw "Cannot overwrite $To (in use?): $($_.Exception.Message)"
+    }
+}
+
+function Get-IconIndex {
+    if ($Icon -eq 'forged') { return $IconIndexForged }
+    return $IconIndexRusted
 }
 
 # Name of the shell program the context menu starts.
@@ -122,14 +188,14 @@ function New-VerbCommand([string]$Exe, [string]$ShellName) {
     return ('"{0}" --cmd "{1}"' -f $Exe, $inner)
 }
 
-function Install-ContextMenu([string]$Exe, [string]$ShellName) {
+function Install-ContextMenu([string]$Exe, [string]$ShellName, [int]$IconIndex) {
     $command = New-VerbCommand $Exe $ShellName
     foreach ($parent in $MenuSubKeys) {
         $path = "$parent\$MenuKeyName"
         $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($path)
         try {
             $key.SetValue('', $MenuText)
-            $key.SetValue('Icon', ('"{0}",0' -f $Exe))
+            $key.SetValue('Icon', ('"{0}",{1}' -f $Exe, $IconIndex))
         } finally {
             $key.Close()
         }
@@ -140,7 +206,7 @@ function Install-ContextMenu([string]$Exe, [string]$ShellName) {
             $cmdKey.Close()
         }
     }
-    Write-Step "Menu de contexto: '$MenuText' ($ShellName)"
+    Write-Step "Context menu: '$MenuText' ($ShellName)"
 }
 
 # ---- .lnk writer (MS-SHLLINK, no COM) --------------------------------------------------------
@@ -222,10 +288,10 @@ function New-LnkBytes([string]$Target, [string]$WorkDir, [string]$IconPath, [int
     return , $bytes
 }
 
-function Install-Shortcut([string]$Path, [string]$Exe) {
-    $bytes = New-LnkBytes $Exe (Split-Path -Parent $Exe) $Exe 0
+function Install-Shortcut([string]$Path, [string]$Exe, [int]$IconIndex) {
+    $bytes = New-LnkBytes $Exe (Split-Path -Parent $Exe) $Exe $IconIndex
     [System.IO.File]::WriteAllBytes($Path, $bytes)
-    Write-Step "Atalho: $Path"
+    Write-Step "Shortcut: $Path"
 }
 
 # ---- user PATH -------------------------------------------------------------------------------
@@ -262,7 +328,7 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
         # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG
         [void][RustyInstall.Native]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
     } catch {
-        Write-Warning 'Nao foi possivel avisar o Explorer da mudanca no PATH; abra uma nova sessao para enxerga-la.'
+        Write-Warning 'Could not notify Explorer of the PATH change.'
     }
 }
 
@@ -271,13 +337,145 @@ function Add-ToUserPath([string]$Dir) {
     $wanted = $Dir.TrimEnd('\')
     foreach ($e in $entries) {
         if ($e.TrimEnd('\') -ieq $wanted) {
-            Write-Step 'PATH: ja contem a pasta do Rusty'
+            Write-Step "PATH: already has $Dir"
             return
         }
     }
     Set-UserPathRaw ((@($entries) + $Dir) -join ';')
     Send-EnvironmentChange
-    Write-Step "PATH do usuario: adicionado $Dir"
+    Write-Step "PATH: added $Dir"
+}
+
+# ---- Unix commands (rusty-utils) -------------------------------------------------------------
+
+$UtilsExeName = 'rusty-utils.exe'
+$BinDirName = 'bin'
+$AliasScriptName = 'rusty-unix.ps1'
+
+# Copies rusty-utils.exe to bin\ and creates one hard link (or copy) per command next to it.
+function Install-Utils([string]$Source, [string]$Dir) {
+    $bin = Join-Path $Dir $BinDirName
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    $exe = Join-Path $bin $UtilsExeName
+    Copy-Exe $Source $exe
+    $names = @(& $exe --list)
+    foreach ($n in $names) {
+        $link = Join-Path $bin "$n.exe"
+        try {
+            if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Force }
+            New-Item -ItemType HardLink -Path $link -Target $exe | Out-Null
+        } catch {
+            Copy-Item -LiteralPath $exe -Destination $link -Force
+        }
+    }
+    foreach ($candidate in @((Join-Path (Split-Path -Parent $PSScriptRoot) "utils\shell\$AliasScriptName"), (Join-Path $PSScriptRoot $AliasScriptName))) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            Copy-Item -LiteralPath $candidate -Destination (Join-Path $Dir $AliasScriptName) -Force
+            break
+        }
+    }
+    Write-Step "Unix commands: $($names.Count) in $bin"
+}
+
+# ---- Prompt (rusty-prompt + rusty-init.ps1) --------------------------------------------------
+
+$PromptExeName = 'rusty-prompt.exe'
+$InitScriptName = 'rusty-init.ps1'
+$ShellDirName = 'shell'
+# The profile block. <DIR> is the install folder; the default one is written as
+# $env:LOCALAPPDATA\Programs\Rusty so the profile does not depend on the user name.
+$PromptBlockBegin = '# >>> rusty-prompt >>>'
+$PromptBlockEnd = '# <<< rusty-prompt <<<'
+$PromptBlockBody = @(
+    'if (Test-Path "<DIR>\bin\rusty-prompt.exe") {',
+    '    $global:RustyPromptExe = "<DIR>\bin\rusty-prompt.exe"',
+    '    . "<DIR>\shell\rusty-init.ps1"',
+    '}'
+)
+# Matches a whole block (inner form: no surrounding line breaks).
+$PromptBlockPattern = '(?s)# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<'
+$DefaultInstallText = '$env:LOCALAPPDATA\Programs\Rusty'
+
+function Find-InitScript {
+    foreach ($c in @((Join-Path (Split-Path -Parent $PSScriptRoot) "shell\$InitScriptName"), (Join-Path $PSScriptRoot $InitScriptName))) {
+        if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
+    }
+    return $null
+}
+
+# Copies rusty-prompt.exe to bin\ and rusty-init.ps1 to shell\. Returns $true if both are in place.
+function Install-Prompt([string]$PromptExe, [string]$Dir) {
+    $bin = Join-Path $Dir $BinDirName
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    Copy-Exe $PromptExe (Join-Path $bin $PromptExeName)
+    $init = Find-InitScript
+    if (-not $init) {
+        Write-Warning "$InitScriptName not found; the prompt script was skipped."
+        return $false
+    }
+    $shellDir = Join-Path $Dir $ShellDirName
+    New-Item -ItemType Directory -Path $shellDir -Force | Out-Null
+    Copy-Item -LiteralPath $init -Destination (Join-Path $shellDir $InitScriptName) -Force
+    Write-Step "Prompt: $bin\$PromptExeName, $shellDir\$InitScriptName"
+    return $true
+}
+
+function New-PromptBlock([string]$Dir) {
+    if ($Dir.TrimEnd('\') -ieq (Join-Path $env:LOCALAPPDATA 'Programs\Rusty')) {
+        $text = $DefaultInstallText
+    } else {
+        $text = $Dir.TrimEnd('\') -replace '([`$"])', '`$1'    # keep it literal inside double quotes
+    }
+    $lines = @($PromptBlockBegin) + @($PromptBlockBody | ForEach-Object { $_.Replace('<DIR>', $text) }) + @($PromptBlockEnd)
+    return ($lines -join "`r`n")
+}
+
+# CurrentUserCurrentHost profile of each installed PowerShell (asked to the shell itself, so
+# redirected Documents folders are honoured).
+function Get-ProfilePaths {
+    $paths = @()
+    foreach ($name in @('pwsh', 'powershell')) {
+        if (-not (Get-Command -Name "$name.exe" -CommandType Application -ErrorAction SilentlyContinue)) { continue }
+        try {
+            $out = & "$name.exe" -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost'
+            $path = ([string]($out | Select-Object -First 1)).Trim()
+            if ($path -and ($paths -inotcontains $path)) { $paths += $path }
+        } catch {
+            Write-Warning "Could not read the $name profile path."
+        }
+    }
+    return $paths
+}
+
+# Adds the block to one profile, or replaces the one already there. Bytes outside the block are
+# kept as they are (Latin-1 round trip); the block itself is ASCII.
+function Set-PromptBlock([string]$ProfilePath, [string]$Block) {
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $dir = Split-Path -Parent $ProfilePath
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $text = ''
+    if (Test-Path -LiteralPath $ProfilePath -PathType Leaf) {
+        $bytes = [System.IO.File]::ReadAllBytes($ProfilePath)
+        if ($bytes -contains 0) {
+            Write-Warning "Skipped $ProfilePath (not an 8-bit text file)."
+            return
+        }
+        $text = $latin1.GetString($bytes)
+    }
+    $m = [regex]::Match($text, $PromptBlockPattern)
+    if ($m.Success) {
+        $new = $text.Substring(0, $m.Index) + $Block + $text.Substring($m.Index + $m.Length)
+        Write-Step "Profile: block updated in $ProfilePath"
+    } elseif ($text.Length -eq 0) {
+        $new = $Block + "`r`n"
+        Write-Step "Profile: created $ProfilePath"
+    } else {
+        $new = $text + "`r`n" + $Block + "`r`n"
+        Write-Step "Profile: block added to $ProfilePath"
+    }
+    if ($new -ne $text) {
+        [System.IO.File]::WriteAllBytes($ProfilePath, $latin1.GetBytes($new))
+    }
 }
 
 # ----------------------------------------------------------------------------------------------
@@ -285,18 +483,20 @@ function Add-ToUserPath([string]$Dir) {
 
 $src = Find-Source
 $dest = Join-Path $InstallDir 'rterm.exe'
-Write-Host "Instalando Rusty em $InstallDir"
+$iconIndex = Get-IconIndex
+Write-Host "Installing Rusty to $InstallDir"
 
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-$sameFile = (Test-Path -LiteralPath $dest) -and ((Resolve-Path -LiteralPath $dest).ProviderPath -ieq $src)
-if (-not $sameFile) {
-    try {
-        Copy-Item -LiteralPath $src -Destination $dest -Force
-    } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
-        throw "Nao foi possivel sobrescrever $dest. Feche o Rusty e rode de novo. ($($_.Exception.Message))"
-    }
+Copy-Exe $src $dest
+Write-Step "Copied: $dest"
+
+$configSrc = Find-Binary 'rusty-config.exe' $ConfigSource
+if ($configSrc) {
+    Copy-Exe $configSrc (Join-Path $InstallDir 'rusty-config.exe')
+    Write-Step "Copied: $(Join-Path $InstallDir 'rusty-config.exe')"
+} else {
+    Write-Warning 'rusty-config.exe not found; skipped.'
 }
-Write-Step "Copiado: $dest"
 
 $uninstallSrc = Join-Path $PSScriptRoot 'uninstall.ps1'
 if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {
@@ -304,16 +504,43 @@ if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {
 }
 
 if (-not $NoContextMenu) {
-    Install-ContextMenu $dest (Resolve-ShellName)
+    Install-ContextMenu $dest (Resolve-ShellName) $iconIndex
 }
 if (-not $NoStartMenu) {
-    Install-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rusty.lnk') $dest
+    Install-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rusty.lnk') $dest $iconIndex
 }
 if ($Desktop) {
-    Install-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk') $dest
+    Install-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk') $dest $iconIndex
+}
+$utilsSrc = $null
+if (-not $NoUtils) {
+    $utilsSrc = Find-Binary $UtilsExeName $UtilsSource
+    if ($utilsSrc) {
+        Install-Utils $utilsSrc $InstallDir
+    } else {
+        Write-Warning 'rusty-utils.exe not found; Unix commands skipped.'
+    }
+}
+$promptReady = $false
+if (-not $NoPrompt) {
+    $promptSrc = Find-Binary $PromptExeName $PromptSource
+    if ($promptSrc) {
+        $promptReady = Install-Prompt $promptSrc $InstallDir
+    } else {
+        Write-Warning 'rusty-prompt.exe not found; prompt skipped.'
+    }
+}
+if ($PromptProfile) {
+    if ($promptReady) {
+        $block = New-PromptBlock $InstallDir
+        foreach ($profilePath in (Get-ProfilePaths)) { Set-PromptBlock $profilePath $block }
+    } else {
+        Write-Warning 'Prompt not installed; profiles left unchanged.'
+    }
 }
 if ($AddToPath) {
     Add-ToUserPath $InstallDir
+    if ($utilsSrc -or $promptReady) { Add-ToUserPath (Join-Path $InstallDir $BinDirName) }
 }
 
-Write-Host 'Pronto. Para remover: scripts\uninstall.ps1 (ou uninstall.ps1 na pasta de instalacao).'
+Write-Host 'Done.'
