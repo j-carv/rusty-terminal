@@ -13,12 +13,14 @@
 use crate::core::chrome::palette::Palette;
 use crate::core::chrome::{body_rect, content_rect, grid_fit, ChromeMetrics};
 use crate::core::config::{Colors, Config};
+use crate::core::fallback::Choice;
 use crate::core::grid::{Cell, CursorShape, Grid};
 use crate::core::layout::Rect as PxRect;
 use crate::core::scrollback::LineBuf;
 use crate::core::search::Span;
 use crate::core::selection::Selection;
 use crate::core::style::{attr, Color, Style, Underline};
+use crate::platform::fonts::{self, Fallback};
 use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
 use crate::sys::user32::{self, Hdc, Rect};
 use std::ffi::c_void;
@@ -232,7 +234,21 @@ pub enum Surface {
 /// Family names tried in order for the terminal font.
 struct FontPlan {
     families: Vec<String>,
+    /// The `[font] fallback` families again, for glyphs the chosen font lacks.
+    fallback: Vec<String>,
     size_pt: f32,
+}
+
+/// A cell drawn with a fallback font: where it is in the run and which units are its text.
+#[derive(Clone, Copy)]
+struct FbCell {
+    /// Column offset in the run.
+    col: i32,
+    /// Width in cells (1 or 2).
+    cells: i32,
+    face: u8,
+    /// Range of `Renderer::fb_text`.
+    units: (u32, u32),
 }
 
 pub struct Renderer {
@@ -277,6 +293,13 @@ pub struct Renderer {
     /// Built-in glyphs of the run being drawn: `(column offset in the run, character)`.
     builtin: Vec<(i32, char)>,
     glyph_cache: glyphs_gdi::GlyphCache,
+    /// Font fallback: choices per character and the fonts of the fallback families.
+    fb: Fallback,
+    /// Cells of the run being drawn that use a fallback font, and their UTF-16 text.
+    fb_cells: Vec<FbCell>,
+    fb_text: Vec<u16>,
+    /// Text and advances of one batch of fallback cells.
+    fb_run: (Vec<u16>, Vec<i32>),
     /// Scratch for decoding scrollback rows (`Grid::view_row`).
     line_buf: LineBuf,
 }
@@ -284,13 +307,28 @@ pub struct Renderer {
 /// Families to try for the terminal font: the preferred one, the comma separated fallbacks and
 /// the last resort.
 fn font_families(font: &crate::core::config::Font) -> Vec<String> {
-    std::iter::once(font.family.as_str())
-        .chain(font.fallback.split(','))
-        .map(str::trim)
+    std::iter::once(font.family.clone())
+        .chain(fallback_families(font))
+        .chain(std::iter::once(LAST_RESORT_FONT.to_string()))
         .filter(|f| !f.is_empty())
-        .chain(std::iter::once(LAST_RESORT_FONT))
-        .map(str::to_string)
         .collect()
+}
+
+/// The comma separated `[font] fallback` list.
+fn fallback_families(font: &crate::core::config::Font) -> Vec<String> {
+    font.fallback
+        .split(',')
+        .map(|f| f.trim().to_string())
+        .filter(|f| !f.is_empty())
+        .collect()
+}
+
+fn plan_for(font: &crate::core::config::Font) -> FontPlan {
+    FontPlan {
+        families: font_families(font),
+        fallback: fallback_families(font),
+        size_pt: font.size,
+    }
 }
 
 fn scale(v: u32, dpi: u32) -> i32 {
@@ -304,10 +342,7 @@ impl Renderer {
         let dc = unsafe { gdi::CreateCompatibleDC(null_mut()) };
         let mut r = Renderer {
             theme: Theme::from_colors(&config.colors),
-            plan: FontPlan {
-                families: font_families(&config.font),
-                size_pt: config.font.size,
-            },
+            plan: plan_for(&config.font),
             surface_kind,
             dc,
             orig_bitmap: null_mut(),
@@ -336,6 +371,10 @@ impl Renderer {
             builtin_glyphs: config.font.builtin_glyphs,
             builtin: Vec::new(),
             glyph_cache: glyphs_gdi::GlyphCache::default(),
+            fb: Fallback::new(),
+            fb_cells: Vec::new(),
+            fb_text: Vec::new(),
+            fb_run: (Vec::new(), Vec::new()),
             line_buf: LineBuf::new(),
         };
         r.set_dpi(dpi);
@@ -349,6 +388,8 @@ impl Renderer {
         self.free_fonts();
         let (family, regular) = self.pick_regular_font();
         self.fonts[0] = regular;
+        self.fb
+            .reset(regular, &family, &self.plan.fallback, self.px());
         self.plan.families.insert(0, family);
         self.plan.families.truncate(1);
         self.select_font(regular);
@@ -413,10 +454,7 @@ impl Renderer {
     pub fn set_config(&mut self, config: &Config) {
         self.theme = Theme::from_colors(&config.colors);
         self.palette = crate::platform::theme::chrome_palette(&config.colors);
-        self.plan = FontPlan {
-            families: font_families(&config.font),
-            size_pt: config.font.size,
-        };
+        self.plan = plan_for(&config.font);
         self.padding_cfg = config.window.padding;
         self.builtin_glyphs = config.font.builtin_glyphs;
         self.set_dpi(self.dpi);
@@ -483,35 +521,14 @@ impl Renderer {
 
     // ----- fonts -----
 
-    fn logfont(&self, family: &str, bold: bool, italic: bool) -> gdi::LogFontW {
-        let mut face = [0u16; gdi::LF_FACESIZE];
-        for (slot, u) in face
-            .iter_mut()
-            .zip(family.encode_utf16().take(gdi::LF_FACESIZE - 1))
-        {
-            *slot = u;
-        }
-        let px = (self.plan.size_pt * self.dpi as f32 / 72.0).round() as i32;
-        gdi::LogFontW {
-            height: -px.max(4),
-            width: 0,
-            escapement: 0,
-            orientation: 0,
-            weight: if bold { gdi::FW_BOLD } else { gdi::FW_NORMAL },
-            italic: italic as u8,
-            underline: 0,
-            strike_out: 0,
-            char_set: gdi::DEFAULT_CHARSET,
-            out_precision: gdi::OUT_TT_PRECIS,
-            clip_precision: gdi::CLIP_DEFAULT_PRECIS,
-            quality: gdi::CLEARTYPE_QUALITY,
-            pitch_and_family: gdi::FIXED_PITCH | gdi::FF_MODERN,
-            face_name: face,
-        }
+    /// Em height in pixels of the terminal font at the current size and DPI.
+    fn px(&self) -> i32 {
+        ((self.plan.size_pt * self.dpi as f32 / 72.0).round() as i32).max(4)
     }
 
     fn create_font(&self, family: &str, bold: bool, italic: bool) -> Hfont {
-        let lf = self.logfont(family, bold, italic);
+        let pitch = gdi::FIXED_PITCH | gdi::FF_MODERN;
+        let lf = fonts::logfont(family, bold, italic, self.px(), pitch);
         // SAFETY: `lf` is a fully initialized LOGFONTW.
         unsafe { gdi::CreateFontIndirectW(&lf) }
     }
@@ -567,6 +584,11 @@ impl Renderer {
 
     fn free_fonts(&mut self) {
         self.free_ui_fonts();
+        // The fallback fonts may be selected here; hand them back before they are deleted.
+        // SAFETY: a stock object is shared and never deleted.
+        let stock = unsafe { gdi::GetStockObject(gdi::SYSTEM_FIXED_FONT) };
+        self.select_font(stock);
+        self.fb.release();
         let fonts = std::mem::replace(&mut self.fonts, [null_mut(); 4]);
         for (i, &f) in fonts.iter().enumerate() {
             // Bold/italic fall back to the regular handle when creation fails: delete once.
@@ -840,6 +862,8 @@ impl Renderer {
         self.text.clear();
         self.dx.clear();
         self.builtin.clear();
+        self.fb_cells.clear();
+        self.fb_text.clear();
         let mut visible = false;
         for (i, &cell) in cells.iter().enumerate() {
             if cell.is_spacer() {
@@ -860,6 +884,12 @@ impl Renderer {
                 self.dx.push(advance);
                 continue;
             }
+            if self.fallback_cell(i as i32, cell.is_wide()) {
+                // Drawn by `paint_fallback`; the run leaves the background.
+                self.text.push(b' ' as u16);
+                self.dx.push(advance);
+                continue;
+            }
             visible |= self.scratch.chars().any(|c| c != ' ');
             // GDI takes dx[i] as the distance from the origin of unit i to the next one, so the
             // whole cell advance goes on the last character: combining marks then overlap their
@@ -874,6 +904,115 @@ impl Renderer {
             }
         }
         visible
+    }
+
+    /// Decides whether the cell whose text is in `scratch` is drawn with a fallback font and
+    /// records it. True also for blank characters the font may not know (ideographic space).
+    fn fallback_cell(&mut self, col: i32, wide: bool) -> bool {
+        let Some(base) = self.scratch.chars().next() else {
+            return false;
+        };
+        if (base as u32) < fonts::FIRST_CHECKED {
+            return false;
+        }
+        if base.is_whitespace() {
+            return true;
+        }
+        let Choice::Face(face) = self.fb.choose(base) else {
+            return false;
+        };
+        let start = self.fb_text.len();
+        for c in self.scratch.chars() {
+            fonts::push_drawable(&mut self.fb_text, c);
+        }
+        let end = self.fb_text.len();
+        if end > start {
+            self.fb_cells.push(FbCell {
+                col,
+                cells: 1 + wide as i32,
+                face,
+                units: (start as u32, end as u32),
+            });
+        }
+        true
+    }
+
+    /// Draws the cells `layout_text` sent to fallback fonts, for a run whose first cell has its
+    /// top-left corner at `(x, y)`. Consecutive cells that end up in the same font batch into
+    /// one `ExtTextOutW`: each glyph gets its own origin (its advance is adjusted so the
+    /// glyph sits centred in its cell) and the rectangle clips whatever still sticks out.
+    fn paint_fallback(&mut self, x: i32, y: i32, (fg, bg): (Colorref, Colorref), style: u8) {
+        if self.fb_cells.is_empty() {
+            return;
+        }
+        let cells = std::mem::take(&mut self.fb_cells);
+        let units = std::mem::take(&mut self.fb_text);
+        let (mut text, mut dx) = std::mem::take(&mut self.fb_run);
+        let (cw, ch) = (self.cell_w, self.cell_h);
+        let mut i = 0;
+        while i < cells.len() {
+            text.clear();
+            dx.clear();
+            let first = cells[i];
+            let mut batch: Option<(fonts::Placed, i32)> = None;
+            let mut end_col = first.col;
+            let mut prev_offset = 0;
+            let mut j = i;
+            while j < cells.len() {
+                let cell = cells[j];
+                let glyph = &units[cell.units.0 as usize..cell.units.1 as usize];
+                let Some(p) = self.fb.place(cell.face, style, glyph, cell.cells * cw) else {
+                    break;
+                };
+                match batch {
+                    None => batch = Some((p, first.col * cw + p.offset)),
+                    Some((b, _)) => {
+                        if cell.col != end_col || p.font != b.font || p.dy != b.dy {
+                            break;
+                        }
+                        // The previous glyph's advance reaches this glyph's origin.
+                        if let Some(last) = dx.last_mut() {
+                            *last += p.offset - prev_offset;
+                        }
+                    }
+                }
+                text.extend_from_slice(glyph);
+                dx.extend(std::iter::repeat_n(0, glyph.len() - 1));
+                dx.push(cell.cells * cw);
+                prev_offset = p.offset;
+                end_col = cell.col + cell.cells;
+                j += 1;
+            }
+            let Some((p, origin_x)) = batch else {
+                i += 1;
+                continue;
+            };
+            let rect = Rect {
+                left: x + first.col * cw,
+                top: y,
+                right: x + end_col * cw,
+                bottom: y + ch,
+            };
+            self.select_font(p.font);
+            self.set_colors(fg, bg);
+            // SAFETY: live DC; `text` and `dx` have the same length and outlive the call.
+            unsafe {
+                gdi::ExtTextOutW(
+                    self.dc,
+                    x + origin_x,
+                    y + p.dy,
+                    gdi::ETO_OPAQUE | gdi::ETO_CLIPPED,
+                    &rect,
+                    text.as_ptr(),
+                    text.len() as u32,
+                    dx.as_ptr(),
+                )
+            };
+            i = j;
+        }
+        self.fb_run = (text, dx);
+        self.fb_cells = cells;
+        self.fb_text = units;
     }
 
     /// The character of `cell` when it is drawn with built-in shapes (a single narrow code point).
@@ -976,6 +1115,7 @@ impl Renderer {
             };
         }
         self.paint_builtin(x, y, fg, bg);
+        self.paint_fallback(x, y, (fg, bg), style_bits(&style));
         self.draw_decorations(&style, fg, &rect);
     }
 
@@ -1079,6 +1219,7 @@ impl Renderer {
         if !visible {
             self.fill(&rect, color);
             self.paint_builtin(x, y, text_color, color);
+            self.paint_fallback(x, y, (text_color, color), style_bits(&style));
             return;
         }
         let font = self.font(style.has(attr::BOLD), style.has(attr::ITALIC));
@@ -1098,7 +1239,13 @@ impl Renderer {
             )
         };
         self.paint_builtin(x, y, text_color, color);
+        self.paint_fallback(x, y, (text_color, color), style_bits(&style));
     }
+}
+
+/// Font style of `style` as the fallback fonts take it: bit 0 bold, bit 1 italic.
+fn style_bits(style: &Style) -> u8 {
+    style.has(attr::BOLD) as u8 | (style.has(attr::ITALIC) as u8) << 1
 }
 
 impl Drop for Renderer {

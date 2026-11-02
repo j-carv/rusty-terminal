@@ -341,7 +341,7 @@ pub static SETTINGS: &[Setting] = &[
         Kind::Font,
         "Cascadia Code, Consolas",
         "Fallback",
-        "Tried in order (comma separated) when the preferred font is not installed.",
+        "Comma separated; used when the preferred font is missing, and first for characters it lacks.",
         Category::Font,
         Apply::Live,
     ),

@@ -5,6 +5,7 @@
 pub mod chan;
 pub mod chrome;
 pub mod config;
+pub mod fallback;
 pub mod glyphs;
 pub mod grid;
 pub mod input;
