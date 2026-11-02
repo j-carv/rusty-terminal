@@ -78,7 +78,8 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M7 abas | concluído (sessão 2) |
 | M8 splits | concluído (sessão 2) |
 | M6 UI da busca, M9 | concluídos (sessão 2) |
-| M10–M12 | pendentes |
+| M11 | concluído (partes A e B; validar tempos no Windows real) |
+| M10, M12 | parciais (M10a/M10b, M12 A/ícones/robustez) |
 
 **Última atualização:** 2026-11-02 (sessão 2) — orquestrador.
 
@@ -103,6 +104,14 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   ordenado no lugar de `HashMap`, `with_pane` sem genéricos, `opt-level = "s"` com laços quentes escritos à mão (SWAR
   `ascii_run_len`, preenchimento de 4 células, `lz_compress` com mesma saída). Vazão: ASCII −2% (borda), SGR +7%,
   Unicode +9%, TUI +10%. `rusty-utils.exe` 983 KB. Fallback documentado: `opt-level = 2` (+116 KB, +3–8% de vazão).
+- **M11 parte B (desempenho da janela)**: startup 92–99 → 68 ms sob Wine (~43 ms são do próprio Wine; shell sobe numa
+  thread em paralelo, ícones/watcher adiados; `RTERM_STARTUP_LOG`/`RTERM_PERF_LOG`), fatias de 8 ms por `WM_PTY`, quadros
+  coalescidos a 16 ms (eco de tecla imediato), entrada antes da saída na bomba de mensagens, fila de saída limitada a 1 MiB
+  (contrapressão), escrita no filho numa thread sob demanda + colar lendo o clipboard numa thread (colar 5 MB: tecla
+  seguinte em 1,5 ms), `WM_DPICHANGED` sem retângulo corrigido (os 2 testes BUG do M12 ligados). `type` 100 MB: 3819 → ~300
+  pinturas, CPU 5,3 → 2,7 s; ociosa sem foco: 0 `WM_TIMER`. `check-ram.sh` falha com +10% contra a última linha Wine do
+  `BENCHMARKS.md` (subida legítima = nova linha via `scripts/bench.sh`). Scripts `bench-{startup,flood,idle}.sh`.
+  `.exe` 836 KB; RAM líquida 7,3 MB (thread do shell custa ~1 MB no Wine; `early = None` em `window::run` remove).
 - **M12 robustez (estresse)**: `tests/stress_core.rs` (28) e `tests/stress_window.rs` (14, Wine), `scripts/stress.sh`
   (`RTERM_STRESS_FULL=1` = tamanhos cheios). Núcleo: 5 bugs corrigidos (tabela de hyperlinks cheia para sempre, URI OSC 8
   sem limite, ST em UTF-8 `C2 9C`, OSC de `;`, `set_limit` do scrollback). Plataforma: 2 testes `#[ignore = "BUG: ..."]`
@@ -169,9 +178,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M11 parte B** (Sonnet `high`): desempenho da janela — startup até 1º frame (< 50 ms, `RTERM_STARTUP_LOG`), latência
-  tecla→pixel, `type` de 100 MB ponta a ponta sem congelar (fatias de tempo, backpressure), vazão do GDI, CPU ociosa,
-  linha M11B no `BENCHMARKS.md`. Display 109.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
