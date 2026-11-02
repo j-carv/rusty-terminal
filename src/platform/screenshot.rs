@@ -17,16 +17,24 @@ const EXITED_IDLE: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(20);
 
 /// Captures the screen of `cmd` into the BMP file `out`. Gives up waiting after `timeout`
-/// (the screen as it is then is still captured).
+/// (the screen as it is then is still captured). With `RTERM_SCREENSHOT_FEED=<file>` the bytes
+/// of that file are fed to the terminal first, as if the program had written them: the way to
+/// capture inline images, which a pseudo console does not always pass through.
 pub fn run(config: &Config, cmd: &str, out: &Path, timeout: Duration) -> io::Result<()> {
     let (cols, rows) = (config.window.cols as usize, config.window.rows as usize);
+    // The renderer comes first: the grid needs the cell size before it sees any output.
+    let mut renderer = Renderer::new(config, screen_dpi(), Surface::Dib);
+    let (cw, ch) = renderer.cell_size();
     let mut session = Session::spawn(cmd, cols as u16, rows as u16, None)?;
+    session.term.grid.set_cell_pixels(cw as u32, ch as u32);
     session
         .term
         .feed(crate::platform::window::default_cursor_sequence(config).as_bytes());
+    if let Some(path) = std::env::var_os("RTERM_SCREENSHOT_FEED") {
+        session.feed(&std::fs::read(path)?)?;
+    }
     wait_until_quiet(&mut session, timeout)?;
 
-    let mut renderer = Renderer::new(config, screen_dpi(), Surface::Dib);
     let (width, height) = renderer.client_size_for(cols, rows);
     renderer.resize(width, height);
     let grid = &session.term.grid;

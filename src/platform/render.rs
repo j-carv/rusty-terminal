@@ -29,6 +29,7 @@ use std::ptr::{null, null_mut};
 mod chrome;
 #[path = "glyphs_gdi.rs"]
 mod glyphs_gdi;
+mod images;
 pub use chrome::{SearchView, StripView};
 
 /// Last-resort family, present on every Windows.
@@ -302,6 +303,10 @@ pub struct Renderer {
     fb_run: (Vec<u16>, Vec<i32>),
     /// Scratch for decoding scrollback rows (`Grid::view_row`).
     line_buf: LineBuf,
+    /// Scaled copies of the inline images on screen (empty until one is drawn).
+    images: images::Images,
+    /// The row being drawn has images under its text (see `images.rs`).
+    under_row: bool,
 }
 
 /// Families to try for the terminal font: the preferred one, the comma separated fallbacks and
@@ -376,6 +381,8 @@ impl Renderer {
             fb_text: Vec::new(),
             fb_run: (Vec::new(), Vec::new()),
             line_buf: LineBuf::new(),
+            images: images::Images::new(),
+            under_row: false,
         };
         r.set_dpi(dpi);
         r
@@ -790,10 +797,14 @@ impl Renderer {
         marks: &[Vec<Span>],
     ) {
         self.set_reverse(grid.modes.reverse_video);
+        self.images_prune(grid);
         for row in rows {
             if row < grid.rows() {
                 let spans = marks.get(row).map_or(&[][..], |v| &v[..]);
+                self.under_row = self.images_under(grid, row);
                 self.draw_row(grid, row, cursor.filter(|c| c.row == row), (sel, spans));
+                self.under_row = false;
+                self.images_over(grid, row);
             }
         }
     }
@@ -995,19 +1006,22 @@ impl Renderer {
             };
             self.select_font(p.font);
             self.set_colors(fg, bg);
+            let clear = self.keeps_below(bg);
+            let flags = self.run_flags(clear) | gdi::ETO_CLIPPED;
             // SAFETY: live DC; `text` and `dx` have the same length and outlive the call.
             unsafe {
                 gdi::ExtTextOutW(
                     self.dc,
                     x + origin_x,
                     y + p.dy,
-                    gdi::ETO_OPAQUE | gdi::ETO_CLIPPED,
+                    flags,
                     &rect,
                     text.as_ptr(),
                     text.len() as u32,
                     dx.as_ptr(),
                 )
             };
+            self.end_run(clear);
             i = j;
         }
         self.fb_run = (text, dx);
@@ -1093,12 +1107,18 @@ impl Renderer {
         };
         let hidden = style.has(attr::HIDDEN);
         let visible = self.layout_text(grid, cells, hidden);
+        // On a row with images under the text, the plain background is already painted and
+        // must not cover them.
+        let clear = self.keeps_below(bg);
         if !visible {
-            self.fill(&rect, bg);
+            if !clear {
+                self.fill(&rect, bg);
+            }
         } else {
             let font = self.font(style.has(attr::BOLD), style.has(attr::ITALIC));
             self.select_font(font);
             self.set_colors(fg, bg);
+            let flags = self.run_flags(clear);
             // SAFETY: live DC; `text` and `dx` hold the same number of entries, and both stay
             // untouched during the call.
             unsafe {
@@ -1106,13 +1126,14 @@ impl Renderer {
                     self.dc,
                     x,
                     y,
-                    gdi::ETO_OPAQUE,
+                    flags,
                     &rect,
                     self.text.as_ptr(),
                     self.text.len() as u32,
                     self.dx.as_ptr(),
                 )
             };
+            self.end_run(clear);
         }
         self.paint_builtin(x, y, fg, bg);
         self.paint_fallback(x, y, (fg, bg), style_bits(&style));

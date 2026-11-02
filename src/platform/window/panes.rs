@@ -123,11 +123,18 @@ impl State {
         self.pane_rects.len() > 1
     }
 
-    /// Points the renderer at the pane whose data is in the fields.
+    /// Points the renderer at the pane whose data is in the fields. Every pane's grid also learns
+    /// the cell size in pixels (inline images are sized with it and `CSI 14 t` / `16 t` reply).
     pub(super) fn apply_pane_geometry(&mut self) {
         let outer = self.cur_pane_rect();
         let content = self.pane_content(outer);
         self.renderer.set_pane(outer, content);
+        let (cw, ch) = self.renderer.cell_size();
+        let (cw, ch) = (cw.max(1) as u32, ch.max(1) as u32);
+        self.session.term.grid.set_cell_pixels(cw, ch);
+        for pane in self.parked.values_mut() {
+            pane.session.term.grid.set_cell_pixels(cw, ch);
+        }
     }
 
     fn visible_panes(&self) -> Vec<u32> {
@@ -311,6 +318,8 @@ impl State {
     /// Paints the dirty rows of the visible panes into the back buffer, the chrome between
     /// them first when it changed.
     pub(super) fn render_panes(&mut self) {
+        // Copies of images of panes that were closed since the last paint go now.
+        self.renderer.reap_images();
         if self.panes_dirty {
             self.paint_panes_chrome();
         }
