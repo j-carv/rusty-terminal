@@ -17,13 +17,13 @@
 
 use super::{Outcome, State};
 use crate::core::chrome::{border_hit, hit_test, Edge, Hit, StripLayout, TabView};
-use crate::core::config::Colors;
+use crate::core::config::{Colors, IconChoice};
 use crate::platform::render::StripView;
 use crate::platform::spawn;
 use crate::platform::theme;
 use crate::sys::dwmapi::Dwm;
 use crate::sys::gdi32::rgb;
-use crate::sys::kernel32::Handle;
+use crate::sys::kernel32::{self, Handle};
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, MinMaxInfo, Point, Rect, Wparam};
 use std::ptr::{null, null_mut};
 
@@ -47,6 +47,8 @@ pub(super) struct ChromeState {
     pub shell_name: String,
     /// Application icon (small size) drawn in the tab; null when the executable has none.
     pub icon_small: Handle,
+    /// Application icon (big size) for the taskbar and Alt+Tab.
+    icon_big: Handle,
 }
 
 impl ChromeState {
@@ -60,6 +62,7 @@ impl ChromeState {
             strip_dirty: true,
             shell_name,
             icon_small: null_mut(),
+            icon_big: null_mut(),
         }
     }
 }
@@ -96,6 +99,33 @@ pub(super) fn apply_dwm(dwm: &Dwm, hwnd: Hwnd, colors: &Colors) {
 
 thread_local! {
     static DPI_API: DpiApi = DpiApi::load();
+}
+
+/// `RT_GROUP_ICON` ids embedded in the executable (`docs/ENVIRONMENT.md`).
+fn icon_resource(choice: IconChoice) -> usize {
+    match choice {
+        IconChoice::Rusted => 1,
+        IconChoice::Forged => 2,
+    }
+}
+
+/// Loads the embedded icon `choice` at `size` x `size` pixels. Null when the executable has no
+/// icon resources (the unit-test binaries). The caller owns the handle (`DestroyIcon`).
+pub(super) fn load_icon(choice: IconChoice, size: i32) -> Handle {
+    // SAFETY: a null module name returns the handle of the running executable.
+    let instance = unsafe { kernel32::GetModuleHandleW(null()) };
+    // SAFETY: the resource id is a small integer smuggled through the name pointer, as the API
+    // wants; failure returns null.
+    unsafe {
+        u32api::LoadImageW(
+            instance,
+            u32api::int_resource(icon_resource(choice)),
+            u32api::IMAGE_ICON,
+            size,
+            size,
+            0,
+        )
+    }
 }
 
 /// `WM_NCCALCSIZE` with `wparam` true: the client area is the whole window. A maximized window
@@ -408,6 +438,42 @@ impl State {
             u32api::SC_MAXIMIZE
         };
         self.post_sys_command(command);
+    }
+
+    // ----- icons -----
+
+    /// Loads the configured icon at the sizes of the current DPI and gives it to the window
+    /// (taskbar, Alt+Tab, system menu) and the tab. The previous icons are destroyed.
+    pub(super) fn apply_icons(&mut self) {
+        let dpi = self.renderer.dpi();
+        let (big_px, small_px) = DPI_API.with(|api| {
+            (
+                api.system_metric(u32api::SM_CXICON, dpi),
+                api.system_metric(u32api::SM_CXSMICON, dpi),
+            )
+        });
+        let choice = self.config.window.icon;
+        let (big, small) = (load_icon(choice, big_px), load_icon(choice, small_px));
+        if cfg!(debug_assertions) {
+            let loaded = !big.is_null() && !small.is_null();
+            eprintln!("rterm: icon {choice:?} {big_px}/{small_px} px loaded={loaded}");
+        }
+        for (kind, icon) in [(u32api::ICON_BIG, big), (u32api::ICON_SMALL, small)] {
+            // SAFETY: valid window handle; `icon` is a handle we own (or null, which clears
+            // the icon). The window procedure is re-entered with the state borrowed and lets
+            // `DefWindowProcW` store it.
+            unsafe { u32api::SendMessageW(self.hwnd, u32api::WM_SETICON, kind, icon as isize) };
+        }
+        for old in [
+            std::mem::replace(&mut self.chrome.icon_big, big),
+            std::mem::replace(&mut self.chrome.icon_small, small),
+        ] {
+            if !old.is_null() {
+                // SAFETY: an icon we created and the window no longer uses.
+                unsafe { u32api::DestroyIcon(old) };
+            }
+        }
+        self.invalidate_strip();
     }
 
     // ----- strip clicks (client messages) -----

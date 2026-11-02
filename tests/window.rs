@@ -813,3 +813,61 @@ fn the_scrollbar_lingers_on_a_one_shot_timer_and_reacts_to_clicks_and_drags() {
         "stderr: {stderr}"
     );
 }
+
+// --------------------------------------------------------------------------------- icons ---
+
+/// Starts a window with `config_text` as its config file and returns the child, the window
+/// and the config path (to remove afterwards).
+fn start_window_with_config(
+    name: &str,
+    config_text: &str,
+) -> (std::process::Child, user32::Hwnd, std::path::PathBuf) {
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, config_text).expect("write the config");
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .arg("--config")
+        .arg(&path)
+        .args(["--measure-ram", "3000", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    (child, hwnd, path)
+}
+
+#[test]
+fn the_window_loads_the_configured_icon_in_both_sizes() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // The debug build logs what it loaded: the choice, the two sizes, and whether both resources
+    // were found in the executable (the group ids are in docs/ENVIRONMENT.md).
+    for (icon, name) in [("rusted", "Rusted"), ("forged", "Forged")] {
+        let (child, _hwnd, path) = start_window_with_config(
+            "rterm-icon-test.conf",
+            &format!("[window]\nicon = {icon}\n"),
+        );
+        let out = child.wait_with_output().expect("wait for rterm");
+        let _ = std::fs::remove_file(&path);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "status: {:?}", out.status);
+        assert!(
+            stderr.contains(&format!("rterm: icon {name} 32/16 px loaded=true")),
+            "stderr: {stderr}"
+        );
+    }
+}

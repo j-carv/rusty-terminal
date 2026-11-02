@@ -22,6 +22,7 @@ pub type WndProc = unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam) -> Lresu
 pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_SIZE: u32 = 0x0005;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_GETICON: u32 = 0x007F;
 pub const WM_SETICON: u32 = 0x0080;
 pub const WM_NCCALCSIZE: u32 = 0x0083;
 pub const WM_NCHITTEST: u32 = 0x0084;

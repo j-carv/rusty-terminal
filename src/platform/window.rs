@@ -60,7 +60,7 @@ mod frame;
 mod pointer;
 mod scrollbar;
 
-use crate::core::config::{Action, Config};
+use crate::core::config::{Action, Config, IconChoice};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::selection::Selection;
@@ -686,6 +686,7 @@ impl State {
         // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call.
         let suggested = unsafe { *(lparam as *const Rect) };
         self.renderer.set_dpi(dpi);
+        self.apply_icons();
         // The new cell size invalidates the back buffer contents even if its size stays.
         self.relayout = true;
         Outcome {
@@ -1007,7 +1008,12 @@ fn load_arrow() -> u32api::Hcursor {
     unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) }
 }
 
-fn register_class() -> io::Result<Vec<u16>> {
+fn system_metric(index: i32) -> i32 {
+    // SAFETY: plain call with one integer.
+    unsafe { u32api::GetSystemMetrics(index) }
+}
+
+fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
@@ -1019,12 +1025,12 @@ fn register_class() -> io::Result<Vec<u16>> {
         cls_extra: 0,
         wnd_extra: 0,
         instance,
-        icon: null_mut(),
+        icon: frame::load_icon(icon, system_metric(u32api::SM_CXICON)),
         cursor,
         background: null_mut(),
         menu_name: null(),
         class_name: class_name.as_ptr(),
-        icon_small: null_mut(),
+        icon_small: frame::load_icon(icon, system_metric(u32api::SM_CXSMICON)),
     };
     // SAFETY: `class` is fully initialized and `class_name` outlives the call.
     if unsafe { u32api::RegisterClassExW(&class) } == 0 {
@@ -1079,7 +1085,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let dpi_api = DpiApi::load();
     // Refusal (older Windows) only means the system scales the window; not an error.
     dpi_api.enable_per_monitor_v2();
-    let class_name = register_class()?;
+    let class_name = register_class(config.window.icon)?;
     let hwnd = create_window(&class_name)?;
 
     let dpi = dpi_api.dpi_for_window(hwnd).unwrap_or_else(screen_dpi);
@@ -1170,6 +1176,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     // SAFETY: valid window handle and a live RECT.
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
     state.on_size(client.width(), client.height());
+    state.apply_icons();
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
     // SAFETY: valid window handle. SetFocus makes the cursor solid even when no window
