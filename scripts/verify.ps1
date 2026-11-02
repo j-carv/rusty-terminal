@@ -53,7 +53,7 @@ Invoke-Step 'build-release' { cargo build --release --workspace @targetArgs }
 # (b0) motor de mods: target\mods\rusty-luau.dll, carregada pelos testes de mods (tests\mods_host.rs)
 Invoke-Step 'build-luau' { & "$PSScriptRoot\build-luau.ps1" }
 # (b) testes: nucleo + golden + janela (o alvo Windows e o nativo aqui)
-Invoke-Step 'test' { cargo test --workspace @targetArgs }
+Invoke-Step 'test' { cargo test --workspace --no-fail-fast @targetArgs }
 # (c) clippy
 Invoke-Step 'clippy' { cargo clippy --workspace --all-targets @targetArgs -- -D warnings }
 Invoke-Step 'fmt' { cargo fmt --all --check }

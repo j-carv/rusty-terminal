@@ -63,7 +63,11 @@ Roda em push e pull request para `main`, `agent` e `claude/rusty-terminal-handof
   `check-ps1-parity`, `install-check.py` e a pureza de `src/core`.
 - **windows-build** (bloqueante): build de release `x86_64-pc-windows-gnu`, `build-luau.ps1`, `check-size.ps1` e os
   testes do Windows que não têm ramo de tolerância ao Wine (`resources`, `glyphs_render`, `fallback_render`,
-  `mods_host`, `mods_examples`).
+  `mods_host`, `mods_examples`). Três testes de `fallback_render` saem deste passo (`--skip`, com o motivo no `ci.yml` e
+  em `BLOCKED.md`, "CI real: fallback_render"); eles continuam no gate Wine e no `windows-verify`.
+- **Toolchain**: `rust-toolchain.toml` fixa o Rust (1.97.0, com rustfmt e clippy). O CI e o gate usam a mesma versão.
+  Sem o arquivo, o CI pegava o stable do dia, e o clippy de 1.99 reprovou código que passa em 1.97. Para trocar a
+  versão: edite o arquivo, rode o gate inteiro e registre no `PROGRESS.md`.
 - **windows-verify** (**não bloqueante**, `continue-on-error: true`): roda `scripts\verify.ps1` num Windows de verdade
   com o mesmo alvo do release. O log vai como artefato `verify-logs-windows`. Este job é o primeiro sinal de validação
   no Windows real: quando ele estiver verde de forma consistente, tire o `continue-on-error`.

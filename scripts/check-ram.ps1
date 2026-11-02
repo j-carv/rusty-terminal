@@ -24,7 +24,7 @@ if (-not (Test-Path $exe)) { Write-Host "check-ram: $exe nao existe (rode o buil
 
 $run = Invoke-Rterm $exe $ramArgs $null
 $out = ($run.Out -split "`r?`n" | Where-Object { $_ -match 'working_set_kb=' } | Select-Object -Last 1)
-if (-not $out) { Write-Host "check-ram: nao foi possivel obter a medicao (saida: '$($run.Out)', erro: '$($run.Err)')"; exit 1 }
+if (-not $out) { Write-Host "check-ram: nao foi possivel obter a medicao (codigo de saida: $($run.ExitCode), saida: '$($run.Out)', erro: '$($run.Err)')"; exit 1 }
 $wsText = Get-Field $out 'working_set_kb'
 $privText = Get-Field $out 'private_kb'
 if (-not $wsText -or -not $privText) { Write-Host "check-ram: saida inesperada: '$out'"; exit 1 }

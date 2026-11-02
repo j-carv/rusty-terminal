@@ -12,6 +12,29 @@ Também mergeados: núcleo de seleção + reflow, M11 parte A (núcleo 4-6x mais
 Em andamento: UI.2 (moldura própria, tema Rusty Dark, padding, scrollbar, ícone configurável, hot reload, Ctrl+,), M13 (comandos Unix
 nativos), M14 (rusty-prompt), rusty-config (TUI de configurações). Validação com mouse/IME/DPI/clipboard reais: Windows real.
 
+## CI real em Windows (2026-11-02): o que falhou no primeiro run, e o que mudou
+
+Primeiro run do `ci.yml` no GitHub (run `41531726818`, commit `9a3612d`). Logs e trechos: `BLOCKED.md`, entradas "CI real";
+passo a passo em Windows: `docs/WINDOWS-CHECKLIST.md`, "Resultados do primeiro CI em Windows real".
+
+- **Linux (clippy)**: o runner usou o stable do dia (1.99); a lint `chunks_exact_to_as_chunks` reprovou 16 sítios (núcleo,
+  `prompt/`, e um em `render.rs` só do Windows). Local (1.97) passa. Correção: `rust-toolchain.toml` fixa `1.97.0` com
+  rustfmt e clippy; o CI e o gate usam o mesmo rustc. Nenhum lint foi afrouxado.
+- **Windows build (testes)**: `fallback_render` tem 3 testes que dependem da fonte instalada e de premissas que valem sob Wine
+  (ver BLOCKED "CI real: fallback_render"). Saem do passo bloqueante com `--skip` nomeado; continuam no Wine e no `windows-verify`.
+  Os outros quatro testes do arquivo passam em Windows real.
+- **Windows build**: o `cargo test` parava no primeiro binário com falha, então `resources`, `glyphs_render`, `mods_host` e
+  `mods_examples` nunca rodaram em Windows real. Agora: `--no-fail-fast` nos passos de teste de `verify.sh`, `verify.ps1` e `ci.yml`.
+- **verify.ps1 (não bloqueante)**: passam build-release, build-luau, fmt, check-deps, check-size, install-check, luau-engine e
+  check-core-purity. Falham test (2 testes de lib: busca e marca de caractere largo), clippy (a mesma lint, corrigida pelo pin) e
+  check-ram (medição vazia: o banner do cmd no stdout). Os dois primeiros são registrados em BLOCKED.md sem correção (causa não
+  confirmada sem Windows interativo). O check-ram: `Invoke-Rterm` (`scripts/lib.ps1`) passou a manter o stdin do rterm aberto, como
+  `wine_with_open_stdin` faz no Wine (BLOCKED.md, M1), e a mensagem de falha mostra o código de saída. Não verificado no Windows.
+- **Ambiente**: o gate roda com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` quando o disco do
+  container está apertado (menos artefato; mesmo código e mesmos testes).
+
+Gate (`CHECK_DISPLAY=88 scripts/verify.sh`) neste commit: PASS (15 passos, `VERIFY_EXIT=0`; log em `/tmp/claude-0/-home-user-rusty-terminal/1ab29e61-a1c5-5d54-849a-81b50f562c8b/scratchpad/verify2.log`).
+
 ## M4 — Teclado completo (concluído; validar vim/less/fzf, IME e AltGr no Windows real)
 
 Aceite: tabela de testes tecla -> bytes cobrindo todas as combinações; vim, less e fzf utilizáveis (a validação com esses
