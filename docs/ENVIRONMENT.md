@@ -69,6 +69,24 @@ custa 15 KB). O `.exe` fica em ~594 KB (< 1 MB, folga de ~430 KB); `check-ram` s
 28020 KB / private 10084 KB contra 27964 / 9988 KB do M4 com `"z"`). Se o limite de tamanho apertar, voltar para `"s"`
 perde ~15% de vazão e economiza ~80 KB.
 
+**Passe de tamanho (SZ.1 a SZ.4; detalhes, tabela de contribuintes e propostas em `PROGRESS.md`, "Passe de tamanho do binário").**
+O código cresceu até 958 464 bytes com `opt-level = 2` (1 004 032 depois dos splits do M8); depois do passe ficou em **867 328**
+(835 584 com o `use` de uma linha proposto para `platform/pty.rs`) sobre o 8af174e, e em **912 896** (879 616 com o `use`) sobre o M8. O que pesava e foi tirado: `Display`/`parse` de `f64` da std (-36 KB), B-tree e sorts genéricos
+para `KeyChord` (-27 KB), deflate do PNG dos ícones (-16 KB, pixels idênticos). Remedido na árvore atual:
+
+| `opt-level` | `rterm.exe` (bytes) | ASCII+CRLF | SGR | Unicode | TUI |
+| --- | --- | --- | --- | --- | --- |
+| `"z"` | 698880 | n/m | n/m | n/m | n/m |
+| `"s"` | 754688 | 206 MB/s | 106 MB/s | 125 MB/s | 185 MB/s |
+| `1` | 872960 | 196 MB/s | 98 MB/s | 126 MB/s | 168 MB/s |
+| `2` (atual) | 867328 | 245 a 251 MB/s | 124 a 126 MB/s | 141 a 145 MB/s | 243 a 252 MB/s |
+
+(n/m = não medido.) Decisão mantida: **`2`**. Dividir o núcleo quente numa crate em `2` e o resto em `"s"` não funciona com LTO (o
+LTO total re-otimiza no nível da crate final: 777 728 bytes mas -14% na carga a; `lto = "thin"` -19%; sem LTO 1,5 MB) e
+quebraria "`[dependencies]` vazio". `-C force-unwind-tables=no` é recusado neste alvo, e os 139 KB do backtrace da std só saem com
+`-Zbuild-std` (nightly). `scripts/check-size.sh` avisa acima de 900 KiB. Para medir de novo: build com
+`CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR=<outro dir>` e `x86_64-w64-mingw32-nm -C -S --size-sort` sobre o `.exe`.
+
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
 `target/`) e roda também `cargo fmt --check`. Logs por passo em `target/verify-logs/`.
@@ -107,7 +125,7 @@ perde ~15% de vazão e economiza ~80 KB.
   aceitam o objeto como arquivo de entrada comum. Também há suporte a `aarch64` e `x86` (constantes de relocação), sem teste.
 - `res/rterm.manifest` tem o placeholder `@VERSION@` (versão do crate com 4 campos). A versão em `RT_VERSION` vem de `CARGO_PKG_VERSION`.
 - **Dois ícones embutidos.** `RT_GROUP_ICON` **1 = rusted** (variante `a`, padrão; é o que o Explorer, a barra de tarefas do `.exe` e atalhos com índice 0 usam, e `LoadIconW(hinst, MAKEINTRESOURCE(1))`) e **2 = forged** (variante `b`, atalhos com índice 1). Membros `RT_ICON`: 1..=6 (rusted) e 7..=12 (forged), 16/20/24/32/48/256 px cada. Para trocar o ícone da janela em execução: `LoadImageW(hinst, MAKEINTRESOURCE(1 ou 2), IMAGE_ICON, cx, cy, 0)` + `WM_SETICON` (`ICON_BIG` e `ICON_SMALL`), a partir da chave de config `[window] icon = rusted | forged` (padrão rusted); atalhos e menu de contexto usam `rterm.exe,0` (rusted) ou `rterm.exe,1` (forged).
-- Os ícones são reproduzíveis: `rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon a res/rterm-rusted.ico && /tmp/gen_icon b res/rterm-forged.ico` (opcionais depois do `.ico`: `preview.png` e `sheet.png`; `c` é uma alternativa não embutida).
+- Os ícones são reproduzíveis: `rustc --edition 2021 -O scripts/icon/gen_icon.rs -o /tmp/gen_icon && /tmp/gen_icon a res/rterm-rusted.ico && /tmp/gen_icon b res/rterm-forged.ico` (opcionais depois do `.ico`: `preview.png` e `sheet.png`; `c` é uma alternativa não embutida; ~6 s por ícone, o deflate faz parse ótimo; a saída é determinística).
   O `.ico` é commitado, o build nunca roda o gerador.
 - `tests/resources.rs`: testes puros (rodam em qualquer alvo; reconstroem o objeto e o percorrem campo a campo) e testes
   `#[cfg(windows)]` (sob Wine no gate) que abrem o `rterm.exe` com `LoadLibraryExW(AS_DATAFILE)`, `FindResourceW`, `LoadImageW`
