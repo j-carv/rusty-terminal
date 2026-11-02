@@ -104,6 +104,12 @@ fn the_full_form_is_always_written() {
             "\x1b[39;77;0;1;264;1_",
         ),
         ("f1", key(0x70, 0x3B, 0, true, 0), "\x1b[112;59;0;1;0;1_"),
+        ("f12", key(0x7B, 0x58, 0, true, 0), "\x1b[123;88;0;1;0;1_"),
+        (
+            "shift+f5",
+            key(0x74, 0x3F, 0, true, SHIFT_PRESSED),
+            "\x1b[116;63;0;1;16;1_",
+        ),
         // The left shift key itself: Shift is already down when its own message arrives.
         (
             "shift down",

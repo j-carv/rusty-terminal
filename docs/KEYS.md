@@ -140,7 +140,7 @@ se aplica e a tecla vai ao programa (como na tabela). Com splits abertos o atalh
 
 Validado neste ambiente (Linux + Wine 9 + Xvfb):
 
-- **Núcleo puro** (`src/core/input/win32_input/tests.rs`, `src/core/vt/handler.rs`): formato exato de 22 eventos (tabela),
+- **Núcleo puro** (`src/core/input/win32_input/tests.rs`, `src/core/vt/handler.rs`): formato exato de 24 eventos (tabela),
   bits de `Cs`, contagem de repetição mínima, pares de eventos para texto e pares substitutos; modo `?9001` ligado/
   desligado por DECSET/DECRST, relatado pelo DECRQM, global entre as duas telas, desligado por RIS e preservado por DECSTR.
 - **Mapeamento da plataforma** (`src/platform/keyboard/tests.rs`): decisão (atalhos primeiro, teclas do sistema, evento para

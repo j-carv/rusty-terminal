@@ -1084,7 +1084,12 @@ Objetos GDI/USER de verdade só no Windows real (`cargo test --test stress_windo
 
 **Gate**: o núcleo roda ~45 s (debug, 4 threads) em cada alvo (a memória só é medida fora do Windows: a biblioteca instala o alocador próprio de `sys/alloc.rs` lá e o binário de teste não pode ter dois); a janela ~110 s sob o Wine (cada teste 4 a 15 s). `scripts/stress.sh` roda tudo em tamanho cheio.
 
-## Win32-input-mode (DECSET `?9001`) — PSReadLine (concluído; validar PSReadLine/ConPTY no Windows real)
+## Win32-input-mode (DECSET `?9001`) — PSReadLine (validado sob Wine; falta PSReadLine/ConPTY no Windows real)
+
+Resumo do estado: **validado sob Wine** = núcleo (encoder, bits de `Cs`, DECSET/DECRQM), mapeamento da mensagem de tecla,
+bytes que o rterm escreve no pty (`scripts/demo/check-keys.sh` rodada 3, `RTERM_INPUT_LOG=1`) e a janela real no gate.
+**Falta Windows real** = PSReadLine e ConPTY reais recebendo as sequências, `Uc` exato de Ctrl+Backspace (127), AltGr/teclas
+mortas/IME/`VK_PACKET` em layouts reais, e que o ConPTY emite `CSI ? 9001 h`. Lista completa em `docs/KEYS.md`.
 
 Objetivo: o Rusty ser a janela diária do PowerShell. O ConPTY pede o `?9001` ao terminal e o PSReadLine só distingue
 Ctrl+C de Ctrl+Break, Shift+Enter de Enter, Ctrl+Backspace de Backspace etc. com eventos de tecla (soltura, scan code, estado
@@ -1093,7 +1098,7 @@ de controle). Documento completo, precedência e matriz de teclas: `docs/KEYS.md
 - **Núcleo (puro, sem `unsafe`):** `Modes::win32_input` (`core/grid.rs`), DECSET/DECRST e DECRQM `?9001` em `core/vt/handler.rs`
   (um modo para as duas telas; `RIS` desliga, `DECSTR` não mexe); `InputModes::win32_input`; codificador
   `core/input/win32_input.rs` (`KeyEvent`, `KeyState::bits`, `encode_text`): `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`, sempre a forma
-  completa (omitir padrões é opcional na especificação e o formato dos padrões é de memória). Testes de tabela (22 eventos),
+  completa (omitir padrões é opcional na especificação e o formato dos padrões é de memória). Testes de tabela (24 eventos),
   bits de `Cs`, contagem de repetição, pares de texto/substitutos, modo no VT.
 - **Plataforma:** `keyboard::process_key_win32` (atalhos do Rusty primeiro, teclas do sistema — Alt+F4, Alt+Espaço, Alt+numpad,
   Windows/Apps/IME — para o sistema, todo o resto vira evento), `win32_event` (campos da mensagem), `PressedUnits` (o `Uc` da
