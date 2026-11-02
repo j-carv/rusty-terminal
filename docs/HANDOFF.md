@@ -74,6 +74,9 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
 - M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB.
+- M12.5: dois ícones embutidos — `RT_GROUP_ICON` 1 = enferrujado (`res/rterm-rusted.ico`, padrão, `RT_ICON` 1..6) e
+  2 = forjado (`res/rterm-forged.ico`, `RT_ICON` 7..12); atalhos usam índice 0/1; `.exe` 728 KB. Falta a troca em tempo de
+  execução (`[window] icon`, `LoadImageW` + `WM_SETICON`) no UI.2 e `-Icon` no instalador.
 - M11 parte A: núcleo 4-6x mais rápido (100 MB em 0,42 s; ASCII 252 MB/s), `opt-level = 2`, `.exe` 660 KB; benchmarks
   em `tests/throughput.rs` (`cargo test --release --test throughput -- --ignored --nocapture`).
 - UI.1: `docs/DESIGN.md` (paletas Rusty Dark/Light com contraste, métricas, componentes) + `src/core/chrome.rs` (geometria
@@ -86,7 +89,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **CFG rusty-config** (Sonnet `high`): TUI de configurações + schema + goldens + prints `config-tui-*.png`. Display 114/124.
-- **M12.5 dois ícones** (Sonnet `medium`): grupo 1 = enferrujado (padrão), grupo 2 = forjado; testes. Display 113.
 - **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
   `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
