@@ -203,3 +203,35 @@ Prioridade do usuário: janela moderna e bonita (Fluent, escura, calma). Especif
 - [ ] (d) Visual dos splits (M8): divisória de 1 px, borda de foco de acento.
 - [ ] (e) Caixa de busca (M6 UI).
 - [ ] (f) Prints de cada etapa em `docs/screenshots/ui-*.png`.
+
+
+## M11 parte A — vazão do núcleo
+
+Feito fora da ordem (parser + grid + scrollback, sem tocar na janela). Arquivos: `tests/throughput.rs` (novo), `src/core/vt/{parser,handler,mod}.rs`, `grid.rs`, `scrollback.rs`, `width.rs`, `style.rs`, `Cargo.toml` (`[profile.release]`), `docs/ENVIRONMENT.md` (Tamanho), `BENCHMARKS.md`. Commits M11.1 a M11.5.
+
+**Harness** (`cargo test --release --test throughput -- --ignored --nocapture --test-threads=1`; `THROUGHPUT_MB`, `THROUGHPUT_FEED_MB`, `THROUGHPUT_RUNS`, `THROUGHPUT_ONLY=a..d`): terminal 120x30, scrollback de 10 mil linhas, chunks de 64 KiB, melhor de 5. Cargas: (a) ASCII 80-120 colunas + `\r\n` (o que `type`/`cat` faz), (b) SGR pesado (cores 8/256/truecolor de paleta pequena, negrito, sublinhado, reset), (c) Unicode (latim acentuado, CJK, emoji), (d) TUI (CUP + texto colorido + EL, repintando a tela), (e) 100 MB de texto simples em chunks de 64 KiB, e o custo por mensagem de `dirty_rows()` + `clear_dirty()`. Contagem de instruções (noise-free, máquina compartilhada): `valgrind --tool=callgrind` sobre o mesmo teste com `THROUGHPUT_ONLY`/`THROUGHPUT_MB=2` (não há `perf` no container).
+
+**Antes -> depois** (MB/s, `opt-level = "z"` nas duas colunas, mesma máquina; depois = M11.4; última coluna = perfil escolhido, `opt-level = 2`):
+
+| Carga | Antes (`"z"`) | Depois (`"z"`) | Depois (`2`) |
+| --- | --- | --- | --- |
+| a) ASCII + CRLF (scroll) | 42,0 (23,8 ns/B) | 179 (5,6 ns/B) | 252 (4,0 ns/B) |
+| b) SGR pesado | 45,9 | 89,0 | 123,5 |
+| c) Unicode | 47,9 | 93,6 | 145,2 |
+| d) TUI (CUP + texto) | 71,6 | 150,3 | 233,5 |
+| e) 100 MB de texto, chunks de 64 KiB | 2,52 s | 0,59 s | 0,42 s |
+| `dirty_rows()`+`clear_dirty()`, 2 linhas sujas | 35,1 ns | 6,4 ns | 9,8 ns |
+| idem, 30 linhas sujas (`mark_all_dirty`) | 40,7 ns | 43,4 ns | 25,9 ns |
+
+**O que mudou** (um commit cada, todos com `scripts/verify.sh` verde):
+- **M11.1 — run de ASCII.** O hot path era `Perform::print` por byte + `maybe_collect_garbage` + `put_char` completo (largura, `joins_previous`, wrap, `clear_fragment`) por caractere, ~95 instruções por caractere. Agora, no estado Ground, o parser acha o run de ASCII imprimível e chama `Perform::print_ascii(&[u8])` (método com implementação padrão que chama `print`, então outros `Perform` seguem iguais); `Grid::put_ascii` escreve trechos inteiros da linha (um GC check, um `mark_dirty`, um `clear_fragment` em cada ponta por trecho; só o primeiro byte pode "colar" num cluster ZWJ; modo insert e gráficos DEC caem no `put_char`). Teste diferencial (`vt::tests::ascii_run_fast_path_matches_per_char_printing`, 3000 casos com largos, ZWJ, insert, DECAWM, DEC graphics) comparando contra impressão byte a byte; derrubei de propósito o `clear_fragment` da ponta direita para confirmar que o teste detecta. Carga a: 42 -> ~116-135 MB/s.
+- **M11.2 — scrollback.** Linha só de ASCII num único estilo (`encode_plain`) vira registro em uma passada; runs de estilo/ASCII das outras linhas por `position()`; `lz_compress` estende o match 8 bytes por vez (`match_len`, com teste). O LZ77 por bloco é hoje o maior custo restante da carga a (~30% das instruções no callgrind). Carga a: ~135 -> ~176 MB/s.
+- **M11.3 — Unicode e tabelas.** Em Ground, um caractere multibyte completo e válido é decodificado de uma vez (`decode_whole`; mesmas regras do decodificador byte a byte, que continua tratando sequências inválidas, partidas entre chunks e C1 decodificados); testes diferenciais (alimentação byte a byte, todo code point contra `char::from_u32`, casos inválidos). `char_width` abaixo de U+20000 usa uma tabela de 2 bits (32 KiB, `OnceLock`, montada a partir das faixas no primeiro caractere acima de U+02FF) no lugar de duas buscas binárias (teste compara a tabela com as faixas em todo o intervalo). `StyleTable`/`ClusterTable` usam um hasher multiplicativo (FxHash, ~40 linhas) no lugar de SipHash (era 12% das instruções da carga b); `joins_previous` sai cedo sem clusters; `maybe_collect_garbage` inline. Callgrind: carga b 656 M -> 290 M instruções, c 337 M -> 244 M.
+- **M11.4 — dirty.** `dirty_rows()` percorre o bitmap por palavra (`trailing_zeros`), `mark_dirty_range()` para scroll/IL/DL, `mark_all_dirty()` reaproveita o `Vec`. 35 ns -> 6,4 ns por mensagem com poucas linhas sujas.
+- **M11.5 — perfil.** `opt-level = 2` (tabela de tamanho x vazão em `docs/ENVIRONMENT.md`): 1,4x a vazão do `"z"` por +110 KB (594 KB, limite 1 MB). `check-ram` verde (Wine: 28020 KB working set, 10084 KB private).
+
+**Decisões e o que ficou de fora:**
+- Carga b com truecolor aleatório de 24 bits (milhares de estilos distintos) faz o GC de estilos redecodificar o scrollback inteiro várias vezes; a carga do harness usa uma paleta de 24 cores (saída real reaproveita poucas cores). O GC continua o mesmo; saída com gradiente truecolor contínuo (ex.: `bat` com tema truecolor em arquivo grande) ainda pode pagar GCs, cada um proporcional ao tamanho do scrollback (não medido isoladamente; na carga antiga com ~15 mil estilos distintos a carga b caiu de 46 para 23 MB/s). Candidato a otimização futura: GC incremental ou contagem de referências por estilo.
+- `scroll_up` já usava `rotate_left` das linhas (sem copiar células) e reaproveita os buffers das linhas; o que custava era o `Scrollback::push` (codificar + LZ). Não mexi no formato do registro nem no LZ além do item M11.2.
+- Alocações por caractere: não havia (o scrollback aloca uma vez por bloco); `ClusterTable::intern` aloca `String` por combinação nova (raro).
+- Proposta para a camada da janela (não implementado, `src/platform/` não é meu): `FEED_BUDGET` de 256 KiB por mensagem equivale a ~1 ms de núcleo a 250 MB/s (antes ~6 ms a 42 MB/s), então o orçamento pode subir (1 MiB ≈ 4 ms, ainda abaixo de um quadro) sem prejudicar a latência de teclado/pintura, e `Session::feed` pode receber o chunk inteiro sem partir. O custo de `dirty_rows()`+`clear_dirty()` por mensagem é desprezível (< 50 ns); o gargalo de `type` de 100 MB passa a ser a leitura do ConPTY e a pintura GDI (M12), não o núcleo: 100 MB em 0,42 s só no núcleo.

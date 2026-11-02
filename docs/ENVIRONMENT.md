@@ -52,7 +52,22 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
 `AttachConsole(ATTACH_PARENT_PROCESS)` no M1. Builds de debug ficam no subsistema console.
 
 ### Tamanho
-`opt-level = "z"` (262144 bytes) venceu `"s"` (265728 bytes) no M0.
+`opt-level = "z"` (262144 bytes) venceu `"s"` (265728 bytes) no M0, quando só havia o esqueleto. No M11 parte A
+(fluidez é a prioridade; o limite de 1 MB é regra dura) o perfil foi remedido com o código de então
+(`lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true` já valiam em todos):
+
+| `opt-level` | `rterm.exe` (bytes) | ASCII+CRLF | SGR | Unicode | TUI | 100 MB de texto |
+| --- | --- | --- | --- | --- | --- | --- |
+| `"z"` | 483328 | 179 MB/s | 89 MB/s | 94 MB/s | 150 MB/s | 0,59 s |
+| `"s"` | 514560 | 213 MB/s | 106 MB/s | 126 MB/s | 182 MB/s | 0,50 s |
+| `2` | 593920 | 252 MB/s | 124 MB/s | 145 MB/s | 234 MB/s | 0,42 s |
+| `3` | 608768 | 248 MB/s | 122 MB/s | 153 MB/s | 229 MB/s | 0,42 s |
+
+Vazão: `cargo test --release --test throughput -- --ignored --nocapture` (núcleo puro, Linux, melhor de 5, máquina
+compartilhada, então só diferenças grandes valem). **Decisão: `opt-level = 2`** (1,4x o `"z"`; o `3` não ganha nada e
+custa 15 KB). O `.exe` fica em ~594 KB (< 1 MB, folga de ~430 KB); `check-ram` segue verde (Wine: working set
+28020 KB / private 10084 KB contra 27964 / 9988 KB do M4 com `"z"`). Se o limite de tamanho apertar, voltar para `"s"`
+perde ~15% de vazão e economiza ~80 KB.
 
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do

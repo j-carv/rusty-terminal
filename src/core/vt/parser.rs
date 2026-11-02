@@ -107,6 +107,14 @@ impl Params {
 pub trait Perform {
     /// A printable character (already UTF-8 decoded).
     fn print(&mut self, c: char);
+    /// A run of printable ASCII bytes (0x20..=0x7E), equivalent to calling `print` for each
+    /// one. The parser uses it in the ground state so a receiver can handle the whole run
+    /// at once.
+    fn print_ascii(&mut self, run: &[u8]) {
+        for &b in run {
+            self.print(b as char);
+        }
+    }
     /// A C0 control (or a decoded C1 control is routed through `esc_dispatch`).
     fn execute(&mut self, byte: u8);
     /// A complete CSI sequence. A private marker (`<=>?`) is the first intermediate.
@@ -163,6 +171,45 @@ pub struct Parser {
     upper: u8,
 }
 
+/// Decodes the multi-byte UTF-8 character at the start of `bytes` (same acceptance rules
+/// as the byte-wise decoder: no overlong forms, surrogates or values above U+10FFFF).
+/// Returns the code point and its length, or `None` when it is not a complete valid one.
+fn decode_whole(bytes: &[u8]) -> Option<(u32, usize)> {
+    let cont = |i: usize, lo: u8, hi: u8| bytes.get(i).filter(|b| (lo..=hi).contains(b));
+    let tail = |i: usize| cont(i, 0x80, 0xBF).map(|b| u32::from(b & 0x3F));
+    match *bytes.first()? {
+        b @ 0xC2..=0xDF => Some((u32::from(b & 0x1F) << 6 | tail(1)?, 2)),
+        b @ 0xE0..=0xEF => {
+            let (lo, hi) = match b {
+                0xE0 => (0xA0, 0xBF),
+                0xED => (0x80, 0x9F),
+                _ => (0x80, 0xBF),
+            };
+            let second = u32::from(cont(1, lo, hi)? & 0x3F);
+            Some(((u32::from(b & 0x0F) << 12) | second << 6 | tail(2)?, 3))
+        }
+        b @ 0xF0..=0xF4 => {
+            let (lo, hi) = match b {
+                0xF0 => (0x90, 0xBF),
+                0xF4 => (0x80, 0x8F),
+                _ => (0x80, 0xBF),
+            };
+            let second = u32::from(cont(1, lo, hi)? & 0x3F);
+            let cp = (u32::from(b & 0x07) << 18) | second << 12 | tail(2)? << 6 | tail(3)?;
+            Some((cp, 4))
+        }
+        _ => None,
+    }
+}
+
+/// Length of the leading run of printable ASCII (0x20..=0x7E).
+fn ascii_run_len(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .position(|&b| !(0x20..=0x7E).contains(&b))
+        .unwrap_or(bytes.len())
+}
+
 impl Default for Parser {
     fn default() -> Self {
         Self::new()
@@ -195,9 +242,37 @@ impl Parser {
 
     /// Feeds bytes; actions go to `p`. State persists across calls.
     pub fn advance<P: Perform>(&mut self, bytes: &[u8], p: &mut P) {
-        for &b in bytes {
-            self.byte(b, p);
+        let mut i = 0;
+        while i < bytes.len() {
+            if self.state == State::Ground && self.needed == 0 {
+                let run = ascii_run_len(&bytes[i..]);
+                if run > 0 {
+                    p.print_ascii(&bytes[i..i + run]);
+                    i += run;
+                    continue;
+                }
+                if let Some(n) = self.whole_char(&bytes[i..], p) {
+                    i += n;
+                    continue;
+                }
+            }
+            self.byte(bytes[i], p);
+            i += 1;
         }
+    }
+
+    /// Fast path of the ground state: decodes a complete, valid multi-byte character at
+    /// the start of `bytes` without going through the byte-wise decoder. Returns the bytes
+    /// consumed, or `None` (nothing consumed) when the input is not such a character, so
+    /// the byte-wise decoder handles it, including every invalid or split sequence.
+    fn whole_char<P: Perform>(&mut self, bytes: &[u8], p: &mut P) -> Option<usize> {
+        let (cp, n) = decode_whole(bytes)?;
+        if (0x80..=0x9F).contains(&cp) {
+            self.c1(cp as u8, p);
+        } else {
+            p.print(char::from_u32(cp)?);
+        }
+        Some(n)
     }
 
     fn clear(&mut self) {
@@ -885,6 +960,82 @@ mod tests {
             let expect: String = String::from_utf8_lossy(&bytes).into_owned();
             let (ev, _) = run(&bytes);
             assert_eq!(printed(&ev), expect, "input {bytes:02x?}");
+        }
+    }
+
+    /// The whole-character and ASCII-run fast paths must produce the events the byte-wise
+    /// state machine produces, for any mix of text, controls and broken UTF-8.
+    #[test]
+    fn fast_paths_match_byte_by_byte_feeding() {
+        let mut rng = 0x1357_9BDF_2468_ACE0u64;
+        let mut next = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        let pieces: [&[u8]; 18] = [
+            b"abc",
+            b" ",
+            b"\x1b[1m",
+            b"\r\n",
+            b"\xc3\xa9",
+            b"\xe4\xb8\xad",
+            b"\xf0\x9f\x98\x80",
+            b"\xc2\x9b5A",
+            b"\xc2\x85",
+            b"\xc3",
+            b"\xe4\xb8",
+            b"\xf0\x9f",
+            b"\x80",
+            b"\xff",
+            b"\xed\xa0\x80",
+            b"\xc0\x80",
+            b"\x1b",
+            b"\x7f",
+        ];
+        for _ in 0..3000 {
+            let mut input = Vec::new();
+            for _ in 0..(next() % 12 + 1) {
+                input.extend_from_slice(pieces[(next() % pieces.len() as u64) as usize]);
+            }
+            let mut parser = Parser::new();
+            let mut slow = Rec::default();
+            for b in &input {
+                parser.advance(&[*b], &mut slow);
+            }
+            // A byte at a time never sees a run; compare with the whole input at once.
+            let (whole, state) = run(&input);
+            assert_eq!(whole, slow.0, "input {input:02x?}");
+            assert_eq!(state, parser.state());
+        }
+    }
+
+    /// Every encoding the decoder accepts is the one `char::from_u32` would give, and
+    /// every other prefix is left to the byte-wise path.
+    #[test]
+    fn decode_whole_accepts_exactly_valid_utf8() {
+        for cp in (0x80u32..0x110000)
+            .step_by(7)
+            .chain([0xD7FF, 0xE000, 0x10FFFF])
+        {
+            let Some(c) = char::from_u32(cp) else {
+                continue;
+            };
+            let mut buf = [0u8; 4];
+            let enc = c.encode_utf8(&mut buf).as_bytes();
+            assert_eq!(decode_whole(enc), Some((cp, enc.len())), "U+{cp:04X}");
+            assert_eq!(decode_whole(&enc[..enc.len() - 1]), None);
+        }
+        for bad in [
+            &b"\xed\xa0\x80"[..],
+            b"\xc0\x80",
+            b"\xe0\x80\x80",
+            b"\xf4\x90\x80\x80",
+            b"\xf0\x80\x80\x80",
+            b"\xc3(",
+        ] {
+            assert_eq!(decode_whole(bad), None, "{bad:02x?}");
         }
     }
 

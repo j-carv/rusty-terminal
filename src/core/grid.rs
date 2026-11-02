@@ -10,10 +10,8 @@
 //! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
 //! stays 8 bytes.
 
-use std::collections::HashMap;
-
 use crate::core::scrollback::{LineBuf, Scrollback};
-use crate::core::style::{Color, Style, StyleTable};
+use crate::core::style::{Color, FastMap, Style, StyleTable};
 use crate::core::vt::kitty::{self, KittyFlags};
 use crate::core::width::char_width;
 
@@ -251,7 +249,7 @@ pub struct ClipboardRequest {
 #[derive(Clone, Debug, Default)]
 struct ClusterTable {
     items: Vec<String>,
-    map: HashMap<String, u32>,
+    map: FastMap<String, u32>,
 }
 
 impl ClusterTable {
@@ -312,6 +310,29 @@ pub struct Grid {
     /// Number of BEL characters received since the host last reset it.
     pub bell_count: u32,
     pub clipboard_requests: Vec<ClipboardRequest>,
+}
+
+/// Ascending dirty row numbers, found a word of the bitmap at a time.
+struct DirtyRows<'a> {
+    words: &'a [u64],
+    word: usize,
+    bits: u64,
+    rows: usize,
+}
+
+impl Iterator for DirtyRows<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        while self.bits == 0 {
+            self.word += 1;
+            self.bits = *self.words.get(self.word)?;
+        }
+        let row = self.word * 64 + self.bits.trailing_zeros() as usize;
+        self.bits &= self.bits - 1;
+        // Bits past the last row (kept set by `mark_all_dirty`) are not rows.
+        (row < self.rows).then_some(row)
+    }
 }
 
 fn default_tabs(cols: usize) -> Vec<bool> {
@@ -597,8 +618,19 @@ impl Grid {
         }
     }
 
+    /// Marks screen rows `top..=bottom` as changed (a scroll or line insert/delete).
+    pub(crate) fn mark_dirty_range(&mut self, top: usize, bottom: usize) {
+        let offset = self.display_offset();
+        for row in top + offset..=bottom + offset {
+            if let Some(w) = self.dirty.get_mut(row / 64) {
+                *w |= 1 << (row % 64);
+            }
+        }
+    }
+
     pub fn mark_all_dirty(&mut self) {
-        self.dirty = vec![u64::MAX; self.rows.div_ceil(64)];
+        self.dirty.clear();
+        self.dirty.resize(self.rows.div_ceil(64), u64::MAX);
     }
 
     pub fn is_dirty(&self, row: usize) -> bool {
@@ -608,7 +640,12 @@ impl Grid {
     }
 
     pub fn dirty_rows(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.rows).filter(|&r| self.is_dirty(r))
+        DirtyRows {
+            words: &self.dirty,
+            word: 0,
+            bits: self.dirty.first().copied().unwrap_or(0),
+            rows: self.rows,
+        }
     }
 
     pub fn any_dirty(&self) -> bool {
@@ -800,7 +837,7 @@ impl Grid {
         }
         let added = self.scrollback.end_abs() - pushed_before;
         self.anchor_view(added);
-        (top..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(top, bottom);
     }
 
     pub(crate) fn scroll_down(&mut self, n: usize) {
@@ -816,7 +853,7 @@ impl Grid {
             row.cells.fill(blank);
             row.wrapped = false;
         }
-        (top..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(top, bottom);
     }
 
     /// IL: only when the cursor is inside the scroll region.
@@ -833,7 +870,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
-        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
 
@@ -851,7 +888,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
-        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
 
@@ -1048,6 +1085,9 @@ impl Grid {
 
     /// After a ZWJ the next character joins the same cluster instead of taking a new cell.
     fn joins_previous(&self) -> bool {
+        if self.clusters.items.is_empty() {
+            return false;
+        }
         let Some(col) = self.prev_col() else {
             return false;
         };
@@ -1149,6 +1189,53 @@ impl Grid {
             self.cur.pending_wrap = self.modes.autowrap;
         } else {
             self.cur.col = col + w;
+        }
+    }
+
+    /// Prints a run of printable ASCII, with the same result as `put_char` for each byte
+    /// but writing whole stretches of a row at once.
+    pub(crate) fn put_ascii(&mut self, run: &[u8]) {
+        let slow = self.modes.insert || self.charsets[self.gl] == Charset::Graphics;
+        let mut run = run;
+        // A character after a ZWJ joins the previous cluster; only the first byte can.
+        if slow || self.joins_previous() {
+            let Some((&first, rest)) = run.split_first() else {
+                return;
+            };
+            self.put_char(first as char);
+            if slow {
+                rest.iter().for_each(|&b| self.put_char(b as char));
+                return;
+            }
+            run = rest;
+        }
+        while !run.is_empty() {
+            if self.cur.pending_wrap {
+                if self.modes.autowrap {
+                    self.wrap();
+                }
+                self.cur.pending_wrap = false;
+            }
+            let (row, col, style, cols) = (self.cur.row, self.cur.col, self.pen_id, self.cols);
+            let n = run.len().min(cols - col);
+            let cells = &mut self.screen_mut()[row].cells;
+            clear_fragment(cells, col);
+            clear_fragment(cells, col + n - 1);
+            for (cell, &b) in cells[col..col + n].iter_mut().zip(run) {
+                *cell = Cell {
+                    ch: u32::from(b),
+                    style,
+                };
+            }
+            self.mark_dirty(row);
+            self.last_char = Some(run[n - 1] as char);
+            if col + n >= cols {
+                self.cur.col = cols - 1;
+                self.cur.pending_wrap = self.modes.autowrap;
+            } else {
+                self.cur.col = col + n;
+            }
+            run = &run[n..];
         }
     }
 
@@ -1274,6 +1361,7 @@ impl Grid {
 
     /// Drops styles and clusters no cell uses when the tables grew past the limit.
     /// Called between sequences, never in the middle of one.
+    #[inline]
     pub(crate) fn maybe_collect_garbage(&mut self) {
         if self.styles.len() > self.gc_limit || self.clusters.items.len() > self.gc_limit {
             self.collect_garbage();
