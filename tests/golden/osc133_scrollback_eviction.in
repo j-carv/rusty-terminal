@@ -1,0 +1,4 @@
+# 12 prompts through a 4-line screen with room for 3 lines of history: marks of evicted lines are dropped.
+# size 10x4
+# scrollback 3
+\e]133;A\x07L0\r\n\e]133;A\x07L1\r\n\e]133;A\x07L2\r\n\e]133;A\x07L3\r\n\e]133;A\x07L4\r\n\e]133;A\x07L5\r\n\e]133;A\x07L6\r\n\e]133;A\x07L7\r\n\e]133;A\x07L8\r\n\e]133;A\x07L9\r\n\e]133;A\x07L10\r\n\e]133;A\x07L11\r\n

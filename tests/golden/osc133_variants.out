@@ -1,0 +1,29 @@
+size 24x9
+cursor 4,0
+--- text
+p1
+out
+p2
+p3
+
+
+
+
+
+--- attrs
+--- marks
+L0 A
+L1 B
+L1 C
+L2 D 5
+L2 A
+L3 D
+L4 D -1
+--- commands
+start #0 L1
+finish #0 exit=5 L2
+finish - exit=- L3
+finish - exit=- L3
+finish - exit=- L3
+finish - exit=-1073741819 L4
+finish - exit=-1 L4

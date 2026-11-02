@@ -16,6 +16,8 @@
 //! --- scrollback                 (only when not empty: oldest line first)
 //! --- responses                  (only when not empty: bytes queued for the PTY)
 //! --- clipboard                  (only when not empty: OSC 52 requests)
+//! --- marks                      (only when not empty: `L<abs line> <A|B|C|D> [exit]`)
+//! --- commands                   (only when not empty: queued OSC 133 `C` and `D` events)
 //! ```
 
 use std::fmt::Write;
@@ -203,7 +205,33 @@ impl Grid {
                 let _ = writeln!(out, "{} {}", req.selection, req.data);
             }
         }
+        self.shell_sections(&mut out);
         out
+    }
+
+    /// The `marks` and `commands` sections.
+    fn shell_sections(&self, out: &mut String) {
+        if self.mark_count() > 0 {
+            out.push_str("--- marks\n");
+            for (line, kind, exit) in self.marks_in(0..u64::MAX) {
+                let _ = write!(out, "L{line} {}", kind.letter());
+                if let Some(code) = exit {
+                    let _ = write!(out, " {code}");
+                }
+                out.push('\n');
+            }
+        }
+        if !self.command_started.is_empty() || !self.command_finished.is_empty() {
+            out.push_str("--- commands\n");
+            for c in &self.command_started {
+                let _ = writeln!(out, "start #{} L{}", c.seq, c.line);
+            }
+            for c in &self.command_finished {
+                let seq = c.seq.map_or("-".to_string(), |s| format!("#{s}"));
+                let exit = c.exit.map_or("-".to_string(), |e| e.to_string());
+                let _ = writeln!(out, "finish {seq} exit={exit} L{}", c.line);
+            }
+        }
     }
 }
 

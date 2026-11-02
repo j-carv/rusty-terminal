@@ -26,8 +26,12 @@
 //! The host calls it from a short one-shot timer while it returns `true`.
 //!
 //! Absolute line numbers of rewrapped rows change, and so do those after them: every
-//! resize and every step that did work bumps [`Grid::resize_epoch`].
+//! resize and every step that did work bumps [`Grid::resize_epoch`]. Shell-integration marks
+//! (see `marks.rs`) follow their logical line: the marks of the rows being rewrapped are
+//! collected per logical line and put on the first row it gets in the new layout, and the
+//! marks of the lines after the rewrapped part move by the change in the row count.
 
+use super::marks::Mark;
 use super::{Cell, Cursor, Grid, LineBuf, Row, CELL_WIDE};
 use crate::core::width::char_width;
 
@@ -58,6 +62,8 @@ struct Marks {
     view: bool,
     /// The row is the first row of the live screen.
     top: bool,
+    /// Absolute line the row had before the rewrap (to find its shell marks).
+    abs: Option<u64>,
 }
 
 /// Rewraps a sequence of rows, collecting the new rows in `out`.
@@ -73,6 +79,13 @@ struct Reflow {
     /// Row of `out` where the top of the view / the first live row landed.
     view: Option<usize>,
     top: Option<usize>,
+    /// Shell marks of the rows to be fed (sorted by old line), and how many were consumed.
+    marks: Vec<Mark>,
+    next_mark: usize,
+    /// Marks of the logical line in progress.
+    open_marks: Vec<Mark>,
+    /// Marks after the layout, with their row index in `out` as the line.
+    remapped: Vec<Mark>,
 }
 
 /// True for a character stored in one cell whose width is two: what a one-column
@@ -95,6 +108,26 @@ impl Reflow {
             top_idx: None,
             view: None,
             top: None,
+            marks: Vec::new(),
+            next_mark: 0,
+            open_marks: Vec::new(),
+            remapped: Vec::new(),
+        }
+    }
+
+    /// The shell marks that sit on the rows about to be fed.
+    fn with_marks(mut self, marks: Vec<Mark>) -> Reflow {
+        self.marks = marks;
+        self
+    }
+
+    /// Moves the marks of old line `abs` to the logical line in progress.
+    fn collect_marks(&mut self, abs: u64) {
+        while let Some(m) = self.marks.get(self.next_mark).filter(|m| m.line <= abs) {
+            if m.line == abs {
+                self.open_marks.push(*m);
+            }
+            self.next_mark += 1;
         }
     }
 
@@ -106,6 +139,9 @@ impl Reflow {
             _ => cells,
         };
         self.open = true;
+        if let Some(abs) = marks.abs {
+            self.collect_marks(abs);
+        }
         let base = self.line.len();
         if marks.view {
             self.view_idx = Some(base);
@@ -236,6 +272,10 @@ impl Reflow {
         }
         self.view = vpos.or(self.view_idx.map(|_| last)).or(self.view);
         self.top = tpos.or(self.top_idx.map(|_| last)).or(self.top);
+        for m in self.open_marks.drain(..) {
+            let line = first_row as u64;
+            self.remapped.push(Mark { line, ..m });
+        }
         self.out.extend(rows);
     }
 }
@@ -277,7 +317,8 @@ impl Grid {
         let b = self.eager_start();
         let end = self.scrollback.end_abs();
         let view_abs = (live && self.display_offset > 0).then(|| end - self.display_offset as u64);
-        let mut rf = Reflow::new(cols);
+        let shell_marks = self.marks.split_from(b);
+        let mut rf = Reflow::new(cols).with_marks(shell_marks);
         let mut buf = LineBuf::new();
         for abs in b..end {
             if !self.scrollback.get_abs(abs, &mut buf) {
@@ -286,6 +327,7 @@ impl Grid {
             }
             let marks = Marks {
                 view: view_abs == Some(abs),
+                abs: Some(abs),
                 ..Marks::default()
             };
             rf.feed(&buf.cells, buf.wrapped, marks);
@@ -299,6 +341,7 @@ impl Grid {
                 ],
                 top: r == 0,
                 view: false,
+                abs: Some(end + r as u64),
             };
             rf.feed(&row.cells, row.wrapped, marks);
         }
@@ -338,6 +381,7 @@ impl Grid {
         let pref = c.saturating_sub(old_row.min(rows - 1));
         let first = pref.min(rf.top.unwrap_or(pref));
         let top = first.max(end.saturating_sub(rows)).min(c);
+        let remapped = rf.remapped;
         let mut out = rf.out;
         let visible = out.split_off(top);
         self.scrollback.truncate_back(b);
@@ -348,6 +392,18 @@ impl Grid {
         }
         self.scrollback.append(tail);
         let screen_end = (end - top).min(rows);
+        // Marks on rows that do not fit below the window go with them.
+        let keep_to = (top + screen_end) as u64;
+        let kept: Vec<Mark> = remapped
+            .into_iter()
+            .filter(|m| m.line < keep_to)
+            .map(|m| Mark {
+                line: b + m.line,
+                ..m
+            })
+            .collect();
+        self.marks.insert_batch(b, kept);
+        self.prune_marks();
         let mut screen: Vec<Row> = visible.into_iter().take(screen_end).collect();
         screen.resize_with(rows, || Row::blank(cols, 0));
         self.main = screen;
@@ -397,7 +453,8 @@ impl Grid {
         let end = self.scrollback.end_abs();
         let view_abs =
             (!self.alt_active && self.display_offset > 0).then(|| end - self.display_offset as u64);
-        let mut rf = Reflow::new(self.cols);
+        let shell_marks = self.marks.take_range(from, to);
+        let mut rf = Reflow::new(self.cols).with_marks(shell_marks);
         for abs in from..to {
             if !self.scrollback.get_abs(abs, &mut buf) {
                 buf.cells.clear();
@@ -405,6 +462,7 @@ impl Grid {
             }
             let marks = Marks {
                 view: view_abs == Some(abs),
+                abs: Some(abs),
                 ..Marks::default()
             };
             rf.feed(&buf.cells, buf.wrapped, marks);
@@ -423,6 +481,17 @@ impl Grid {
         self.scrollback.append(mid);
         self.scrollback.append(newer);
         self.scrollback.set_limit(limit);
+        let shift = rf.out.len() as i64 - (to - from) as i64;
+        self.marks.shift_from(to, shift);
+        let batch = std::mem::take(&mut rf.remapped)
+            .into_iter()
+            .map(|m| Mark {
+                line: from + m.line,
+                ..m
+            })
+            .collect();
+        self.marks.insert_batch(from, batch);
+        self.prune_marks();
         self.reflow_end = from;
         if let Some(v) = view_abs {
             let shift = rf.out.len() as i64 - (to - from) as i64;

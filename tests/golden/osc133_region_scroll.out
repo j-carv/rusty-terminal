@@ -1,0 +1,24 @@
+size 10x6
+cursor 4,0
+region 1-4
+--- text
+
+
+
+
+
+
+--- attrs
+--- marks
+L0 D 0
+L1 D 2
+L2 D 3
+L3 D 4
+L5 D 5
+--- commands
+finish - exit=0 L0
+finish - exit=1 L1
+finish - exit=2 L2
+finish - exit=3 L3
+finish - exit=4 L4
+finish - exit=5 L5

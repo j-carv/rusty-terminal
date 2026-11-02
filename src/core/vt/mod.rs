@@ -2,6 +2,7 @@
 
 pub mod handler;
 pub(crate) mod kitty;
+mod osc;
 pub mod parser;
 
 use crate::core::grid::Grid;

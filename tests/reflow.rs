@@ -5,7 +5,9 @@
 //! The property: the logical lines of a terminal (rows chained by soft wraps, scrollback
 //! and screen) and the logical position of its cursor do not depend on the width. After any
 //! sequence of resizes every logical line has the same text and styles as before, the grid
-//! invariants hold and every row is dirty.
+//! invariants hold and every row is dirty. The `*_with_marks` variants also scatter OSC 133
+//! shell-integration marks through the content: the marks of every logical line (kind, exit
+//! code, order) must not change either.
 
 use std::time::Instant;
 
@@ -60,10 +62,27 @@ const SGR: &[&str] = &[
     "\x1b[7m",
 ];
 
-/// Printable text with styles, wide characters, combining marks, spaces and newlines.
-fn gen_content(rng: &mut Rng, pieces: usize) -> Vec<u8> {
+/// OSC 133 marks, as a shell writes them.
+const MARKS: &[&str] = &[
+    "\x1b]133;A\x07",
+    "\x1b]133;B\x07",
+    "\x1b]133;C\x1b\\",
+    "\x1b]133;D\x07",
+    "\x1b]133;D;0\x07",
+    "\x1b]133;D;127\x07",
+    "\x1b]133;A;aid=1\x07",
+];
+
+/// Printable text with styles, wide characters, combining marks, spaces and newlines. With
+/// `marks`, one piece in ten is a shell-integration mark (the extra choice changes what the
+/// generator draws, so the plain variant stays as it was).
+fn gen_content_with(rng: &mut Rng, pieces: usize, marks: bool) -> Vec<u8> {
     let mut out = String::new();
     for _ in 0..pieces {
+        if marks && rng.below(10) == 0 {
+            out.push_str(rng.pick(MARKS));
+            continue;
+        }
         match rng.below(12) {
             0..=5 => out.push_str(rng.pick(WORDS)),
             6..=8 => out.push_str(&" ".repeat(1 + rng.below(3))),
@@ -139,11 +158,46 @@ fn logical_lines(g: &Grid) -> (Vec<Vec<Item>>, (usize, usize)) {
     (lines, cursor)
 }
 
-fn check(t: &Terminal, want: &(Vec<Vec<Item>>, (usize, usize)), what: &str) {
+/// `(logical line index, kind, exit code)` of every mark, in order.
+fn logical_marks(g: &Grid) -> Vec<(usize, char, Option<i32>)> {
+    let mut out = Vec::new();
+    let mut line = 0;
+    let mut buf = LineBuf::new();
+    for abs in g.first_abs_line()..g.end_abs_line() {
+        out.extend(
+            g.marks_in(abs..abs + 1)
+                .map(|(_, kind, exit)| (line, kind.letter(), exit)),
+        );
+        let wrapped = if abs < g.screen_top_abs() {
+            assert!(g.scrollback().get_abs(abs, &mut buf));
+            buf.wrapped
+        } else {
+            g.row((abs - g.screen_top_abs()) as usize).wrapped
+        };
+        if !wrapped {
+            line += 1;
+        }
+    }
+    out
+}
+
+type Want = (
+    Vec<Vec<Item>>,
+    (usize, usize),
+    Vec<(usize, char, Option<i32>)>,
+);
+
+fn snapshot_of(g: &Grid) -> Want {
+    let (lines, cursor) = logical_lines(g);
+    (lines, cursor, logical_marks(g))
+}
+
+fn check(t: &Terminal, want: &Want, what: &str) {
     if let Err(e) = t.grid.check_invariants() {
         panic!("{what}: {e}");
     }
     let (lines, cursor) = logical_lines(&t.grid);
+    assert_eq!(logical_marks(&t.grid), want.2, "{what}: marks");
     assert_eq!(lines.len(), want.0.len(), "{what}: logical line count");
     for (i, (a, b)) in lines.iter().zip(&want.0).enumerate() {
         assert_eq!(a, b, "{what}: logical line {i}");
@@ -168,6 +222,16 @@ fn random_size(rng: &mut Rng) -> (usize, usize) {
 /// Resizes through a random sequence of sizes (optionally stepping the lazy reflow in
 /// between) and back to the start; the logical content never changes.
 fn run_case(seed: u64, start: (usize, usize), pieces: usize, eager: Option<usize>) -> bool {
+    run_case_with(seed, start, pieces, eager, false)
+}
+
+fn run_case_with(
+    seed: u64,
+    start: (usize, usize),
+    pieces: usize,
+    eager: Option<usize>,
+    marks: bool,
+) -> bool {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut t = Terminal::new(start.0, start.1);
     t.grid.set_scrollback_limit(1_000_000);
@@ -175,14 +239,17 @@ fn run_case(seed: u64, start: (usize, usize), pieces: usize, eager: Option<usize
         t.grid.set_eager_reflow_rows(n);
     }
     // The content is fed in chunks so that wraps happen at different cursor states.
-    let content = gen_content(&mut rng, pieces);
+    let content = gen_content_with(&mut rng, pieces, marks);
     let mut rest = &content[..];
     while !rest.is_empty() {
         let n = (1 + rng.below(60)).min(rest.len());
         t.feed(&rest[..n]);
         rest = &rest[n..];
     }
-    let want = logical_lines(&t.grid);
+    let want = snapshot_of(&t.grid);
+    if marks {
+        assert!(!want.2.is_empty(), "seed {seed}: no marks were generated");
+    }
     let mut saw_pending = false;
     for step in 0..8 {
         let (c, r) = random_size(&mut rng);
@@ -231,6 +298,39 @@ fn logical_content_survives_with_the_lazy_reflow() {
         lazy |= run_case(seed, start, 200 + (seed as usize % 4) * 150, Some(eager));
     }
     assert!(lazy, "no case left rows waiting for reflow_step");
+}
+
+#[test]
+fn marks_survive_any_sequence_of_widths() {
+    for seed in 300..=360 {
+        let start = (3 + (seed as usize * 7) % 60, 3 + (seed as usize) % 15);
+        run_case_with(seed, start, 150 + (seed as usize % 5) * 100, None, true);
+    }
+}
+
+#[test]
+fn marks_survive_with_the_lazy_reflow() {
+    let mut lazy = false;
+    for seed in 400..=440 {
+        let start = (4 + (seed as usize * 5) % 50, 2 + (seed as usize) % 12);
+        let eager = [0, 5, 20, 60][seed as usize % 4];
+        lazy |= run_case_with(
+            seed,
+            start,
+            200 + (seed as usize % 4) * 150,
+            Some(eager),
+            true,
+        );
+    }
+    assert!(lazy, "no case left rows waiting for reflow_step");
+}
+
+#[test]
+fn marks_survive_very_narrow_start_and_wide_end() {
+    for seed in 500..=515 {
+        run_case_with(seed, (1 + (seed as usize) % 2, 5), 120, None, true);
+        run_case_with(seed + 100, (200, 4), 120, Some(10), true);
+    }
 }
 
 #[test]

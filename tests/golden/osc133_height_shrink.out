@@ -1,0 +1,18 @@
+size 10x3
+cursor 1,0
+--- text
+
+
+
+--- attrs
+--- marks
+L0 D 0
+L1 D 1
+L2 D 2
+--- commands
+finish - exit=0 L0
+finish - exit=1 L1
+finish - exit=2 L2
+finish - exit=3 L3
+finish - exit=4 L4
+finish - exit=5 L5

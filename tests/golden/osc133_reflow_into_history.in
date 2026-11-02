@@ -1,0 +1,4 @@
+# Narrowing pushes the top into the scrollback; marks keep following their lines.
+# size 12x4
+# resize 4x4
+\e]133;A\x07cmd0\r\n\e]133;A\x07cmd1\r\n\e]133;A\x07cmd2\r\n\e]133;A\x07cmd3\r\n

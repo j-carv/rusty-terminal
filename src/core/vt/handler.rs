@@ -99,6 +99,7 @@ impl Perform for Grid {
             0 | 2 => self.set_title(&params[1..]),
             8 => self.set_hyperlink(&params[1..]),
             52 => self.request_clipboard(&params[1..]),
+            133 => self.osc_shell_mark(&params[1..]),
             _ => {}
         }
     }

@@ -1,0 +1,3 @@
+# Marks move with their rows when a scroll region scrolls; the row that falls off the region loses its mark.
+# size 10x6
+\e[1;1H\e]133;D;0\x07\e[2;1H\e]133;D;1\x07\e[3;1H\e]133;D;2\x07\e[4;1H\e]133;D;3\x07\e[5;1H\e]133;D;4\x07\e[6;1H\e]133;D;5\x07\e[2;5r\e[5;1H\n
