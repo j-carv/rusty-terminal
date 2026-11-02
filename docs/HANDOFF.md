@@ -219,3 +219,13 @@ PowerShell pelo Rusty. Critérios a cumprir e verificar:
   de menu (`Ctrl+Space`), atalhos `Ctrl+C/V` inteligentes (copiar se há seleção, senão enviar ^C).
 - **Limitação deste ambiente:** aqui só existe Wine 9; a validação final (RAM real, latência, pwsh,
   PSReadLine, IME, DPI multi-monitor) precisa de um Windows real: rodar `verify.ps1` e `bench.ps1` lá.
+
+## Subseção do agente win32-input-mode (para o orquestrador reconciliar)
+- **Em voo/estado:** win32-input-mode (`?9001`) implementado e verificado no worktree `agent-ae1e612d6c8c8a017` (branch
+  `worktree-agent-ae1e612d6c8c8a017`, a partir de `claude/rusty-terminal-handoff-5tehp2` 3b15e0b); commits sem push. Docs: `docs/KEYS.md`
+  (caminhos legado/kitty/eventos de tecla, precedência, matriz PSReadLine) e a seção "Win32-input-mode" do `PROGRESS.md`.
+- **Arquivos tocados** (para o merge): `src/core/{grid.rs,input.rs,vt/handler.rs}`, `src/core/input/win32_input{.rs,/tests.rs}`,
+  `src/platform/{keyboard.rs,keyboard/tests.rs,keylayout.rs,window.rs}`, `tests/{window.rs,keyboard_e2e.rs}`,
+  `scripts/demo/{check-keys.sh,keyecho.rs,keyinject.rs,keys-win32.txt,keys-win32.expected}`, `docs/KEYS.md`, `PROGRESS.md`, `BLOCKED.md`.
+- **Falta (Windows real):** PSReadLine/pwsh através do ConPTY, `Uc` de Ctrl+Backspace (127), AltGr/teclas mortas/IME/teclado de toque,
+  confirmar que o ConPTY emite `?9001 h` na saída.

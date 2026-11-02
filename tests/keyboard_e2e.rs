@@ -90,6 +90,66 @@ fn every_case_has_an_expectation() {
     check_table("keys-bytes.txt", "keys-bytes.expected");
 }
 
+/// The `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _` sequences in a hex dump of bytes, as numbers.
+fn key_events(hex: &str) -> Vec<[u32; 6]> {
+    let bytes: Vec<u8> = hex
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    let text = String::from_utf8(bytes).unwrap();
+    text.split("\x1b[")
+        .skip(1)
+        .map(|seq| {
+            let body = seq
+                .strip_suffix('_')
+                .unwrap_or_else(|| panic!("not a key event: {seq:?}"));
+            let fields: Vec<u32> = body.split(';').map(|f| f.parse().unwrap()).collect();
+            fields
+                .try_into()
+                .unwrap_or_else(|f: Vec<u32>| panic!("{f:?}"))
+        })
+        .collect()
+}
+
+#[test]
+fn key_event_run_expects_well_formed_events_that_say_what_the_case_pressed() {
+    check_table("keys-win32.txt", "keys-win32.expected");
+    let table: BTreeMap<String, Vec<[u32; 6]>> = expected("keys-win32.expected")
+        .into_iter()
+        .map(|(n, sent, _)| (n, key_events(&sent)))
+        .collect();
+    // [Vk, Sc, Uc, Kd, Cs, Rc]. The first event of the key itself, not of the modifiers
+    // (Shift 16, Ctrl 17, Alt 18) pressed around it.
+    let key_of = |name: &str| -> Vec<[u32; 6]> {
+        let mut events = table[name].iter().filter(|e| !(16..=18).contains(&e[0]));
+        events.next().into_iter().copied().collect()
+    };
+    // Every case ends with all keys up, and a pressed key is released.
+    for (name, events) in &table {
+        let downs = events.iter().filter(|e| e[3] == 1).count();
+        let ups = events.iter().filter(|e| e[3] == 0).count();
+        if name != "held-a" {
+            assert_eq!(downs, ups, "{name}: every key down has a key up");
+        }
+        assert!(events.iter().all(|e| e[5] >= 1), "{name}: repeat count");
+    }
+    // Ctrl+C is the 'C' key (67) with Left Ctrl (8) and the control character ETX.
+    assert_eq!(key_of("ctrl-c")[0], [67, 46, 3, 1, 8, 1]);
+    // Ctrl+Break is VK_CANCEL (3), an enhanced key (0x100), with no character.
+    assert_eq!(key_of("ctrl-break")[0], [3, 70, 0, 1, 0x108, 1]);
+    // Shift+Enter is not Enter: same key, Shift (16) in the state.
+    assert_eq!(key_of("enter")[0], [13, 28, 13, 1, 0, 1]);
+    assert_eq!(key_of("shift-enter")[0], [13, 28, 13, 1, 16, 1]);
+    // Ctrl+Space keeps the space key; Alt+Left is the enhanced Left (0x100) with Left Alt (2).
+    assert_eq!(key_of("ctrl-space")[0][4], 8);
+    assert_eq!(key_of("alt-left")[0], [37, 75, 0, 1, 0x102, 1]);
+    // A text packet has no scan code and reports the character, down and up.
+    assert_eq!(
+        table["e-acute"],
+        vec![[0xE7, 0, 0xE9, 1, 0, 1], [0xE7, 0, 0xE9, 0, 0, 1]]
+    );
+}
+
 #[test]
 fn both_runs_agree_on_what_rterm_sends() {
     // The raw-VT run presses a subset of the keys of the records run, in the same order and

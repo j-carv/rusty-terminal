@@ -346,6 +346,7 @@ impl Grid {
             }
             2004 => self.modes.bracketed_paste = on,
             2026 => self.modes.sync_output = on,
+            9001 => self.modes.win32_input = on,
             _ => {}
         }
     }
@@ -373,6 +374,7 @@ impl Grid {
             1016 => m.mouse_pixels,
             2004 => m.bracketed_paste,
             2026 => m.sync_output,
+            9001 => m.win32_input,
             _ => return 0,
         };
         1 + u8::from(!on)
@@ -746,6 +748,25 @@ mod tests {
         t.feed(b"\x1b[?1016h\x1bc");
         assert_eq!(dec_state(&mut t, 1016), 2);
         assert!(!t.grid.modes.mouse_pixels);
+    }
+
+    #[test]
+    fn key_event_mode_9001_is_global_reported_and_reset_by_ris_only() {
+        let mut t = term(10, 2, b"");
+        assert_eq!(dec_state(&mut t, 9001), 2);
+        t.feed(b"\x1b[?9001h");
+        assert!(t.grid.modes.win32_input);
+        assert_eq!(dec_state(&mut t, 9001), 1);
+        // Both screens see the same mode, and DECSTR does not drop it.
+        t.feed(b"\x1b[?1049h");
+        assert!(t.grid.modes.win32_input);
+        t.feed(b"\x1b[?1049l\x1b[!p");
+        assert!(t.grid.modes.win32_input);
+        t.feed(b"\x1b[?9001l");
+        assert_eq!(dec_state(&mut t, 9001), 2);
+        t.feed(b"\x1b[?9001h\x1bc");
+        assert!(!t.grid.modes.win32_input);
+        assert_eq!(dec_state(&mut t, 9001), 2);
     }
 
     #[test]

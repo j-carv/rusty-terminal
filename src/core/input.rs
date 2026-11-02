@@ -19,6 +19,8 @@
 
 use std::io::Write;
 
+pub mod win32_input;
+
 /// Terminal modes that influence input encoding.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputModes {
@@ -36,6 +38,9 @@ pub struct InputModes {
     pub kitty_flags: u8,
     /// LNM: Enter sends CR LF.
     pub newline_mode: bool,
+    /// Mode 9001: the host reports keys with [`win32_input`]; the key encoders of this file
+    /// are not used for them.
+    pub win32_input: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

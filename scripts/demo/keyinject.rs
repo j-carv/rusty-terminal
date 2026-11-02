@@ -21,11 +21,15 @@
 //     of a case the injector types Ctrl+] (keyecho's sync key), so when `SYNC` shows up in the
 //     report everything typed before it has been read by the console program.
 //
+// KEYINJECT_NOSYNC=1: no Ctrl+] sync and no final `q`s; after each case the injector waits 150 ms
+// and reads only the input log (for terminals in key event mode, where keyecho sees nothing
+// useful; `seen` is then empty).
+//
 // Usage: keyinject.exe <cases-file> <report-file> <input-log> <result-file> [timeout_s]
 //   cases-file: one case per line, `name | step step ...`, `#` starts a comment line. A step
 //     is `[ctrl+][alt+][shift+]<key>` (letters, digits, f1..f24, up, down, left, right, home,
 //     end, pgup, pgdn, ins, del, enter, tab, esc, bs, space, kp0..kp9, kpadd, kpsub, kpmul,
-//     kpdiv, kpdec, kpenter, numlock, bslash, rbracket, lbracket, slash, minus, equals, comma, period)
+//     kpdiv, kpdec, kpenter, numlock, break, bslash, rbracket, lbracket, slash, minus, equals, comma, period)
 //     or `text:<chars>` (typed as Unicode packets). `wait:<ms>` pauses. `!<step>` presses only
 //     (no release), `^<step>` releases only (for modifier tests).
 //     `type:<ascii>` presses the keys of that text (`_` is a space). `-` as the report file
@@ -127,6 +131,8 @@ fn key_by_name(name: &str) -> Option<Key> {
         "bs" => k(0x08, 0x0E),
         "space" => k(0x20, 0x39),
         "numlock" => kx(0x90, 0x45),
+        // VK_CANCEL: Ctrl+Break (the Pause key with Ctrl held).
+        "break" => kx(0x03, 0x46),
         "kpadd" => k(0x6B, 0x4E),
         "kpsub" => k(0x6D, 0x4A),
         "kpmul" => k(0x6A, 0x37),
@@ -269,6 +275,7 @@ fn main() {
     // `-` as the report file: free mode for programs that are not keyecho (cmd.exe in the
     // screenshots): no READY, no sync, the cases only press keys.
     let free = report_path == "-";
+    let nosync = std::env::var_os("KEYINJECT_NOSYNC").is_some_and(|v| v == "1");
     // Wait for the window and for keyecho to be running inside it.
     let class: Vec<u16> = "rtermWindow\0".encode_utf16().collect();
     let deadline = Instant::now() + Duration::from_secs(40);
@@ -315,11 +322,18 @@ fn main() {
             continue;
         }
         // The sync: Ctrl+], then wait for keyecho's `SYNC` line.
-        run_step("ctrl+rbracket");
-        let deadline = Instant::now() + timeout;
+        if !nosync {
+            run_step("ctrl+rbracket");
+        } else {
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        let deadline = Instant::now() + if nosync { Duration::ZERO } else { timeout };
         let (seen, synced) = loop {
             let all = lines_of(report_path);
             let new = all.get(seen_start..).unwrap_or(&[]);
+            if nosync {
+                break (Vec::new(), true);
+            }
             if let Some(at) = new.iter().position(|l| l == "SYNC") {
                 break (new[..at].to_vec(), true);
             }
@@ -348,7 +362,7 @@ fn main() {
         eprintln!("keyinject: {name} took {} ms", case_started.elapsed().as_millis());
     }
     // Three `q` end keyecho (and rterm with it).
-    for _ in 0..if free { 0 } else { 3 } {
+    for _ in 0..if free || nosync { 0 } else { 3 } {
         run_step("q");
     }
 }

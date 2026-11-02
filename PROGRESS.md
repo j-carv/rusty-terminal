@@ -1083,3 +1083,30 @@ em `Z:\proc` + bytes privados + processos filho); filhos que escrevem no console
 Objetos GDI/USER de verdade só no Windows real (`cargo test --test stress_window opening_and_closing`).
 
 **Gate**: o núcleo roda ~45 s (debug, 4 threads) em cada alvo (a memória só é medida fora do Windows: a biblioteca instala o alocador próprio de `sys/alloc.rs` lá e o binário de teste não pode ter dois); a janela ~110 s sob o Wine (cada teste 4 a 15 s). `scripts/stress.sh` roda tudo em tamanho cheio.
+
+## Win32-input-mode (DECSET `?9001`) — PSReadLine (concluído; validar PSReadLine/ConPTY no Windows real)
+
+Objetivo: o Rusty ser a janela diária do PowerShell. O ConPTY pede o `?9001` ao terminal e o PSReadLine só distingue
+Ctrl+C de Ctrl+Break, Shift+Enter de Enter, Ctrl+Backspace de Backspace etc. com eventos de tecla (soltura, scan code, estado
+de controle). Documento completo, precedência e matriz de teclas: `docs/KEYS.md`.
+
+- **Núcleo (puro, sem `unsafe`):** `Modes::win32_input` (`core/grid.rs`), DECSET/DECRST e DECRQM `?9001` em `core/vt/handler.rs`
+  (um modo para as duas telas; `RIS` desliga, `DECSTR` não mexe); `InputModes::win32_input`; codificador
+  `core/input/win32_input.rs` (`KeyEvent`, `KeyState::bits`, `encode_text`): `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`, sempre a forma
+  completa (omitir padrões é opcional na especificação e o formato dos padrões é de memória). Testes de tabela (22 eventos),
+  bits de `Cs`, contagem de repetição, pares de texto/substitutos, modo no VT.
+- **Plataforma:** `keyboard::process_key_win32` (atalhos do Rusty primeiro, teclas do sistema — Alt+F4, Alt+Espaço, Alt+numpad,
+  Windows/Apps/IME — para o sistema, todo o resto vira evento), `win32_event` (campos da mensagem), `PressedUnits` (o `Uc` da
+  soltura é o da pressão; também faz a soltura de uma tecla com atalho que não rodou chegar ao programa), `keylayout::key_state`
+  (`GetKeyState` por lado + bits de alternância). Em `window.rs`: `KeyRoute::KeyEvent`; o laço de mensagens traduz o key-down,
+  tira os `WM_CHAR`/`WM_DEADCHAR` (ou os `SYS`) da fila e manda o evento (`report_key`, fora do empréstimo do estado); acento morto
+  = `Uc=0`; caracteres extras e resultado de IME/`WM_CHAR` solto = pares `Vk=0 Sc=0`; modificadores sozinhos e soltura são enviados
+  mas não limpam a seleção nem rolam a tela. Colar, foco e mouse inalterados (colar continua texto, bracketed se `?2004`).
+- **Testes:** `tests/window.rs` (gate, Wine): `mode_9001_reports_key_events_and_turning_it_off_restores_the_plain_bytes`;
+  `tests/keyboard_e2e.rs` (gate): consistência de `keys-win32.txt`/`.expected` e leitura semântica dos eventos;
+  `scripts/demo/check-keys.sh` rodada 3 (fora do gate): 33 casos com `SendInput` reais, `keyecho` liga o modo
+  (`RTERM_KEYECHO_WIN32=1`), `keyinject` sem sincronização (`KEYINJECT_NOSYNC=1`), confere os bytes do pty.
+- **Wine x Windows:** o conhost do Wine repassa `CSI ? 9001 h` ao terminal, mas não entende a entrada nesse formato (a rodada confere só
+  os bytes que o rterm escreve). O `Uc` de Ctrl+Backspace é 8 no Wine (127 no Windows). PSReadLine e ConPTY reais: só no Windows
+  (lista em `docs/KEYS.md`).
+- **Tamanho:** `rterm.exe` 836.096 -> 840.192 bytes (+4.096).

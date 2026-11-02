@@ -126,3 +126,12 @@ Modelo:
   4. `GetProcessTimes` sob Wine nao anda (40 ms parados mesmo depois de 80 MiB processados): o uso de CPU nao serve de medida aqui.
 - Hipotese: lacunas do Wine 9 (`NtUserGetGuiResources` e contagem de handles sao stubs; conhost proprio). No Windows real os testes
   usam os contadores de verdade. Nada disso bloqueia o gate.
+
+## [KEYS] Modo de eventos de tecla (`?9001`) sob Wine 9: o conhost do Wine repassa o modo mas nao entende a entrada (limitacao do Wine, nao bloqueia)
+- Data: 2026-11-02
+- O que foi tentado: `keyecho.exe` com `RTERM_KEYECHO_WIN32=1` escreve `ESC [ ? 9001 h` no console; o rterm roda no modo e `scripts/demo/check-keys.sh`
+  (rodada 3) injeta teclas com `SendInput` e confere os bytes do log `RTERM_INPUT_LOG=1`.
+- Resultado: a sequencia **chega** ao rterm (como DECCKM) e as 33 sequencias `CSI Vk;Sc;Uc;Kd;Cs;Rc _` saem como esperado. O que o conhost do Wine faz com essa
+  entrada nao e conferido: ele nao a converte em registros (o `keyecho` nao teria como ver nada), por isso a rodada nao usa a sincronizacao Ctrl+] nem lê o `keyecho`
+  (`KEYINJECT_NOSYNC=1`). `Uc` de Ctrl+Backspace sai 8 sob Wine (o `TranslateMessage` do Windows real da 127).
+- Hipotese: o conhost do Wine 9 nao implementa o parser de entrada do modo `?9001`. PSReadLine, ConPTY e o `Uc` real: validar no Windows real (`docs/KEYS.md`).
