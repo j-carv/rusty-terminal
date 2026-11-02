@@ -347,7 +347,7 @@ Pedido do usuário: `ls`, `grep`, `cat`... disponíveis no Rusty como executáve
 binários de terceiros). Pacote novo `utils/` (`rusty-utils`, zero crates), um binário multi-call; referência em `docs/UNIX.md`.
 Não mexe em `src/` (a integração no terminal está descrita no fim desta seção).
 
-- [x] Esqueleto: workspace (`[workspace] members = ["utils"]` no `Cargo.toml` raiz), `utils/build.rs` (ícone + manifesto UTF-8 + versão
+- [x] Esqueleto: workspace (`[workspace] members = ["prompt", "utils"]` no `Cargo.toml` raiz), `utils/build.rs` (ícone + manifesto UTF-8 + versão
       "Rusty Unix utilities" pelo `build/rsrc.rs` da raiz via `#[path]`), `unsafe` só em `utils/src/sys/`
 - [x] Núcleo comum: parser de opções GNU, glob + parser da linha de comando do Windows (aspas decidem o que expande), ordem de nomes,
       cores (`LS_COLORS`, `NO_COLOR`, VT no console), `strftime`/datas, `PATH`/`PATHEXT`, erros no texto do GNU
@@ -358,6 +358,10 @@ Não mexe em `src/` (a integração no terminal está descrita no fim desta seç
 - [x] Grupo 3 (M13.4): `find xargs du df ln stat date tree`
 - [x] Grupo 4 (M13.5): `diff` (Myers, normal e unificado, diretórios) `sed` (comandos, endereços, `-i`, grupos `\1`) `less` (paginador nativo; lógica testada, modo bruto do console a validar no Windows real)
 - [x] Instalação (M13.2): `install.ps1`/`uninstall.ps1` (hard links em `bin\`, `-NoUtils`, `-UtilsSource`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`; menu do Explorer "Open in Rusty", mensagens dos scripts em inglês
+- [x] Rebase no M12.5/M14 (M13.6): `utils/build.rs` embute `res/rterm-rusted.ico` (`add_icon(1, 1, ...)`); `install.ps1`/`uninstall.ps1` ganharam
+      `rusty-config.exe` ao lado do `rterm.exe`, `bin\rusty-prompt.exe`, `shell\rusty-init.ps1`, `-PromptProfile` (bloco `# >>> rusty-prompt >>>` nos perfis
+      `CurrentUserCurrentHost` do `pwsh` e do `powershell`, idempotente; o desinstalador remove o bloco e mantém `%LOCALAPPDATA%\Rusty`) e `-Icon rusted|forged`
+      (`rterm.exe,0` / `rterm.exe,1` no atalho e no menu de contexto); `install-check.py` confere tudo isso
 
 Notas e pendências do M13:
 - Testes: ~600 comparações diferenciais com o GNU (coreutils 9.4, grep 3.11, findutils 4.9, sed 4.9, diff 3.10) em `utils/tests/gnu_*.rs`,

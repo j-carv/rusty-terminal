@@ -13,6 +13,8 @@
    so the .reg files cannot silently diverge from the script.
 3. .reg files: generated from those constants (REG_EXPAND_SZ so %LOCALAPPDATA% expands) and
    compared with the committed files; the hex(2) values are decoded back and compared too.
+4. Prompt: the profile block text, the add / update / remove round trip (a Python port of
+   Set-PromptBlock and of the uninstall regex), the files copied and removed, the -Icon option.
 """
 import re
 import struct
@@ -201,21 +203,22 @@ def check_lnk(src):
     ]
     for target, label in cases:
         workdir = target.rsplit("\\", 1)[0]
-        data, trace = build_lnk(src, target, workdir, target, 0)
-        expected = list(PS_SEQUENCE)
-        i = expected.index("uint16", len(expected) - 3)  # StringData item 1 of 3
-        expected[i:i + 2] = ["uint16", "byte[]"] * 3
-        assert trace == expected, "write trace"
-        f = parse_lnk(data)
-        assert f["target"] == target and f["suffix"] == "", label
-        assert f["base_ansi"] == target.encode("ascii", "replace").decode("ascii")
-        assert f["name"] == ps_string(src, "LnkDescription")
-        assert f["workdir"] == workdir and f["icon"] == target
-        assert f["icon_index"] == 0 and f["show"] == 1 and f["attrs"] == 0x20
-        # Layout invariants the shell depends on.
-        assert len(data) == 76 + struct.unpack_from("<I", data, 76)[0] + sum(
-            2 + 2 * len(s) for s in (f["name"], f["workdir"], f["icon"])) + 4
-    print(f"ok  lnk: {len(cases)} layouts built and parsed back, Write sequence matches install.ps1")
+        for index in (ps_int(src, "IconIndexRusted"), ps_int(src, "IconIndexForged")):
+            data, trace = build_lnk(src, target, workdir, target, index)
+            expected = list(PS_SEQUENCE)
+            i = expected.index("uint16", len(expected) - 3)  # StringData item 1 of 3
+            expected[i:i + 2] = ["uint16", "byte[]"] * 3
+            assert trace == expected, "write trace"
+            f = parse_lnk(data)
+            assert f["target"] == target and f["suffix"] == "", label
+            assert f["base_ansi"] == target.encode("ascii", "replace").decode("ascii")
+            assert f["name"] == ps_string(src, "LnkDescription")
+            assert f["workdir"] == workdir and f["icon"] == target
+            assert f["icon_index"] == index and f["show"] == 1 and f["attrs"] == 0x20
+            # Layout invariants the shell depends on.
+            assert len(data) == 76 + struct.unpack_from("<I", data, 76)[0] + sum(
+                2 + 2 * len(s) for s in (f["name"], f["workdir"], f["icon"])) + 4
+    print(f"ok  lnk: {len(cases)} layouts x 2 icons built and parsed back, Write sequence matches install.ps1")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -248,7 +251,7 @@ def reg_files(src):
     keys = ps_list(src, "MenuSubKeys")
     ps_args = ps_string(src, "PsArguments")
     command = '"%s" --cmd "powershell.exe %s"' % (EXE_REG, ps_args)
-    icon = '"%s",0' % EXE_REG
+    icon = '"%s",%d' % (EXE_REG, ps_int(src, "IconIndexRusted"))
     add = ["Windows Registry Editor Version 5.00", "",
            "; Rusty: Explorer menu 'Open in Rusty' (current user only).",
            "; Paths are REG_EXPAND_SZ (hex(2)) so Explorer expands %LOCALAPPDATA%.",
@@ -350,9 +353,107 @@ def check_utils(src):
     print(f"ok  utils: {len(names)} commands, installer constants and alias script ({len(listed)} overrides) consistent")
 
 
+ROOT = SCRIPTS.parent
+# The block the terminal integration expects in the profiles (default install folder).
+EXPECTED_BLOCK = "\r\n".join([
+    "# >>> rusty-prompt >>>",
+    'if (Test-Path "$env:LOCALAPPDATA\\Programs\\Rusty\\bin\\rusty-prompt.exe") {',
+    '    $global:RustyPromptExe = "$env:LOCALAPPDATA\\Programs\\Rusty\\bin\\rusty-prompt.exe"',
+    '    . "$env:LOCALAPPDATA\\Programs\\Rusty\\shell\\rusty-init.ps1"',
+    "}",
+    "# <<< rusty-prompt <<<",
+])
+EXPECTED_REMOVE_REGEX = r"(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?"
+
+
+def ps_code(text):
+    """PowerShell source without the help block and comment lines."""
+    code = re.sub(r"<#.*?#>", "", text, flags=re.S)
+    return re.sub(r"(?m)^\s*#.*$", "", code)
+
+
+def render_block(src, default_dir):
+    lines = [ps_string(src, "PromptBlockBegin")] + [
+        l.replace("<DIR>", default_dir) for l in ps_list(src, "PromptBlockBody")
+    ] + [ps_string(src, "PromptBlockEnd")]
+    return "\r\n".join(lines)
+
+
+def add_block(text, block, inner):
+    """Python port of Set-PromptBlock (text is the profile decoded as Latin-1)."""
+    m = re.search(inner, text)
+    if m:
+        return text[:m.start()] + block + text[m.end():]
+    if not text:
+        return block + "\r\n"
+    return text + "\r\n" + block + "\r\n"
+
+
+def check_prompt(src):
+    un = ps_source(UNINSTALL)
+    # Names shared by the two scripts and by the repository.
+    for name, want in (("PromptExeName", "rusty-prompt.exe"), ("InitScriptName", "rusty-init.ps1"),
+                       ("ShellDirName", "shell")):
+        assert ps_string(src, name) == ps_string(un, name) == want, name
+    cargo = (ROOT / "prompt" / "Cargo.toml").read_text()
+    assert re.search(r'\[\[bin\]\]\s*name = "rusty-prompt"', cargo), "prompt/Cargo.toml binary name"
+    init = (ROOT / "shell" / "rusty-init.ps1").read_text(encoding="ascii")
+    assert "RustyPromptExe" in init, "rusty-init.ps1 does not read $RustyPromptExe"
+    assert (ROOT / "src" / "bin" / "rusty-config.rs").is_file(), "src/bin/rusty-config.rs"
+    code, uncode = ps_code(src), ps_code(un)
+    for needle in ("rusty-config.exe", "Install-Prompt", "Set-PromptBlock", "CurrentUserCurrentHost",
+                   "$PromptProfile", "'pwsh', 'powershell'"):
+        assert needle in code, f"install.ps1 does not use {needle}"
+    for needle in ("rusty-config.exe", "Remove-Prompt", "Remove-PromptBlock", "CurrentUserCurrentHost",
+                   "$PromptBlockPattern", "'pwsh', 'powershell'"):
+        assert needle in uncode, f"uninstall.ps1 does not use {needle}"
+    for keep in ("z.txt", "prompt.ini", "themes", "config.ini"):
+        assert keep not in uncode, f"uninstall.ps1 must not touch the user data ({keep})"
+    assert re.search(r"\[switch\]\$PromptProfile\b", src) and re.search(r"\[switch\]\$NoPrompt\b", src)
+    # The block, exactly as the integration documents it.
+    default = ps_string(src, "DefaultInstallText")
+    assert default == r"$env:LOCALAPPDATA\Programs\Rusty"
+    block = render_block(src, default)
+    assert block == EXPECTED_BLOCK, "profile block differs:\n" + block
+    # The uninstall regex is the documented one and removes what the install adds, byte for byte.
+    remove = ps_string(un, "PromptBlockPattern")
+    assert remove == EXPECTED_REMOVE_REGEX, "uninstall regex"
+    inner = ps_string(src, "PromptBlockPattern")
+    assert re.search(inner, block) and re.fullmatch(inner, block)
+    other = render_block(src, r"D:\Apps\Rusty")
+    samples = ["", "A", "A\r\n", "A\n", "A\r\nB\r\n", "\r\n", "# my profile\r\nSet-Alias x y\r\n\r\n"]
+    for text in samples:
+        added = add_block(text, block, inner)
+        assert added.count("# >>> rusty-prompt >>>") == 1
+        assert add_block(added, block, inner) == added, "install is not idempotent"
+        assert re.sub(remove, "", added) == text, f"remove(add({text!r})) differs"
+        moved = add_block(added, other, inner)
+        assert moved.count("# >>> rusty-prompt >>>") == 1 and "D:\\Apps\\Rusty" in moved and "LOCALAPPDATA" not in moved
+        assert re.sub(remove, "", moved) == text, "update then remove"
+    middle = "A\r\n" + "\r\n" + block + "\r\n" + "B\r\n"
+    assert re.sub(remove, "", middle) == "A\r\nB\r\n", "block in the middle"
+    print(f"ok  prompt: profile block matches the documented one, {len(samples)} profiles round-trip (add, update, remove)")
+
+
+def check_icon(src):
+    m = re.search(r"\[ValidateSet\('rusted', 'forged'\)\]\s*\[string\]\$Icon = 'rusted'", src)
+    assert m, "-Icon must be ValidateSet('rusted', 'forged') with 'rusted' as default"
+    assert ps_int(src, "IconIndexRusted") == 0 and ps_int(src, "IconIndexForged") == 1
+    assert "'\"{0}\",{1}' -f $Exe, $IconIndex" in src, "context menu Icon value must use the chosen index"
+    assert src.count("$iconIndex") >= 3, "the Start Menu and Desktop shortcuts must use the chosen index"
+    root_build = (ROOT / "build.rs").read_text()
+    assert root_build.index("rterm-rusted.ico") < root_build.index("rterm-forged.ico"), "icon group order"
+    for name in ("rterm-rusted.ico", "rterm-forged.ico"):
+        data = (ROOT / "res" / name).read_bytes()
+        assert data[:4] == b"\0\0\1\0" and struct.unpack_from("<H", data, 4)[0] >= 1, name
+    print("ok  icon: -Icon rusted|forged maps to rterm.exe,0 / rterm.exe,1 (context menu and shortcuts)")
+
+
 def main():
     src = ps_source()
     check_utils(src)
+    check_prompt(src)
+    check_icon(src)
     check_ascii()
     check_lnk(src)
     check_reg(src, "--write" in sys.argv[1:])

@@ -4,9 +4,10 @@
 
 .DESCRIPTION
   Removes the Explorer context menu keys, the Start Menu and Desktop shortcuts, the install
-  folder's PATH entry, and the files copied to the install folder (the folder itself only if it
-  ends up empty). Safe to run when nothing is installed or when run twice.
-  The user's configuration files are never touched.
+  folder's PATH entries, the rusty-prompt block from the PowerShell profiles, and the files
+  copied to the install folder (bin\, shell\, rterm.exe, rusty-config.exe; the folder itself
+  only if it ends up empty). Safe to run when nothing is installed or when run twice.
+  The user's data in %LOCALAPPDATA%\Rusty (z.txt, prompt.ini, themes, config) is never touched.
 
 .PARAMETER InstallDir
   Folder given to install.ps1. Default: %LOCALAPPDATA%\Programs\Rusty.
@@ -31,6 +32,13 @@ $MenuSubKeys = @(
     'Software\Classes\Directory\Background\shell',
     'Software\Classes\Drive\shell'
 )
+
+# Same values as install.ps1.
+$PromptExeName = 'rusty-prompt.exe'
+$InitScriptName = 'rusty-init.ps1'
+$ShellDirName = 'shell'
+# A whole block with the line break before and after it (the install adds one of each).
+$PromptBlockPattern = '(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?'
 
 function Write-Step([string]$Text) {
     Write-Host "  $Text"
@@ -80,6 +88,62 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint M
     }
 }
 
+# CurrentUserCurrentHost profile of each installed PowerShell.
+function Get-ProfilePaths {
+    $paths = @()
+    foreach ($name in @('pwsh', 'powershell')) {
+        if (-not (Get-Command -Name "$name.exe" -CommandType Application -ErrorAction SilentlyContinue)) { continue }
+        try {
+            $out = & "$name.exe" -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost'
+            $path = ([string]($out | Select-Object -First 1)).Trim()
+            if ($path -and ($paths -inotcontains $path)) { $paths += $path }
+        } catch {
+            Write-Warning "Could not read the $name profile path."
+        }
+    }
+    return $paths
+}
+
+# Removes the rusty-prompt block from the profiles. Bytes outside the block stay as they are.
+function Remove-PromptBlock {
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    foreach ($profilePath in (Get-ProfilePaths)) {
+        if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) { continue }
+        $bytes = [System.IO.File]::ReadAllBytes($profilePath)
+        if ($bytes -contains 0) { continue }
+        $text = $latin1.GetString($bytes)
+        $new = [regex]::Replace($text, $PromptBlockPattern, '')
+        if ($new -ne $text) {
+            [System.IO.File]::WriteAllBytes($profilePath, $latin1.GetBytes($new))
+            Write-Step "Profile: block removed from $profilePath"
+        }
+    }
+}
+
+# Removes rusty-prompt.exe and shell\rusty-init.ps1 (and shell\ if empty).
+function Remove-Prompt([string]$Dir) {
+    $exe = Join-Path (Join-Path $Dir 'bin') $PromptExeName
+    if (Test-Path -LiteralPath $exe -PathType Leaf) {
+        try {
+            Remove-Item -LiteralPath $exe -Force
+            Write-Step "Removed: $exe"
+        } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+            Write-Warning "Cannot remove $exe (in use?)"
+        }
+    }
+    $shellDir = Join-Path $Dir $ShellDirName
+    if (Test-Path -LiteralPath $shellDir -PathType Container) {
+        $init = Join-Path $shellDir $InitScriptName
+        if (Test-Path -LiteralPath $init -PathType Leaf) { Remove-Item -LiteralPath $init -Force }
+        if (@(Get-ChildItem -LiteralPath $shellDir -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $shellDir -Force
+            Write-Step "Removed: $shellDir"
+        } else {
+            Write-Step "Kept (not empty): $shellDir"
+        }
+    }
+}
+
 # Removes the Unix command links, rusty-utils.exe, the alias script and bin\ (if empty).
 function Remove-Utils([string]$Dir) {
     $bin = Join-Path $Dir 'bin'
@@ -109,12 +173,12 @@ function Remove-Utils([string]$Dir) {
 
 function Remove-InstallFiles([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
-    foreach ($name in @('rterm.exe', 'uninstall.ps1')) {
+    foreach ($name in @('rterm.exe', 'rusty-config.exe', 'uninstall.ps1')) {
         $file = Join-Path $Dir $name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         try {
             Remove-Item -LiteralPath $file -Force
-            Write-Step "Removido: $file"
+            Write-Step "Removed: $file"
         } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
             Write-Warning "Cannot remove $file (in use?)"
         }
@@ -133,6 +197,8 @@ Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rusty.lnk
 Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk')
 Remove-FromUserPath (Join-Path $InstallDir 'bin')
 Remove-FromUserPath $InstallDir
+Remove-PromptBlock
+Remove-Prompt $InstallDir
 Remove-Utils $InstallDir
 Remove-InstallFiles $InstallDir
 Write-Host 'Done.'

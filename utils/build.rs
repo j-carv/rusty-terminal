@@ -22,7 +22,11 @@ fn main() {
 }
 
 fn embed_resources(manifest_dir: &Path, out: &Path) {
-    for f in ["../res/rterm-rusted.ico", "res/rusty-utils.manifest", "Cargo.toml"] {
+    for f in [
+        "../res/rterm-rusted.ico",
+        "res/rusty-utils.manifest",
+        "Cargo.toml",
+    ] {
         println!("cargo:rerun-if-changed={f}");
     }
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
@@ -39,7 +43,8 @@ fn embed_resources(manifest_dir: &Path, out: &Path) {
     let dotted = version.map(|n| n.to_string()).join(".");
 
     let mut res = rsrc::Resources::default();
-    let ico = fs::read(manifest_dir.join("../res/rterm-rusted.ico")).expect("read res/rterm-rusted.ico");
+    let ico =
+        fs::read(manifest_dir.join("../res/rterm-rusted.ico")).expect("read res/rterm-rusted.ico");
     // The default (rusted) icon only: group 1, RT_ICON ids from 1.
     res.add_icon(1, 1, &ico).expect("res/rterm-rusted.ico");
     let manifest = fs::read_to_string(manifest_dir.join("res/rusty-utils.manifest"))
