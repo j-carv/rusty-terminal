@@ -190,3 +190,43 @@ Notas:
 - `.exe` de release: 480 768 -> 509 952 bytes (+29 184: ícones 26,5 KB + manifesto + versão); limite < 1 MB.
 - GNU ld validado (Wine). MSVC `link.exe` e a janela usando o ícone (`LoadIconW` no `WNDCLASSEXW`, ver relatório) ficam para validar
   no Windows real / quando `src/platform/window.rs` estiver livre.
+
+
+## M14 — QoL do shell (rusty-prompt, integração PowerShell)
+
+Pedido do usuário: qualidade de vida no estilo Oh My Posh (prompt bonito, informativo e rápido; PowerShell polido), feito por nós,
+sem binários de terceiros. Arquivos: `prompt/**` (pacote `rusty-prompt`, membro do workspace, zero crates), `shell/rusty-init.ps1`,
+`scripts/prompt-check.py`, `scripts/demo/prompt-*`, `docs/PROMPT.md`, `docs/screenshots/m14-*`. Tudo que o usuário vê (saída do
+`rusty-prompt`, temas, mensagens, o que o script imprime) está em inglês; a documentação do repositório segue em português.
+
+- [x] M14.1 Git nativo sem processo `git`: descoberta (worktrees ligados), refs soltas/`packed-refs`, objetos soltos e packfiles
+      (inflate próprio, idx v2, deltas OFS/REF), índice v2/v3/v4 + cache-tree, `.gitignore`, config, estado (merge/rebase/cherry-pick/
+      revert/bisect), stash, ahead/behind (varredura de commits com teto), contagens staged/modificado/apagado/não rastreado/conflito
+      com orçamento de tempo e threads
+- [x] Testes diferenciais contra `git status --porcelain=v2 --branch` em repositórios criados com o `git` real (`prompt/tests/git_status.rs`,
+      23 cenários, 23 verdes, inclusive um cenário aleatório de 60 operações; sob Wine pulam por falta de `git`)
+- [x] M14.2 Segmentos (path, git, status, duration, time, user@host por SSH, admin, venv/conda, node, rust, jobs), temas INI embutidos
+      (`rusty`, `powerline`, `minimal`) + temas do usuário + `prompt.ini`, `print`/`themes`/`preview`/`z`/`status`, SGR truecolor/256/sem cor,
+      larguras CJK/emoji, escapes de bash/zsh, caminho que encolhe em janelas estreitas, prompt transiente (`print --transient`)
+- [x] M14.3 `shell/rusty-init.ps1` (ASCII, modo estrito, silencioso; PowerShell 7 e 5.1): `prompt`, marcas OSC 133 A/B/C/D, 9;9 e 7, PSReadLine
+      (cores Rusty Dark, predição, MenuComplete, Ctrl+R/S, Ctrl+Backspace/Delete, Ctrl+D), `z` com banco de frecency, `..`/`...`/`ll`/`la`/`mkcd`,
+      prompt transiente opcional, gancho opcional para `rusty-unix.ps1`, uma variável de ambiente para desligar cada recurso
+- [x] `scripts/prompt-check.py` (checagem estática sem PowerShell: codificação, modo estrito, delimitadores/aspas, sem COM nem saída,
+      subcomandos/flags existentes, sequências OSC documentadas, variáveis de ambiente documentadas; `--self-test`)
+- [x] `docs/PROMPT.md` e capturas `docs/screenshots/m14-prompt*.png` (preview dentro da janela real do Rusty sob Wine,
+      `scripts/demo/prompt-shots.sh`)
+- [ ] Validar `rusty-init.ps1` num PowerShell real (7 e 5.1): prompt, marcas OSC, PSReadLine, `z`, prompt transiente, `-Unix`
+- [ ] Medir a latência no Windows real (custo de `stat`/abrir pastas é maior que no Linux)
+- [ ] `install.ps1`/`uninstall.ps1`: copiar `rusty-prompt.exe` para `bin\` e o bloco opcional de perfil (linhas propostas no relatório do M14)
+
+**Latência** (Linux, 4 núcleos, cache quente, processo incluído; `scripts/demo/prompt-bench.sh`): repositório normal ~2,7 ms por prompt;
+repositório de 30 000 arquivos/3 000 pastas ~12 ms (limpo ou com poucas alterações), ~25 ms com 1 thread, ~50 ms com cache frio;
+sem git ~1,5 ms. O orçamento (150 ms) impede travar: se estourar, o git mostra `…`.
+
+**Limites do git nativo:** sem reftable, índice esparso/dividido (mostra só o barato), submódulos não inspecionados, renomeações como
+adição + remoção, `.gitattributes`/filtros ignorados (só `core.autocrlf`), ahead/behind com teto de 2000 commits e confiança nas datas dos commits.
+
+**Pendências do lado do terminal (src/, outro dono):** desenhar glifos Powerline (U+E0B0–E0B3) e de caixa/blocos nativamente;
+navegação por prompts com OSC 133 e marcas de status na barra de rolagem; usar OSC 7 / 9;9 para "nova aba na mesma pasta";
+aviso quando um comando longo termina numa aba em segundo plano (OSC 133;D com código de saída); fallback de fonte para os glifos
+(`❯ ⇡ ⇣ ✓ ✗ ≡`) quando a fonte configurada não os tem.
