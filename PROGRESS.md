@@ -143,7 +143,7 @@ Decisões e lacunas do M2 (para os próximos milestones):
 
 ## Pendências de milestones futuros (anotadas no M0)
 
-- Falha do `verify` por regressão de RAM > 10% em relação ao `BENCHMARKS.md` (PLAN.md, Testes): não implementado no M0 para não prender o baseline; fazer no M11 junto do passe de performance.
+- Falha do `verify` por regressão de RAM > 10% em relação ao `BENCHMARKS.md` (PLAN.md, Testes): não implementado no M0 para não prender o baseline; fazer no M11 junto do passe de performance. **Feito no M11 parte B** (`scripts/check-ram.sh`, ver "M11 parte B").
 - Os `.ps1` nunca foram executados (sem pwsh aqui): validar na primeira oportunidade em Windows.
 
 
@@ -272,6 +272,92 @@ Feito fora da ordem (parser + grid + scrollback, sem tocar na janela). Arquivos:
 - `scroll_up` já usava `rotate_left` das linhas (sem copiar células) e reaproveita os buffers das linhas; o que custava era o `Scrollback::push` (codificar + LZ). Não mexi no formato do registro nem no LZ além do item M11.2.
 - Alocações por caractere: não havia (o scrollback aloca uma vez por bloco); `ClusterTable::intern` aloca `String` por combinação nova (raro).
 - Proposta para a camada da janela (não implementado, `src/platform/` não é meu): `FEED_BUDGET` de 256 KiB por mensagem equivale a ~1 ms de núcleo a 250 MB/s (antes ~6 ms a 42 MB/s), então o orçamento pode subir (1 MiB ≈ 4 ms, ainda abaixo de um quadro) sem prejudicar a latência de teclado/pintura, e `Session::feed` pode receber o chunk inteiro sem partir. O custo de `dirty_rows()`+`clear_dirty()` por mensagem é desprezível (< 50 ns); o gargalo de `type` de 100 MB passa a ser a leitura do ConPTY e a pintura GDI (M12), não o núcleo: 100 MB em 0,42 s só no núcleo.
+
+## M11 parte B — desempenho do lado da janela
+
+Arquivos: `src/platform/perf.rs` (novo), `window.rs`, `window/tabs.rs`, `window/clip.rs`, `pty.rs`, `core/chan.rs` (só `bounded`/`discard`),
+`sys/{kernel32,user32,mod}.rs`, `main.rs`, `scripts/bench*.sh`, `scripts/demo/{flood,uiping}.rs`, `scripts/check-ram.sh`, `tests/flood_perf.rs`,
+`tests/render_bench.rs`, `BENCHMARKS.md`, `docs/ENVIRONMENT.md` (Desempenho). Commits M11.6 a M11.12. Tudo sob Wine 9 + Xvfb, máquina
+compartilhada (ruído de ±5% nas medianas); **nada disso é medida de Windows real**.
+
+**Antes -> depois**
+
+| Meta | Antes | Depois | Como |
+| --- | --- | --- | --- |
+| Startup até o 1º frame (`main` -> 1º `WM_PAINT`), mediana | 92 a 99 ms (n=15) | **68 ms** (p95 74, mín 61; n=25) | `scripts/bench-startup.sh` |
+| Tecla -> pixel, mediana / p95 | 1,8 / 2,2 ms (94 amostras, build original) | 1,8 a 2,1 / 2,1 a 2,9 ms (a variação entre rodadas é maior que a diferença) | `check-keys.sh`, `RTERM_LATENCY_LOG=1`, exe fora de `target/` |
+| `type` de 100 MB, pinturas | 3819 (uma por bloco) | 285 a 303 (~60/s) | `scripts/bench-flood.sh` sem teclas |
+| `type` de 100 MB, CPU do terminal | 5,3 s | 2,7 s | idem (`cpu_ms`) |
+| `type` de 100 MB, ponta a ponta | 5,3 s de alimentação (18,7 MB/s) | 4,5 a 4,8 s (21 a 22 MB/s) | limite: conhost do Wine |
+| UI durante a enxurrada (ping a cada 5 ms) | p50 599 us, p99 1,9 ms | p50 213 us, p99 0,85 ms; digitando: p99 0,8 ms, espera máxima de tecla 2 a 31 ms | `uiping.exe` + `MSG.time` |
+| Memória na enxurrada | working set 31,3 MB; fila **ilimitada** | pico 30,6 a 31,8 MB; fila de saída limitada (64 x 16 KiB = 1 MiB) | `peak_working_set_kb` |
+| Repintura completa (DIB) 120x30 TUI / 240x65 TUI / confete 120x30 / ASCII 120x30 | n/m | 1,5 / 6,4 / 4,6 / 0,55 ms (661 / 156 / 215 / 1816 fps) | `tests/render_bench.rs` |
+| CPU ociosa sem foco | n/m | 0 mensagens/s nos últimos 3 s, 0 `WM_TIMER`, 60 a 80 ms de CPU em 10 s (a subida) | `scripts/bench-idle.sh` |
+| `rterm.exe` | 807 936 | ver a tabela de commits no relatório (836 096 no M11.11) | |
+| RAM ociosa (`check-ram`: private / net) | 10 788 KB / 6,0 MB | 11 788 KB / 7,3 MB (limite 10 240 KB do net) | +1,05 MB é a thread do `EarlyShell` sob o Wine (ver abaixo) |
+
+("Antes" da enxurrada = o build do M11.9, que já tem a fila limitada mas ainda pinta a cada bloco; o build original só se distingue por não
+limitar a fila, o que o conhost lento do Wine nunca deixa aparecer.)
+
+**O que cada commit fez**
+
+- **M11.6 — startup.** `src/platform/perf.rs` (`RTERM_STARTUP_LOG`, `RTERM_PERF_LOG`) e `scripts/bench-startup.sh`. Fases medidas (mediana, ms desde o
+  `main`): config 1; classe 25 (a primeira chamada de user32 inicia o driver X11 do Wine; no Windows real é uma fração); janela 10; renderer
+  1; `SetWindowPos` 1,7; DWM 0,7; **spawn do shell 17 (agora em paralelo)**; State 3; `on_size` 3; ícones 7; `ShowWindow` + primeiro paint ~18 (o Wine
+  mapeia a janela no X e cria o contexto de IME). Cortes: (1) o primeiro shell sobe numa thread (`EarlyShell`) enquanto a janela é criada, com
+  o tamanho da config; o notificador lê o HWND de uma célula e um `WM_PTY` é postado ao juntar a thread; (2) classe sem ícones e `WM_DEFERRED`,
+  postado pelo primeiro paint, carrega os ícones (6,5 ms), liga o vigia da config (1 ms) e relê o arquivo (cobre uma troca entre a leitura e o vigia);
+  (3) o texto da config aplicada vem do `main` (`Options::config_text`), sem reler nem reparsear. Sobra no caminho crítico: o que é do Wine
+  (classe 25 + ShowWindow 18 = 43 ms dos 68). **Rejeitado:** mostrar a janela antes de montar o State (o `WM_PAINT` padrão apagaria o fundo e
+  piscaria); mover `Renderer::new` para outra thread (depende do DPI da janela; ganho de ~1 ms).
+- **M11.7 — bug do `WM_DPICHANGED` sem retângulo** (`lparam == 0` não derruba mais a janela). Teste do M12 sem `#[ignore]`.
+- **M11.8 — colar 5 MiB sem deixar a janela surda.** Eram dois travamentos, ambos na UI: o `WriteFile` síncrono (`pty.rs`) e a **leitura do clipboard**
+  (`GetClipboardData` espera o dono: 5,0 s sob o Wine quando o dono é um processo que não bombeia mensagens; a escrita sozinha não resolvia o
+  teste). Agora uma thread de escrita por sessão (fila `core::chan`, ordem preservada) e a colagem lê e codifica (bracketed paste) numa thread de
+  leitura, uma por vez (um mutex: duas leituras ao mesmo tempo derrubaram o Wine com um page fault em `from_utf16z`); a fila ganha `Input::Later`
+  e a escritora espera o texto, então o que se digita depois da colagem sai depois dela (limite de 10 s, desiste quando a sessão fecha). Digitar
+  depois de colar espera 1,5 ms (era 5 s). O teste do M12 está sem `#[ignore]`, limite de 1 s intacto; testes novos da ordem e do abandono em `pty.rs`.
+  A colagem agora limpa a seleção e volta ao fim da tela mesmo sem texto no clipboard (antes só com texto): perguntar ao clipboard também espera o dono.
+- **M11.9 — contrapressão.** `core::chan::bounded` e `Receiver::discard`; a fila de saída guarda 1 MiB. O `Drop` do `Pty` descarta a fila antes do
+  `ClosePseudoConsole` (senão o leitor esperando espaço trava o fechamento: `drop_with_unread_output_does_not_hang` pegou isso).
+- **M11.10 — a thread de escrita nasce sob demanda** (escritas de até 1 KiB vão direto ao pipe enquanto não há thread): -1,07 MB de private por
+  sessão sob o Wine; sessões ociosas nunca pagam a thread. Vale muito para `check-ram-splits` (8 sessões).
+- **M11.11 — enxurrada.** `WM_PTY` processa no máximo 8 ms e pede outra volta; sobrando fila, o laço de mensagens olha antes o teclado e o mouse
+  (`PeekMessage` + `PM_QS_INPUT`: uma mensagem postada sempre sairia antes da entrada). Pintura coalescida: depois de 8 voltas seguidas
+  a menos de 30 ms uma da outra, a saída que não é eco de tecla (até 4 KiB nos 150 ms depois de uma escrita do usuário) só é pintada a cada
+  max(16 ms, 4x o custo do último quadro), por um timer de um disparo (`TIMER_FRAME`); o eco de teclas continua imediato. O conhost do Wine reenvia
+  o título a cada bloco, o que sujava a barra e pintava a cada bloco: título igual não suja mais. `scripts/bench-flood.sh`, `tests/flood_perf.rs` (no gate).
+- **M11.12 — medidas e gate.** `scripts/bench.sh` roda tudo e grava a linha M11B; `scripts/bench-idle.sh`; `tests/render_bench.rs`; regressão de RAM
+  no `check-ram.sh`; `BENCHMARKS.md` e `docs/ENVIRONMENT.md` (Desempenho).
+
+**Pintura (item 4).** A repintura completa de um TUI 120x30 leva 1,5 ms e a de 240x65 6,4 ms (DIB, Wine): ~150 fps no pior caso medido. Já
+agrupa células do mesmo estilo num `ExtTextOutW`, só troca cor/fonte quando mudam, preenche o fundo no mesmo `ExtTextOutW` (ETO_OPAQUE) e só faz
+BitBlt do retângulo inválido. Uma linha de texto simples (30 chamadas de 120 glifos) custa 0,55 ms: ~150 ns por glifo, que é o GDI do Wine; o
+nosso custo por célula é pequeno perto disso. **Não mexi na pintura** (saída idêntica, hashes em `tests/render_bench.rs`); o ganho está em
+pintar menos vezes (M11.11), não em pintar mais barato.
+
+**CPU ociosa (item 5).** `scripts/bench-idle.sh` (sem foco, `RTERM_PERF_LOG`): 0 mensagens por segundo nos últimos segundos e 0 `WM_TIMER`
+(o Wine manda ~2 `WM_SYSTIMER`/s a qualquer janela; contados à parte). Os timers do terminal continuam todos de um disparo ou ligados só com
+foco/seleção/busca (`tests/window.rs` os confere nos eventos `SetTimer`/`KillTimer`). O `TIMER_FRAME` é de um disparo e só existe durante uma enxurrada.
+
+**Regressão de RAM (item 6).** Implementada em `scripts/check-ram.sh`: compara o `private` (varia 0,05% entre execuções) e o working set líquido (±1,5%)
+com a última linha `wine (janela vazia: N KB)` do `BENCHMARKS.md` e falha com mais de +10%, só no cenário padrão (1 aba ociosa). Uma subida
+legítima vira uma linha nova (`scripts/bench.sh`), nunca um limite maior. `check-ram.ps1` (Windows real) segue absoluto.
+
+**Dívida de RAM sob o Wine.** O gate mede net 7,3 MB (limite 10,2 MB); antes do M11B eram 6,0 MB. O `EarlyShell` (M11.6) custa +1,05 MB de private
+no Wine (cada thread criada custa ~1 MB lá, mesmo terminada e com pilha de 128 KiB). Mantido porque tira ~17 ms do caminho crítico e o
+Windows real não cobra isso; se uma medida no Windows real mostrar o mesmo custo, o `EarlyShell` é o primeiro a sair (um `if` em
+`window::run`: `early` passa a `None`).
+
+**Rejeitado:** pilhas menores nas threads auxiliares (sem efeito no private do Wine); `CancelSynchronousIo` no `Drop` (pode não existir no
+Wine; o pipe quebra ao fechar o pseudo console e a espera é limitada a 1 s); `SetTimer` para ceder à entrada (a espera mínima de um
+`WM_TIMER` é 10 a 15 ms; `PeekMessage` com `PM_QS_INPUT` cede sem esperar); pintar menos linhas por quadro (já pinta só as sujas).
+
+**Só se valida no Windows real:** o tempo de startup (o Wine gasta 43 de 68 ms em user32/X11), `PM_QS_INPUT` com a fila de mensagens do Windows
+(aqui só dá para forçar o caminho com `RTERM_FEED_SLICE_US=1`: espera máxima de tecla 6 ms), a vazão real do ConPTY (o conhost do Windows é muito
+mais rápido que o do Wine e é onde a pintura coalescida vai importar), a latência tecla-pixel (1,8 ms aqui é quase só Wine/pipes), a leitura
+assíncrona do clipboard com donos reais (renderização atrasada de apps do Office/navegadores), o custo de uma thread no working set e o
+`WM_SYSTIMER`.
 
 ## Passe de tamanho do binário
 
