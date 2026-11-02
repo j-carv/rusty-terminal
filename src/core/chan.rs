@@ -1,8 +1,8 @@
 //! A small unbounded MPSC channel: `Mutex<VecDeque>` + `Condvar`.
 //!
 //! Same names and semantics as the subset of `std::sync::mpsc` the terminal uses (`channel`,
-//! `Sender::send`, `Receiver::{recv, try_recv, recv_timeout}` and the error enums), so that
-//! switching is a change of `use` line. It exists for binary size: `std::sync::mpsc` is the
+//! `Sender::send`, `Receiver::{recv, try_recv, recv_timeout}`; the error types are re-exports
+//! of `std`'s), so that switching is a change of one `use` line (`platform/pty.rs`). It exists for binary size: `std::sync::mpsc` is the
 //! `mpmc` implementation with its three queue flavours (array, list, zero-capacity), the
 //! waker and the context machinery, and instantiating it for `Vec<u8>` adds ~25 KB to
 //! `rterm.exe`; this one adds about a tenth of that. The read-loop thread sends whole
@@ -11,6 +11,10 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+// The error types are `std`'s own (plain enums and a one-field struct, no code to speak of), so
+// code that already names `std::sync::mpsc::TryRecvError` and friends keeps compiling.
+pub use std::sync::mpsc::{RecvError, RecvTimeoutError, SendError, TryRecvError};
 
 struct State<T> {
     queue: VecDeque<T>,
@@ -49,26 +53,6 @@ pub struct Sender<T>(Arc<Shared<T>>);
 
 /// Receiving half.
 pub struct Receiver<T>(Arc<Shared<T>>);
-
-/// The receiver is gone; the value comes back.
-#[derive(Debug, PartialEq, Eq)]
-pub struct SendError<T>(pub T);
-
-/// All senders are gone and the queue is empty.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub struct RecvError;
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum TryRecvError {
-    Empty,
-    Disconnected,
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum RecvTimeoutError {
-    Timeout,
-    Disconnected,
-}
 
 impl<T> Sender<T> {
     pub fn send(&self, value: T) -> Result<(), SendError<T>> {
