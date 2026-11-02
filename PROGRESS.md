@@ -42,7 +42,7 @@ reflow preguiçoso depois do resize. Validação com mouse de verdade, DPI e cli
 - [x] 2. Relatório de mouse (`encode_mouse`) nas mensagens WM_*BUTTON*/MOUSEMOVE/MOUSEWHEEL/MOUSEHWHEEL com SetCapture; roda: rastreio, setas na tela alternativa, viewport; ponteiro volta nos cliques.
 - [x] 3. Seleção na janela (arrastar, palavra, linha, bloco, Shift+clique, auto-scroll por timer só durante o arrasto), destaque no renderizador, `validate` após o PTY, digitar limpa.
 - [x] 4. Clipboard (`platform/clipboard.rs`, CF_UNICODETEXT): ações copy/paste, Ctrl+C/Ctrl+V inteligentes e botão direito configuráveis, paste por `encode_paste`, OSC 52 (escrita sim, leitura não, com limite de tamanho).
-- [ ] 5. Reflow depois do resize: `reflow_step(4096)` de um timer de um disparo de ~16 ms, sem timer quando nada pendente.
+- [x] 5. Reflow depois do resize: `reflow_step(4096)` de um timer de um disparo de ~16 ms, sem timer quando nada pendente.
 - [ ] 6. Eventos de foco (`encode_focus` em WM_SETFOCUS/WM_KILLFOCUS com o modo 1004).
 - [ ] 7. Testes de janela (`tests/window.rs`) e print `docs/screenshots/m5-selection.png`.
 

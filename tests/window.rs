@@ -579,3 +579,64 @@ fn osc_52_from_the_program_sets_the_clipboard() {
     let out = child.wait_with_output().expect("wait for rterm");
     assert!(out.status.success(), "status: {:?}", out.status);
 }
+
+#[test]
+fn resizing_with_long_scrollback_rewraps_it_on_a_short_timer_that_then_goes_away() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // More lines than a resize rewraps at once (2048 rows), so some are left for the timer.
+    let file = std::env::temp_dir().join("rterm-reflow-test.txt");
+    let text: String = (0..6000)
+        .map(|i| format!("reflow test line {i}\n"))
+        .collect();
+    std::fs::write(&file, text).expect("write the scrollback source");
+    let cmd = format!(
+        "cmd.exe /c \"type {} >CON & ping.exe -n 12 127.0.0.1 >CON\"",
+        file.display()
+    );
+    let (child, hwnd) = start_window("10000", &cmd);
+    std::thread::sleep(Duration::from_millis(3000));
+    let mut rect = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetWindowRect(hwnd, &mut rect) };
+    for extra in [120, 40, 200, 0] {
+        // SAFETY: valid window handle; the call only moves and sizes the window.
+        unsafe {
+            user32::SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                rect.width() + extra,
+                rect.height(),
+                user32::SWP_NOZORDER | user32::SWP_NOACTIVATE | user32::SWP_NOMOVE,
+            )
+        };
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&file);
+    let reflow: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.ends_with("id=4") || l.contains("SetTimer id=4 "))
+        .collect();
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // Slices were scheduled, each as a 16 ms one-shot that was killed when it fired, and
+    // none is left armed at the end.
+    assert!(!reflow.is_empty(), "no reflow timer; stderr: {stderr}");
+    for pair in reflow.chunks(2) {
+        assert_eq!(pair[0], "rterm: SetTimer id=4 ms=16", "stderr: {stderr}");
+        assert_eq!(
+            pair.get(1),
+            Some(&"rterm: KillTimer id=4"),
+            "stderr: {stderr}"
+        );
+    }
+}

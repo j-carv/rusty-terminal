@@ -24,8 +24,12 @@
 //! # Mouse
 //!
 //! Buttons, motion and the wheel are handled in `window/pointer.rs`: reported to the program
-//! when it tracks the mouse (Shift forces local handling), otherwise used here (wheel scrolls
-//! the viewport; see that file's docs).
+//! when it tracks the mouse (Shift forces local handling), otherwise used here (selection,
+//! wheel scrolls the viewport; see that file's docs). Copy, paste, the smart `Ctrl+C`/`Ctrl+V`
+//! and OSC 52 are in `window/clip.rs`. The selection lives in absolute coordinates; the grid
+//! does not know it, so `State::pending_rows` adds the rows whose highlight differs from what
+//! was drawn to the dirty ones, and typing, output that changes selected text and resizes clear
+//! it (`Selection::validate`).
 //!
 //! # Latency
 //!
@@ -37,9 +41,12 @@
 //! # Timers
 //!
 //! Nothing polls. A timer exists only (a) while the window has focus and the cursor is
-//! visible and blinking (`TIMER_BLINK`, killed on `WM_KILLFOCUS` or when the cursor is hidden)
-//! and (b) as a one-shot 150 ms safety net while synchronized output (`?2026`) holds painting
-//! back (`TIMER_SYNC`). In debug builds every `SetTimer`/`KillTimer` is logged to stderr.
+//! visible and blinking (`TIMER_BLINK`, killed on `WM_KILLFOCUS` or when the cursor is hidden),
+//! (b) as a one-shot 150 ms safety net while synchronized output (`?2026`) holds painting
+//! back (`TIMER_SYNC`), (c) every 50 ms while a selection is dragged above or below the rows
+//! (`TIMER_SCROLL`, see `pointer.rs`) and (d) a one-shot 16 ms timer per slice of scrollback
+//! reflow that a resize left pending (`TIMER_REFLOW`; none when nothing is pending). In debug
+//! builds every `SetTimer`/`KillTimer` is logged to stderr.
 //!
 //! # Re-entrancy
 //!
@@ -80,6 +87,11 @@ const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
 const TIMER_SCROLL: usize = 3;
+/// One-shot timer that rewraps the old scrollback after a resize, a slice at a time.
+const TIMER_REFLOW: usize = 4;
+const REFLOW_MS: u32 = 16;
+/// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
+const REFLOW_ROWS: usize = 4096;
 const BLINK_MS: u32 = 530;
 /// Font size change of the zoom actions, in points.
 const FONT_STEP_PT: f32 = 1.0;
@@ -142,6 +154,8 @@ struct State {
     blink_on: bool,
     blink_timer: bool,
     sync_timer: bool,
+    /// `TIMER_REFLOW` is armed (old scrollback rows still wait for their new layout).
+    reflow_timer: bool,
     /// The sync-output timeout fired: the next paint ignores mode 2026.
     force_paint: bool,
     /// The cursor as drawn in the back buffer.
@@ -408,6 +422,7 @@ impl State {
                 }
             }
             TIMER_SCROLL => self.on_autoscroll(),
+            TIMER_REFLOW => self.on_reflow_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -565,6 +580,7 @@ impl State {
         if (cols, rows) != (grid.cols(), grid.rows()) {
             self.session.term.resize(cols, rows);
             self.refresh_selection();
+            self.schedule_reflow();
             // Failure is not fatal: the child just keeps the old size.
             let _ = self.session.pty.resize(cols as u16, rows as u16);
         } else if same_size {
@@ -574,6 +590,35 @@ impl State {
         self.drawn_cursor = None;
         // SAFETY: valid window handle; a null rect invalidates the whole client area.
         unsafe { u32api::InvalidateRect(self.hwnd, null(), 0) };
+    }
+
+    /// Arms the reflow timer when a resize left old scrollback rows with their previous layout.
+    /// With nothing pending there is no timer at all.
+    fn schedule_reflow(&mut self) {
+        if !self.reflow_timer && self.session.term.grid.reflow_pending_rows() > 0 {
+            set_timer(self.hwnd, TIMER_REFLOW, REFLOW_MS);
+            self.reflow_timer = true;
+        }
+    }
+
+    /// `TIMER_REFLOW`: rewraps the next slice of old rows and re-arms until none are left.
+    fn on_reflow_timer(&mut self) -> Outcome {
+        kill_timer(self.hwnd, TIMER_REFLOW);
+        self.reflow_timer = false;
+        let grid = &mut self.session.term.grid;
+        let more = grid.reflow_step(REFLOW_ROWS);
+        // The rewrapped rows only show when the view is scrolled back into them.
+        if grid.display_offset() > 0 {
+            grid.mark_all_dirty();
+        }
+        self.refresh_selection();
+        if more {
+            self.schedule_reflow();
+        }
+        Outcome {
+            update: self.invalidate_dirty(),
+            ..Outcome::handled()
+        }
     }
 
     fn on_dpi_changed(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
@@ -1031,6 +1076,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         blink_on: true,
         blink_timer: false,
         sync_timer: false,
+        reflow_timer: false,
         force_paint: false,
         drawn_cursor: None,
         relayout: false,
