@@ -57,6 +57,7 @@
 
 mod clip;
 mod frame;
+mod idmap;
 mod links;
 mod panes;
 mod pointer;
@@ -83,8 +84,8 @@ use crate::sys::dwmapi::Dwm;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
+use idmap::IdMap;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -193,9 +194,9 @@ struct State {
     /// Order, active tab and fallback titles of the tabs (see `tabs.rs`).
     tabs: Tabs,
     /// The panes whose data is not in the fields below (other tabs, unfocused panes), by id.
-    parked: HashMap<u32, tabs::Parked>,
+    parked: IdMap<tabs::Parked>,
     /// What the strip shows about each tab (activity, bell), by tab id.
-    info: HashMap<u32, tabs::TabInfo>,
+    info: IdMap<tabs::TabInfo>,
     /// Id of the pane whose data is in the fields below: the focused pane of the active tab,
     /// except while `panes.rs` has another visible pane swapped in for a moment.
     cur: u32,
@@ -1349,7 +1350,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     }
     let ids = layout.active().map(|t| t.pane_ids()).unwrap_or_default();
     let focus = layout.active().map_or(first_id, |t| t.focused().value());
-    let mut spawned = HashMap::new();
+    let mut spawned = IdMap::new();
     for ((id, spec), size) in ids.iter().zip(&specs).zip(sizes) {
         match tabs::spawn_tab(hwnd, config, id.value(), spec, size) {
             Ok(pane) => spawned.insert(id.value(), pane),
@@ -1389,7 +1390,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         config: config.clone(),
         tabs: layout,
         parked: spawned,
-        info: HashMap::from([(first_key, tabs::TabInfo::new(None, first_launch))]),
+        info: IdMap::one(first_key, tabs::TabInfo::new(None, first_launch)),
         cur: focus,
         pane_rects: Vec::new(),
         panes_dirty: true,

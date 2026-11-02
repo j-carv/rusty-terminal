@@ -3,14 +3,15 @@
 
 use crate::core::glyphs::{self, Rect};
 use crate::sys::gdi32::Colorref;
-use std::collections::HashMap;
 
 /// Rectangles of built-in glyphs for one cell size.
 #[derive(Default)]
 pub struct GlyphCache {
     /// `(cell width, cell height, line width)` the entries were made for.
     key: (i32, i32, i32),
-    map: HashMap<char, (Vec<Rect>, u8)>,
+    /// Sorted by character (a few hundred entries at most, so a binary search beats hashing
+    /// and keeps the hash table code out of the binary).
+    map: Vec<(char, (Vec<Rect>, u8))>,
 }
 
 impl GlyphCache {
@@ -20,10 +21,15 @@ impl GlyphCache {
             self.key = (w, h, line);
             self.map.clear();
         }
-        self.map.entry(ch).or_insert_with(|| {
-            let s = glyphs::shapes(ch, w, h, line);
-            (s.rasterize(w, h), s.alpha)
-        })
+        let at = match self.map.binary_search_by_key(&ch, |e| e.0) {
+            Ok(at) => at,
+            Err(at) => {
+                let s = glyphs::shapes(ch, w, h, line);
+                self.map.insert(at, (ch, (s.rasterize(w, h), s.alpha)));
+                at
+            }
+        };
+        &self.map[at].1
     }
 }
 

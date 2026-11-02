@@ -269,20 +269,34 @@ impl State {
         if id == self.cur {
             return Some(f(self));
         }
+        let home = self.pane_in(id)?;
+        let result = f(self);
+        self.pane_out(home, id);
+        Some(result)
+    }
+
+    /// First half of [`State::with_pane`] (not generic, so that it exists once): swaps parked
+    /// pane `id` in and returns the id of the pane that was in.
+    #[inline(never)]
+    fn pane_in(&mut self, id: u32) -> Option<u32> {
         let incoming = self.parked.remove(&id)?;
         let home = self.cur;
         let outgoing = self.swap_tab(incoming);
         self.parked.insert(home, outgoing);
         self.cur = id;
         self.apply_pane_geometry();
-        let result = f(self);
+        Some(home)
+    }
+
+    /// Second half of [`State::with_pane`]: puts pane `id` back and `home` in.
+    #[inline(never)]
+    fn pane_out(&mut self, home: u32, id: u32) {
         if let Some(back) = self.parked.remove(&home) {
             let incoming = self.swap_tab(back);
             self.parked.insert(id, incoming);
         }
         self.cur = home;
         self.apply_pane_geometry();
-        Some(result)
     }
 
     /// Invalidates the dirty rows of every visible pane. True if there were any.
