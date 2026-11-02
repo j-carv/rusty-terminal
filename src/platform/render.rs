@@ -92,6 +92,29 @@ impl Theme {
     }
 }
 
+/// Least contrast ratio (WCAG, 1 to 21) text keeps against the selection background; below it
+/// the text takes the default foreground, so red or dark blue text stays readable when selected.
+const MIN_SELECTION_CONTRAST: f32 = 3.0;
+
+/// Relative luminance of a `COLORREF` (0 to 1).
+fn luminance(c: Colorref) -> f32 {
+    let channel = |shift: u32| {
+        let v = ((c >> shift) & 0xFF) as f32 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(16)
+}
+
+/// WCAG contrast ratio of two colors.
+fn contrast(a: Colorref, b: Colorref) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
 /// Two thirds of `a` plus one third of `b` (the faint look of SGR 2).
 fn mix(a: Colorref, b: Colorref) -> Colorref {
     let ch = |shift: u32| {
@@ -716,10 +739,10 @@ impl Renderer {
         let style = *grid.style(style_id);
         let (mut fg, mut bg) = self.theme.resolve(&style, self.reverse);
         if highlight {
-            // Selected cells get the selection background; text that would vanish on it
-            // falls back to the default foreground.
+            // Selected cells get the selection background; text that would be hard to read on
+            // it falls back to the default foreground.
             bg = self.theme.selection;
-            if fg == bg {
+            if contrast(fg, bg) < MIN_SELECTION_CONTRAST {
                 fg = self.theme.fg;
             }
         }
@@ -1056,6 +1079,17 @@ mod tests {
         }
         assert_eq!(bg_at(0, 7), plain);
         assert_eq!(bg_at(1, 2), plain);
+    }
+
+    #[test]
+    fn contrast_follows_wcag() {
+        assert!((contrast(rgb(0, 0, 0), rgb(255, 255, 255)) - 21.0).abs() < 0.01);
+        assert!((contrast(rgb(9, 9, 9), rgb(9, 9, 9)) - 1.0).abs() < 1e-6);
+        // Campbell red on the default selection color is too dim; the default text is not.
+        let selection = rgb(0x26, 0x4F, 0x78);
+        assert!(contrast(rgb(0xC5, 0x0F, 0x1F), selection) < MIN_SELECTION_CONTRAST);
+        assert!(contrast(rgb(0xCC, 0xCC, 0xCC), selection) >= MIN_SELECTION_CONTRAST);
+        assert!(contrast(rgb(0xF2, 0xF2, 0xF2), selection) >= MIN_SELECTION_CONTRAST);
     }
 
     #[test]
