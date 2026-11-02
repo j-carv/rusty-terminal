@@ -92,6 +92,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **Passe de tamanho**: −91 KB (ícones com deflate ótimo, config sem `f64` fmt/parse e sem `BTreeMap`, `core::chan`);
+  `rterm.exe` 913 KB; `check-size.sh` avisa acima de 900 KiB (limite de 1 MB intocado). Falta trocar `std::sync::mpsc` por
+  `core::chan` em `platform/pty.rs` (−33 KB, linha no relatório). Ideias futuras: `opt-level "s"` + `#[inline(always)]` nos
+  helpers quentes (−123 KB, mas −11% de vazão hoje); `std` backtrace = 139 KB (só com nightly).
 - **M8 concluído (splits)**: painéis por aba (`window/panes.rs`), dividir/fechar/foco/redimensionar/zoom (`alt+shift+z`)
   por teclado e mouse (arrastar divisória ±3 px), anel de foco de 2 px só com ≥ 2 painéis, divisória de 1 px, cursor oco
   fora de foco; RAM 4 abas × 2 splits ≈ 20,6 MB líquidos (Wine; meta 25 MB, `scripts/check-ram-splits.sh`); prints
@@ -143,7 +147,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **M6 UI da busca** (Sonnet `high`): caixa flutuante no painel (contador, anterior/próximo/fechar, `Aa`), destaques
   (atual em laranja), marcas na scrollbar com a caixa aberta, contagem com orçamento; prints `ui-search*.png`. Display 106/116.
-- **Passe de tamanho** (Sonnet `high`): `rterm.exe` 958 KB → meta ≤ ~800 KB sem perder a vazão do M11 A. Display 107.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
