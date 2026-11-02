@@ -51,8 +51,8 @@ step build-native cargo build --workspace
 step build-luau scripts/build-luau.sh
 # (b) testes: nucleo + golden nativos, e no alvo Windows via Wine. Em utils/ os testes
 # diferenciais contra o GNU coreutils rodam so no Linux; os de Windows rodam sob Wine.
-step test-native cargo test --workspace
-step test-windows cargo test --workspace --target "$WIN"
+step test-native cargo test --workspace --no-fail-fast
+step test-windows cargo test --workspace --no-fail-fast --target "$WIN"
 # (c) clippy
 step clippy-native cargo clippy --workspace --all-targets -- -D warnings
 step clippy-windows cargo clippy --workspace --all-targets --target "$WIN" -- -D warnings

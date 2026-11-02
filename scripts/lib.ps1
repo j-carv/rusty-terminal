@@ -37,34 +37,41 @@ function Get-RtermExe([string]$Root) {
 }
 
 # Roda o rterm.exe com os argumentos (uma unica string, ja com as aspas que a linha de comando
-# precisa), espera terminar e devolve o texto de stdout/stderr. O release usa o subsistema GUI:
-# a saida so e capturada pelo redirecionamento do Start-Process. Variaveis de ambiente de
+# precisa), espera terminar (no maximo $TimeoutMs) e devolve ExitCode, Out e Err. O release usa o
+# subsistema GUI, entao a saida so existe pelos pipes de redirecionamento. Variaveis de ambiente de
 # $EnvVars (hashtable) valem so para este processo filho.
-function Invoke-Rterm([string]$Exe, [string]$Arguments, [hashtable]$EnvVars) {
-    $outFile = [System.IO.Path]::GetTempFileName()
-    $errFile = [System.IO.Path]::GetTempFileName()
-    $saved = @{}
+#
+# O stdin tambem e um pipe que NUNCA e fechado, como wine_with_open_stdin (lib.sh): o filho do pseudo
+# console herda os handles padrao do pai (BLOCKED.md, M1). Com stdin em EOF o cmd.exe sai na hora, o
+# rterm fecha a janela antes da medicao e nada e impresso (CI real, run 41531726818: so o banner do cmd
+# no stdout, em ~0,3 s). Lido com ReadToEndAsync: um pipe cheio nao trava o filho.
+function Invoke-Rterm([string]$Exe, [string]$Arguments, [hashtable]$EnvVars, [int]$TimeoutMs = 120000) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    $psi.Arguments = $Arguments
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
     if ($EnvVars) {
-        foreach ($k in $EnvVars.Keys) {
-            $saved[$k] = [Environment]::GetEnvironmentVariable($k)
-            [Environment]::SetEnvironmentVariable($k, [string]$EnvVars[$k])
-        }
+        foreach ($k in $EnvVars.Keys) { $psi.EnvironmentVariables[$k] = [string]$EnvVars[$k] }
     }
-    try {
-        $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -Wait -PassThru -NoNewWindow `
-            -RedirectStandardOutput $outFile -RedirectStandardError $errFile
-        $result = New-Object psobject -Property @{
-            ExitCode = $p.ExitCode
-            Out      = (Get-Content $outFile -Raw)
-            Err      = (Get-Content $errFile -Raw)
-        }
-    } finally {
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
-        Remove-Item $outFile, $errFile -ErrorAction SilentlyContinue
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $exited = $p.WaitForExit($TimeoutMs)
+    if (-not $exited) {
+        try { $p.Kill() } catch { }
+        [void]$p.WaitForExit(5000)
     }
-    if ($null -eq $result.Out) { $result.Out = '' }
-    if ($null -eq $result.Err) { $result.Err = '' }
-    return $result
+    $out = ''
+    $err = ''
+    if ($outTask.Wait(5000)) { $out = $outTask.Result }
+    if ($errTask.Wait(5000)) { $err = $errTask.Result }
+    $code = -1
+    if ($exited) { $code = $p.ExitCode }
+    return New-Object psobject -Property @{ ExitCode = $code; Out = $out; Err = $err }
 }
 
 # Extrai o campo "nome=N" (so digitos) de um texto; '' se nao houver.
