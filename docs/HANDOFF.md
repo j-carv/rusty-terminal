@@ -178,6 +178,16 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **Paridade Windows mergeada (sessão 3):** `.ps1` iguais aos `.sh` + `check-ps1-parity` no gate, crash log
+  (`%LOCALAPPDATA%\Rusty\crash.log`, `tests/crash_log.rs`), `docs/WINDOWS-CHECKLIST.md`. `.exe` 847 KB.
+- **Pedido novo do usuário (2026-11-02): mods em Luau** — terminal totalmente extensível (UI, config, QoL, qualquer coisa).
+  Decisões do orquestrador: VM/compilador oficial do Luau vendorizado como fonte em `vendor/luau/` (registrado em DEPS.md
+  como aprovado pelo usuário; não é crate), compilado numa `rusty-luau.dll` separada (mingw g++), carregada só quando há
+  mod habilitado (sem mods: RAM/startup/tamanho do `.exe` inalterados, regra de 1 MB mantida); sandbox do Luau, limite de
+  memória e de tempo por mod (mod travado é abortado e desativado), permissões no manifesto, sem timers salvo pedido
+  explícito. Fase 1 (em andamento num worktree): `docs/MODS.md` (API completa + exemplos), DLL + shim C, host em
+  `src/core/mods/` e `src/platform/mods/`, testes. Fase 2 (depois do merge de imagens e win32-input): ligar eventos/ações/UI
+  (barra de status, overlays, paleta, menus, seção no rusty-config, hot reload) na janela.
 - **Retomado (2026-11-02, sessão 3):** três subagentes terminando as branches `wip/*` abaixo em worktrees (commits sem push; o orquestrador faz o merge). Se a sessão cair, retomar a partir das branches `wip/*` no GitHub conforme a lista.
 - (Histórico) **PAUSADO de novo a pedido do usuário (2026-11-02, sessão 3).** Três frentes ficaram pela
   metade, cada uma salva numa branch própria no GitHub (base: esta branch de integração). Nada delas foi mergeado aqui.
