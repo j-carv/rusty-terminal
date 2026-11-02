@@ -136,6 +136,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **M8 splits** (Sonnet `high`): painéis por aba (cada um uma sessão), dividir/fechar/foco/redimensionar por teclado e
+  mouse (arrastar divisória), divisória de 1 px e foco discreto, RAM 4 abas × 2 splits; prints `ui-splits*.png`. Display 106/116.
+- **Passe de tamanho** (Sonnet `high`): `rterm.exe` 958 KB → meta ≤ ~800 KB sem perder a vazão do M11 A. Display 107.
+Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
+resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
