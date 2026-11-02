@@ -114,7 +114,7 @@ impl Default for ChromeMetrics {
             sb_margin: 2,
             sb_min_thumb: 24,
             sb_hot_w: 14,
-            search_w: 320,
+            search_w: 360,
             search_h: 40,
             search_margin: 12,
             search_radius: 8,
@@ -823,4 +823,104 @@ pub fn scrollbar_drag(l: &ScrollbarLayout, grab_offset: i32, y: i32) -> usize {
     let thumb_top = i64::from(y) - i64::from(grab_offset) - i64::from(l.track.y);
     let thumb_top = thumb_top.clamp(0, range);
     ((thumb_top * l.scrollable as i64 + range / 2) / range) as usize
+}
+
+/// Rectangles of the floating search box, in client coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SearchLayout {
+    pub bounds: Rect,
+    /// Where the query text goes.
+    pub input: Rect,
+    /// Right aligned counter ("3/17").
+    pub counter: Rect,
+    /// The `Aa` case toggle.
+    pub case: Rect,
+    pub prev: Rect,
+    pub next: Rect,
+    pub close: Rect,
+}
+
+/// What a point is over in the search box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchHit {
+    Outside,
+    /// The text field, the counter or the padding: all of them focus the field.
+    Input,
+    Case,
+    Prev,
+    Next,
+    Close,
+}
+
+/// The search box in the top-right corner of `pane`, or `None` when the pane is too narrow
+/// for a field of useful width. All sizes derive from the height: padding `h/6`, square
+/// buttons `h - 2 * padding`, a counter one and a half heights wide.
+pub fn search_layout(pane: Rect, m: &ChromeMetrics) -> Option<SearchLayout> {
+    let h = m.search_h;
+    let w = m.search_w.min(pane.w.saturating_sub(2 * m.search_margin));
+    if w < m.search_w * 2 / 3 || pane.h < h + 2 * m.search_margin {
+        return None;
+    }
+    let (pad, sep) = (h / 6, h / 20);
+    let btn = h - 2 * pad;
+    let bounds = rect(
+        right(pane) - m.search_margin - w,
+        pane.y + m.search_margin,
+        w,
+        h,
+    );
+    let y = bounds.y + pad;
+    let mut x = right(bounds) - pad;
+    let mut take = |width: u32, gap: u32| {
+        x -= width + gap;
+        rect(x, y, width, btn)
+    };
+    let (close, next, prev) = (take(btn, 0), take(btn, sep), take(btn, sep));
+    let case = take(btn, sep);
+    let counter = take(h * 3 / 2, pad);
+    let left = bounds.x + 2 * pad;
+    Some(SearchLayout {
+        bounds,
+        input: rect(left, y, counter.x.saturating_sub(left + pad / 2), btn),
+        counter,
+        case,
+        prev,
+        next,
+        close,
+    })
+}
+
+/// What the point `(x, y)` is over in the search box.
+pub fn search_hit(l: &SearchLayout, x: i32, y: i32) -> SearchHit {
+    if !contains(l.bounds, x, y) {
+        return SearchHit::Outside;
+    }
+    [
+        (l.case, SearchHit::Case),
+        (l.prev, SearchHit::Prev),
+        (l.next, SearchHit::Next),
+        (l.close, SearchHit::Close),
+    ]
+    .into_iter()
+    .find(|&(r, _)| contains(r, x, y))
+    .map_or(SearchHit::Input, |(_, hit)| hit)
+}
+
+/// Pixel row of line `line` (0 = oldest of `total`) along a scrollbar track.
+pub fn scroll_tick(track: Rect, total: u64, line: u64) -> u32 {
+    let total = total.max(1);
+    track.y + (u64::from(track.h) * line.min(total - 1) / total) as u32
+}
+
+/// Horizontal scroll (pixels) of a text field `field_w` wide whose text is `text_w` wide, so
+/// the caret at `caret_x` stays inside it; `scroll` is the previous value.
+pub fn field_scroll(scroll: i32, caret_x: i32, text_w: i32, field_w: i32) -> i32 {
+    let max = (text_w + 1 - field_w).max(0);
+    let mut s = scroll.clamp(0, max);
+    if caret_x - s > field_w - 1 {
+        s = caret_x - (field_w - 1);
+    } else if caret_x < s {
+        s = caret_x;
+    }
+    s.clamp(0, max)
 }
