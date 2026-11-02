@@ -1,0 +1,9 @@
+size 20x3
+cursor 0,2
+--- text
+ X
+
+
+--- attrs
+--- responses
+\e_Gi=31;OK\e\\\e_Gi=9;ENOENT:Image not found\e\\

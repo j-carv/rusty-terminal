@@ -133,6 +133,11 @@ pub trait Perform {
     fn dcs_hook(&mut self, _params: &Params, _intermediates: &[u8], _action: u8) {}
     fn dcs_put(&mut self, _byte: u8) {}
     fn dcs_unhook(&mut self) {}
+    /// An APC string starts (`ESC _`); its bytes follow through `apc_put`.
+    fn apc_start(&mut self) {}
+    fn apc_put(&mut self, _byte: u8) {}
+    /// The APC string ended; `cancelled` is true for CAN / SUB.
+    fn apc_end(&mut self, _cancelled: bool) {}
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -151,6 +156,7 @@ pub enum State {
     DcsIgnore,
     OscString,
     SosPmApcString,
+    ApcString,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -174,6 +180,8 @@ pub struct Parser {
     /// The previous byte inside a sequence was 0xC2, the lead of U+0080..U+009F: a following
     /// 0x9C is the UTF-8 form of ST, which ends any string.
     c2: bool,
+    /// A 0xC2 inside an APC string was not passed on yet (see `apc_byte`).
+    apc_c2: bool,
     // UTF-8 decoder (WHATWG algorithm).
     needed: u8,
     seen: u8,
@@ -256,6 +264,7 @@ impl Parser {
             ignore: false,
             osc: Vec::new(),
             c2: false,
+            apc_c2: false,
             needed: 0,
             seen: 0,
             cp: 0,
@@ -396,6 +405,7 @@ impl Parser {
                 | State::DcsPassthrough
                 | State::DcsIgnore
                 | State::SosPmApcString
+                | State::ApcString
         )
     }
 
@@ -411,6 +421,7 @@ impl Parser {
                 }
             }
             State::DcsPassthrough => p.dcs_unhook(),
+            State::ApcString => p.apc_end(!finish),
             _ => {}
         }
     }
@@ -522,7 +533,8 @@ impl Parser {
                 self.reset_osc();
                 self.state = State::OscString;
             }
-            0x98 | 0x9E | 0x9F => self.state = State::SosPmApcString,
+            0x9F => self.start_apc(p),
+            0x98 | 0x9E => self.state = State::SosPmApcString,
             0x84 => p.esc_dispatch(&[], b'D'),
             0x85 => p.esc_dispatch(&[], b'E'),
             0x88 => p.esc_dispatch(&[], b'H'),
@@ -552,6 +564,7 @@ impl Parser {
                 }
             }
             State::DcsIgnore | State::SosPmApcString => {}
+            State::ApcString => self.apc_byte(b, p),
             State::OscString => self.osc_byte(b, p),
             State::Ground => {}
         }
@@ -565,7 +578,8 @@ impl Parser {
                 self.state = State::EscapeIntermediate;
             }
             0x50 => self.state = State::DcsEntry,
-            0x58 | 0x5E | 0x5F => self.state = State::SosPmApcString,
+            0x5F => self.start_apc(p),
+            0x58 | 0x5E => self.state = State::SosPmApcString,
             0x5B => self.state = State::CsiEntry,
             0x5D => {
                 self.reset_osc();
@@ -687,6 +701,27 @@ impl Parser {
                 }
             }
             _ => self.state = State::DcsIgnore,
+        }
+    }
+
+    // ----- APC (the kitty graphics protocol) -----
+
+    fn start_apc<P: Perform>(&mut self, p: &mut P) {
+        self.apc_c2 = false;
+        self.state = State::ApcString;
+        p.apc_start();
+    }
+
+    /// A byte of an APC string. A 0xC2 is held back one byte: followed by 0x9C it is the
+    /// UTF-8 form of ST and not data.
+    fn apc_byte<P: Perform>(&mut self, b: u8, p: &mut P) {
+        if std::mem::take(&mut self.apc_c2) {
+            p.apc_put(0xC2);
+        }
+        if b == 0xC2 {
+            self.apc_c2 = true;
+        } else {
+            p.apc_put(b);
         }
     }
 

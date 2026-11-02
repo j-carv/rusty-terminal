@@ -913,6 +913,32 @@ pub static SETTINGS: &[Setting] = &[
         Category::Shell,
         Apply::Live,
     ),
+    setting(
+        "graphics",
+        "enabled",
+        Kind::Bool,
+        "true",
+        "Inline images",
+        "Programs can show pictures (kitty graphics protocol and sixel).",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "graphics",
+        "memory_mb",
+        Kind::Int {
+            min: 1,
+            max: 512,
+            step: 1,
+            big: 16,
+            unit: "MB",
+        },
+        "32",
+        "Image memory",
+        "Decoded pixels kept per terminal. The oldest pictures go first.",
+        Category::Window,
+        Apply::Live,
+    ),
 ];
 
 impl Setting {

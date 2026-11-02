@@ -317,6 +317,7 @@ impl Grid {
 
     /// Drops the marks of lines that left the scrollback.
     pub(crate) fn prune_marks(&mut self) {
+        self.prune_images();
         if !self.marks.is_empty() {
             let first = self.scrollback.first_abs();
             self.marks.prune_before(first);
@@ -326,6 +327,7 @@ impl Grid {
     /// Screen rows `top..=bottom` scrolled by `n` lines inside the screen (not into the
     /// scrollback): the marks move with their lines.
     pub(crate) fn scroll_marks(&mut self, top: usize, bottom: usize, n: usize, up: bool) {
+        self.scroll_images(top, bottom, n, up);
         if self.alt_active || self.marks.is_empty() {
             return;
         }
@@ -336,6 +338,7 @@ impl Grid {
 
     /// Whole screen rows `from..to` were blanked.
     pub(crate) fn erase_marks(&mut self, from: usize, to: usize) {
+        self.erase_images(from, to);
         if self.alt_active || self.marks.is_empty() {
             return;
         }
@@ -346,6 +349,7 @@ impl Grid {
     /// The marks of every row of the screen are gone (RIS) and any command in progress is
     /// forgotten. Marks in the scrollback stay with their text.
     pub(crate) fn reset_marks(&mut self) {
+        self.reset_images();
         let top = self.screen_top_abs();
         self.marks.truncate_from(top);
         self.marks.running = None;

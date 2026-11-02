@@ -1,0 +1,4 @@
+# size 20x3
+# The kitty graphics protocol: a query is answered, a quiet command is not, an unknown image is an error.
+# A 1x1 RGB image shown at the cursor moves it one column to the right.
+\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\\e_Ga=T,i=2,s=1,v=1,f=24,q=1;AAAA\e\\X\e_Ga=p,i=9\e\\

@@ -7,6 +7,7 @@ pub mod chrome;
 pub mod config;
 pub mod fallback;
 pub mod glyphs;
+pub mod graphics;
 pub mod grid;
 pub mod input;
 pub mod layout;

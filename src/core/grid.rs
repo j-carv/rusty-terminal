@@ -10,6 +10,7 @@
 //! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
 //! stays 8 bytes.
 
+use crate::core::graphics::Graphics;
 use crate::core::input::MouseEncoding as InputMouseEncoding;
 use crate::core::scrollback::{LineBuf, Scrollback};
 use crate::core::style::{Color, FastMap, Style, StyleTable};
@@ -37,6 +38,7 @@ const LINK_GC_MIN: usize = 2048;
 const GC_MIN_TABLE: usize = 8192;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
 
+mod images;
 mod marks;
 mod reflow;
 
@@ -373,6 +375,8 @@ pub struct Grid {
     /// Desktop notifications requested with OSC 9 and OSC 777; the host drains the queue.
     pub notifications: Vec<Notification>,
     pub(crate) local_host: String,
+    /// Inline images (kitty graphics protocol and sixel); empty until one arrives.
+    pub gfx: Graphics,
 }
 
 /// A desktop notification requested by the program (OSC 9 text or OSC 777;notify).
@@ -508,6 +512,7 @@ impl Grid {
             cwd_changed: false,
             notifications: Vec::new(),
             local_host: String::new(),
+            gfx: Graphics::new(),
         };
         grid.mark_all_dirty();
         grid
@@ -1164,6 +1169,7 @@ impl Grid {
             }
         }
         if to_alt != self.alt_active {
+            self.gfx.drop_alt();
             if to_alt {
                 self.display_offset = 0;
             }
@@ -1378,10 +1384,13 @@ impl Grid {
         }
         let reflowed = cols != self.cols;
         if reflowed {
+            let kept = self.image_anchors_for_resize();
             self.reflow_main(cols, rows);
+            self.image_remap_after_resize(kept, rows);
         } else {
             self.shrink_main_rows(rows);
             // Rows cut off the bottom take their marks along.
+            self.truncate_images(rows);
             self.marks
                 .truncate_from(self.scrollback.end_abs() + rows as u64);
         }
@@ -1654,6 +1663,9 @@ impl Grid {
         if self.modes.mouse_pixels && self.modes.mouse_encoding != MouseEncoding::Sgr {
             return Err("pixel mouse reports without the SGR format".into());
         }
+        self.gfx
+            .check(self.end_abs_line(), self.rows as u64)
+            .map_err(|e| format!("images: {e}"))?;
         self.check_marks()
     }
 

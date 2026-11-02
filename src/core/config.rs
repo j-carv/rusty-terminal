@@ -288,6 +288,15 @@ pub struct ShellIntegration {
     pub editor: String,
 }
 
+/// `[graphics]`: inline images (the kitty graphics protocol and sixel).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Graphics {
+    /// Programs may show images; off hides the capability (DA1, the `RUSTY_GRAPHICS` variable).
+    pub enabled: bool,
+    /// Decoded pixels one terminal keeps, in MiB (1 to 512); the oldest images go first.
+    pub memory_mb: u32,
+}
+
 /// `[shell]`: program started in each new tab, and what the terminal prepares for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -463,6 +472,8 @@ pub struct Config {
     pub shell: Shell,
     /// `[shell_integration]`.
     pub shell_integration: ShellIntegration,
+    /// `[graphics]`.
+    pub graphics: Graphics,
     /// `[profile.<name>]` sections, in file order.
     pub profiles: Vec<Profile>,
 }
@@ -583,6 +594,10 @@ impl Default for Config {
                 notify_after_secs: 10,
                 editor: String::new(),
             },
+            graphics: Graphics {
+                enabled: true,
+                memory_mb: 32,
+            },
             profiles: Vec::new(),
         }
     }
@@ -685,6 +700,7 @@ enum Section {
     Keys,
     Shell,
     ShellIntegration,
+    Graphics,
     /// `[themes.<name>]`.
     Theme(String),
     /// `[profile.<name>]`.
@@ -845,6 +861,7 @@ impl Parser {
             Section::ShellIntegration => {
                 shell_integration_key(&mut self.cfg.shell_integration, key, v)
             }
+            Section::Graphics => graphics_key(&mut self.cfg.graphics, key, v),
             Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
             Section::Clipboard => clipboard_key(&mut self.cfg.clipboard, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
@@ -940,6 +957,7 @@ fn label(section: &Section) -> String {
         Section::Keys => "[keys]".into(),
         Section::Shell => "[shell]".into(),
         Section::ShellIntegration => "[shell_integration]".into(),
+        Section::Graphics => "[graphics]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
         Section::Profile(name) => format!("[profile.{name}]"),
         Section::Unknown => "an unknown section".into(),
@@ -958,6 +976,7 @@ fn section_named(name: &str) -> Option<Section> {
         "keys" => Section::Keys,
         "shell" => Section::Shell,
         "shell_integration" => Section::ShellIntegration,
+        "graphics" => Section::Graphics,
         _ => {
             if let Some(profile) = name.strip_prefix("profile.") {
                 let profile = profile.trim();
@@ -1320,6 +1339,15 @@ fn shell_key(shell: &mut Shell, key: &str, v: &Value) -> Result<(), Problem> {
         "unix_tools" => shell.unix_tools = want_bool(v)?,
         "unix_aliases" => shell.unix_aliases = want_bool(v)?,
         "rusty_prompt" => shell.rusty_prompt = want_bool(v)?,
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
+fn graphics_key(g: &mut Graphics, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "enabled" => g.enabled = want_bool(v)?,
+        "memory_mb" => g.memory_mb = want_int(v, 1, 512)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())

@@ -296,7 +296,7 @@ impl Grid {
     /// First scrollback row (absolute) to rewrap on a resize: the newest `eager_rows`
     /// rows, moved back so that no logical line straddles the boundary, but never into
     /// the part that is already waiting.
-    fn eager_start(&self) -> u64 {
+    pub(super) fn eager_start(&self) -> u64 {
         let end = self.scrollback.end_abs();
         let floor = self.reflow_end.max(self.scrollback.first_abs()).min(end);
         let mut b = end.saturating_sub(self.eager_rows as u64).max(floor);
@@ -454,6 +454,7 @@ impl Grid {
         let view_abs =
             (!self.alt_active && self.display_offset > 0).then(|| end - self.display_offset as u64);
         let shell_marks = self.marks.take_range(from, to);
+        let image_anchors = self.image_anchors(from, to);
         let mut rf = Reflow::new(self.cols).with_marks(shell_marks);
         for abs in from..to {
             if !self.scrollback.get_abs(abs, &mut buf) {
@@ -491,6 +492,7 @@ impl Grid {
             })
             .collect();
         self.marks.insert_batch(from, batch);
+        self.image_remap(from, to, from + rf.out.len() as u64, image_anchors);
         self.prune_marks();
         self.reflow_end = from;
         if let Some(v) = view_abs {

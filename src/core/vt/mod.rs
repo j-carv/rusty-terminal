@@ -2,6 +2,7 @@
 
 mod cwd;
 pub(crate) use cwd::parse_file_url;
+mod graphics;
 pub mod handler;
 pub(crate) mod kitty;
 mod osc;

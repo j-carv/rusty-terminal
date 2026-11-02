@@ -14,7 +14,6 @@ const MAX_PENDING_CLIPBOARD: usize = 4;
 /// Upper bound for one REP; more would only re-scroll the same text.
 const MAX_REPEAT: usize = 65_535;
 
-const DA1_REPLY: &[u8] = b"\x1b[?62;22c";
 const DA2_REPLY: &[u8] = b"\x1b[>0;10;1c";
 const XTVERSION_REPLY: &[u8] = b"\x1bP>|rterm 0.1\x1b\\";
 
@@ -90,6 +89,7 @@ impl Perform for Grid {
             ([b'>'], b'u') => self.kitty_mut().push(params.raw(0)),
             ([b'<'], b'u') => self.kitty_mut().pop(params.arg(0, 1)),
             ([b'?'], b'u') => self.kitty_query(),
+            ([b'?'], b'S') => self.graphics_attribute_query(params),
             _ => {}
         }
     }
@@ -108,6 +108,30 @@ impl Perform for Grid {
             777 => self.osc_777(&params[1..]),
             _ => {}
         }
+    }
+
+    fn dcs_hook(&mut self, params: &Params, intermediates: &[u8], action: u8) {
+        self.graphics_dcs_hook(params, intermediates, action);
+    }
+
+    fn dcs_put(&mut self, byte: u8) {
+        self.gfx.sixel_put(byte);
+    }
+
+    fn dcs_unhook(&mut self) {
+        self.graphics_dcs_unhook();
+    }
+
+    fn apc_start(&mut self) {
+        self.gfx.apc_start();
+    }
+
+    fn apc_put(&mut self, byte: u8) {
+        self.gfx.apc_put(byte);
+    }
+
+    fn apc_end(&mut self, cancelled: bool) {
+        self.graphics_apc_end(cancelled);
     }
 }
 
@@ -162,7 +186,7 @@ impl Grid {
             b'S' if p.len() <= 1 => self.scroll_up(n),
             b'T' if p.len() <= 1 => self.scroll_down(n),
             b'b' => self.repeat_last(n),
-            b'c' if p.raw(0) == 0 => self.pending_responses.extend_from_slice(DA1_REPLY),
+            b'c' if p.raw(0) == 0 => self.primary_device_attributes(),
             b'g' => match p.raw(0) {
                 0 => self.clear_tab(),
                 3 => self.clear_all_tabs(),
@@ -231,12 +255,19 @@ impl Grid {
     }
 
     fn window_report(&mut self, ps: u16) {
-        let kind = match ps {
-            18 => 8,
-            19 => 9,
+        let (cw, ch) = self.gfx.cell_size();
+        let (kind, a, b) = match ps {
+            14 | 15 => (
+                if ps == 14 { 4 } else { 5 },
+                self.rows as u32 * ch,
+                self.cols as u32 * cw,
+            ),
+            16 => (6, ch, cw),
+            18 => (8, self.rows as u32, self.cols as u32),
+            19 => (9, self.rows as u32, self.cols as u32),
             _ => return,
         };
-        let reply = format!("\x1b[{kind};{};{}t", self.rows, self.cols);
+        let reply = format!("\x1b[{kind};{a};{b}t");
         self.pending_responses.extend_from_slice(reply.as_bytes());
     }
 

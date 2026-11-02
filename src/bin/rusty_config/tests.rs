@@ -400,7 +400,7 @@ fn navigation_between_sidebar_and_panel() {
     run(&mut app, "tab,j,j");
     assert_eq!(app.cats[app.cat].label(), "Window");
     run(&mut app, "l,end");
-    assert_eq!(app.sel, 3);
+    assert_eq!(app.sel, 5, "the Window page has six rows");
     run(&mut app, "home,left");
     // Rows 0 is a slider here, so left adjusts instead of leaving the panel.
     assert!(app.store.is_dirty());

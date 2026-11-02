@@ -1,0 +1,4 @@
+# A sixel image is placed at the cursor; the cursor ends at column 0 of the line below it
+# (6 pixel rows fit in one 16 px cell row at the default cell size). Text goes on after it.
+# size 20x4
+ab\ePq#1;2;100;0;0#1~~~~\e\\cd
