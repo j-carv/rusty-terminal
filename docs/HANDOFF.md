@@ -106,6 +106,8 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **UI.2 janela moderna** (Sonnet `high`): tema Rusty Dark padrão (+ Light), moldura própria (WM_NCCALCSIZE/NCHITTEST,
   botões desenhados, Snap Layouts via HTMAXBUTTON, DWM dinâmico), padding, scrollbar sobreposta, `[window] icon`,
   hot reload da config, `Ctrl+,` abre o `rusty-config`, flag `--cwd`; prints `ui-*.png`. Display 106/116.
+- **SI núcleo** (Sonnet `high`): marcas OSC 133 por linha absoluta (sobrevivem ao reflow), cwd por OSC 7/9;9, notificações
+  OSC 9, mouse 1016 (SGR-pixels) e 1015 (urxvt). Display 115.
 - **CFG rusty-config** (Sonnet `high`): TUI de configurações + schema + goldens + prints `config-tui-*.png`. Display 114/124.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
