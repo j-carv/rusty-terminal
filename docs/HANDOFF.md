@@ -217,6 +217,8 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **`main` atualizada (2026-11-02, pedido do usuário):** `main` foi avançada (fast-forward) até `3b4171f` = tudo da branch de integração
   `claude/rusty-terminal-handoff-5tehp2` (249 commits; gate completo verde em `c81b77c`, depois só docs). A partir daqui: trabalho novo na branch de integração
   (ou numa branch nova a partir da `main`), merge na `main` por fast-forward depois do gate verde; tags de release saem da `main`.
+- **TODO pequeno (bug de teste):** os testes `tests/window.rs`/`tests/tabs.rs` usam `ping.exe ... >nul)` dentro de `cmd /c "..."`; sob o Wine o `cmd`
+  cria um arquivo chamado `nul)` no diretório de trabalho (removido do repo em 2026-11-02). Trocar por `>nul )` ou `>NUL 2>&1 )` e adicionar `nul)` ao `.gitignore`.
 - **Estado em 2026-11-02 21:15 UTC (sessão 3):** branch de integração `claude/rusty-terminal-handoff-5tehp2` @ `c81b77c` com gate completo verde (15 passos): win32-input-mode, paridade Windows + crash log,
   imagens (kitty + sixel, GDI), Luau (motor, núcleo, docs, host Rust; `DEPS.md` com a linha do Luau), README pt/en, teste de abas/splits corrigido. `rterm.exe` 942.592 bytes (aviso 900 KiB, limite 1 MiB).
   **Em andamento (Haiku high, worktrees, sem push):** (a) prints finais `final-*.png` (`scripts/demo/final-shots.sh`); (b) `[graphics]` na config + schema e logo RUSTY em alta resolução no rusty-config (`res/rusty-logo.png`, `RUSTY_GRAPHICS=1`);
