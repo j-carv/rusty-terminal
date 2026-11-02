@@ -1083,3 +1083,58 @@ em `Z:\proc` + bytes privados + processos filho); filhos que escrevem no console
 Objetos GDI/USER de verdade só no Windows real (`cargo test --test stress_window opening_and_closing`).
 
 **Gate**: o núcleo roda ~45 s (debug, 4 threads) em cada alvo (a memória só é medida fora do Windows: a biblioteca instala o alocador próprio de `sys/alloc.rs` lá e o binário de teste não pode ter dois); a janela ~110 s sob o Wine (cada teste 4 a 15 s). `scripts/stress.sh` roda tudo em tamanho cheio.
+
+## Paridade Windows (scripts PowerShell, log de falhas, roteiro de validação)
+
+Objetivo: o gate e os benchmarks do Windows nativo fazem **os mesmos passos, limiares e saídas** que os `.sh` (Linux + Wine), para
+que a primeira sessão num Windows real só precise rodar `.\verify.ps1` e `.\scripts\bench.ps1`. Nada daqui roda neste container
+(sem `pwsh`): a garantia é estática (`scripts/check-ps1-parity.sh`, abaixo) e o roteiro manual é `docs/WINDOWS-CHECKLIST.md`.
+
+**Scripts (Windows PowerShell 5.1 e pwsh 7: sem ternário, `??`, `&&`/`||`; só ASCII; `$ErrorActionPreference = 'Stop'`; `$LASTEXITCODE`
+conferido; `exit` explícito no fim)**
+- `scripts/lib.ps1` (equivalente de `lib.sh`): milestone atual, limite de `ram-limits.txt`, pasta de release (`RTERM_TARGET` escolhe o alvo do
+  cargo, ex. `x86_64-pc-windows-gnu`; padrão `target\release`), `Invoke-Rterm` (stdout/stderr de um `.exe` GUI por redirecionamento do
+  `Start-Process`), estatísticas (mediana/p95 com os mesmos índices dos `awk`) e `Invoke-Step`/`Invoke-Logged` (log por passo em
+  `target\verify-logs\`, `PASS`/`FAIL` e a cauda do log, como o `step` do `verify.sh`; stderr de programa nativo não derruba o passo no 5.1).
+- `verify.ps1` (+ o da raiz, que repassa os argumentos): `build-release` (`cargo build --release --workspace`), `test`, `clippy`
+  (`--workspace --all-targets -- -D warnings`), `fmt`, `check-deps`, `check-ram`, `check-size`, `install-check` (Python, se houver; senão `SKIP`
+  com aviso) e `check-core-purity` (mesmo padrão `unsafe|windows|win32` + `#![forbid(unsafe_code)]`). Os passos só de Linux
+  (`build-native`, `test-native`, `clippy-native`: o duplicado do host, e `check-ps1-parity`) não existem aqui, porque o alvo nativo **é** o Windows.
+- `check-ram.ps1`: working set **absoluto** contra `ram-limits.txt` (sem o desconto da "janela vazia do Wine") e a mesma regra de **+10 %**
+  contra a última linha com Ambiente `windows` do `BENCHMARKS.md` (working set e private; só no cenário padrão `--measure-ram 2000`). Sem linha
+  `windows` ainda, só o limite vale; a primeira `bench.ps1` num Windows real cria a referência. `check-ram-splits.ps1` (4 abas x 2 painéis, chave
+  `M8-splits` de 25 600 KB), `check-size.ps1` (falha em 1 048 576, aviso em 921 600; `rusty-utils.exe` 1 572 864), `check-deps.ps1` (agora
+  também lê `utils/Cargo.toml`, como o `.sh`).
+- `bench.ps1` (linha `windows` no `BENCHMARKS.md`, mesmas colunas) + `bench-startup.ps1`, `bench-idle.ps1`, `bench-flood.ps1`,
+  `bench-latency.ps1` (a parte de latência do `bench.sh`/`keyecho.sh`: `keyecho.exe` + `keyinject.exe` compilados com o `rustc` do host a partir
+  de `scripts/demo/`, `SendInput` na janela em primeiro plano) e `stress.ps1` (`nucleo|janela|bugs|release|tudo`).
+- Diferenças que o Windows impõe: `FLOOD_KEYS='0'` desliga o teclado do `bench-flood` (o Windows não guarda variável de ambiente vazia; no `.sh`
+  é `FLOOD_KEYS=`); `install-check` pode ser pulado sem Python; as frases "limite do conhost do Wine" saem do texto; `screenshot.sh` (Xvfb/ImageMagick) não tem par.
+
+**Checador estático** (`scripts/check-ps1-parity.sh` -> `scripts/check-ps1-parity.rs`, só std, compilado com `rustc` em `target/check-ps1-parity/`;
+passo `check-ps1-parity` do `verify.sh`, ~2 s): todo `scripts/X.sh` tem `X.ps1`; os passos do `verify.sh` existem no `verify.ps1`, na mesma ordem e com
+os mesmos argumentos do cargo, RUSTFLAGS e padrão de pureza; limiares e argumentos numa tabela (`1048576`, `921600`, `1572864`, `110 / 100`,
+`--measure-ram 2000/5000/1200`, `IDLE_*`, `FLOOD_*`, `--test-threads=4/1`, ...), mais **todo número de 4+ dígitos e toda variável de ambiente
+(`RTERM_*`, `BENCH_*`, `FLOOD_*`, `IDLE_*`, `STARTUP_*`, `KEYECHO_*`, `EXE`, `RAM_ARGS`, `MILESTONE`)** do `.sh` precisam existir no(s) `.ps1`; o `.ps1` não pode
+repetir os limites de `ram-limits.txt`. Lint de sintaxe: ASCII, aspas, `{}` `()` `[]` balanceados (com `$( )` dentro de strings, here-strings,
+`<# #>`, `${var}`), sem bashismos (`fi`, `then`, `[[ ]]`, `$1`, `/dev/null`, `export`...) nem operadores do PowerShell 7 (`&&`, `||`, `??`, `?.`, ternário,
+`-Parallel`, `utf8NoBOM`...), `$ErrorActionPreference = 'Stop'`, `exit` explícito, `$LASTEXITCODE` depois de comando nativo (a menos que esteja dentro de
+`Invoke-Step`/`Invoke-Logged`), cmdlets conhecidos ou funções definidas (pega erro de digitação) e `lib.ps1` carregado quando usado. Um auto-teste com 14 trechos
+ruins roda antes de cada conferência (e mutações manuais nos scripts foram todas pegas: limiar trocado, passo removido, flag do cargo, `&&`, variável renomeada, padrão de pureza, `.ps1` ausente).
+Limite do checador: não executa PowerShell; confere estrutura, não semântica. Um cmdlet novo precisa entrar em `KNOWN_CMDLETS` depois de conferido.
+
+**Log de falhas** (`src/platform/crash.rs` + `src/sys/diag.rs`, `MessageBoxW`/`GetLocalTime`): o hook de pânico só é instalado nos modos de janela
+(`rterm.exe` normal com caixa de mensagem; `--measure-ram` sem caixa; `--headless`, `--screenshot` e os testes ficam com o comportamento padrão). Acrescenta a
+`%LOCALAPPDATA%\Rusty\crash.log` uma entrada com data/hora local, versão, thread, mensagem, `arquivo:linha` e os argumentos (sem backtrace), gira para
+`crash.log.old` (uma geração) acima de 256 KB, escreve também no stderr, mostra **uma** caixa com o caminho do log (pulada com `RTERM_NO_DIALOG=1`) e termina com
+**status 101** em vez de abortar (no release `panic = "abort"` ia para o "parou de funcionar" do sistema). `RTERM_TEST_PANIC=1` (oculta, sem documentação além daqui)
+faz uma thread entrar em pânico 0,5 s depois da partida. Testes: unidades em `crash.rs` (formato, criação da pasta, rotação) e `tests/crash_log.rs` sob o Wine (pânico no
+`rterm.exe` real: status 101, conteúdo do log, rotação de um log de 300 KB, segunda entrada acrescentada); a caixa foi vista num print sob Wine (OK) mas não tem teste automático.
+Custo: `rterm.exe` release **836 096 -> 847 360 bytes (+11 264)**, limite 1 048 576. Não cobre pânico de outros binários (`rusty-config`, `rusty-prompt`, `rusty-utils`).
+
+**Roteiro manual** (`docs/WINDOWS-CHECKLIST.md`, em português): preparação, `verify.ps1`/`bench.ps1`/`stress.ps1`, instalador (5.1 e 7), teclado/PSReadLine/win32-input-mode/AltGr/IME,
+vim/less/fzf/nvim/btop/lazygit/helix, janela/DPI misto/Snap Layouts/DWM, abas/splits/`ResizePseudoConsole`, mouse/clipboard/links, fontes, utilitários, log de falhas; cada item
+com id (`W-x.y`), resultado esperado e como reportar (issue `[windows] W-x.y`, `BLOCKED.md` para limitações do Windows).
+
+**Não validado**: nenhum `.ps1` foi executado (sem `pwsh` aqui). Riscos conhecidos para a primeira rodada: aspas do `--cmd` no `bench-flood.ps1`/`bench-latency.ps1`
+(escapadas com `\"`), `Start-Process -NoNewWindow` com o `.exe` GUI (redirecionamento de stdout/stderr), `install-check.py` com `autocrlf`, primeiro plano da janela no `SendInput`.

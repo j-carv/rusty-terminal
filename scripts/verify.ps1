@@ -1,34 +1,74 @@
-# Gate de todo commit (Windows nativo). Mesmos passos de verify.sh, na ordem do PLAN.md.
+# Gate de todo commit (Windows nativo). Mesmos passos de verify.sh, na mesma ordem; a conferencia
+# estatica entre os dois (scripts/check-ps1-parity.sh) roda no Linux. Windows PowerShell 5.1 e pwsh 7.
+#
+# Env: RTERM_TARGET (ex.: x86_64-pc-windows-gnu; padrao: o alvo do host, normalmente MSVC),
+#      EXE, MILESTONE, RAM_ARGS (repassados a check-ram.ps1 / check-size.ps1).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$PSScriptRoot\lib.ps1"
+
+# Mesmas flags em todos os passos para reaproveitar o cache do target\.
 $env:RUSTFLAGS = '-D warnings'
 
-$failed = @()
-function Invoke-Step([string]$Name, [scriptblock]$Body) {
-    $global:LASTEXITCODE = 0
-    try { & $Body } catch { Write-Host $_; $global:LASTEXITCODE = 1 }
-    if ($LASTEXITCODE -eq 0) { Write-Host "PASS  $Name" }
-    else { Write-Host "FAIL  $Name"; $script:failed += $Name }
+$global:RtermLogDir = "$root\target\verify-logs"
+New-Item -ItemType Directory -Force -Path $global:RtermLogDir | Out-Null
+$global:RtermFailed = @()
+
+$targetArgs = @()
+if ($env:RTERM_TARGET) { $targetArgs = @('--target', $env:RTERM_TARGET) }
+
+# Python (so para scripts/install-check.py); '' se nao houver um que funcione.
+function Find-Python {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        foreach ($c in @('python3', 'python', 'py')) {
+            $cmd = Get-Command $c -ErrorAction SilentlyContinue
+            if (-not $cmd) { continue }
+            & $cmd.Source -I -c 'import sys' 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { return $cmd.Source }
+        }
+    } finally { $ErrorActionPreference = $saved }
+    return ''
 }
 
-Invoke-Step 'build-release' { cargo build --release }
-Invoke-Step 'test' { cargo test }
-Invoke-Step 'clippy' { cargo clippy --all-targets -- -D warnings }
-Invoke-Step 'fmt' { cargo fmt --check }
+# src/core nao pode ter `unsafe` nem referencias a Win32/Windows, e mod.rs proibe unsafe.
+function Test-CorePurity {
+    $hits = @(Get-ChildItem -Path "$root\src\core" -Recurse -File | Select-String -Pattern '\b(unsafe|windows|win32)\b')
+    if ($hits.Count -gt 0) {
+        $hits | ForEach-Object { Write-Host $_ }
+        Write-Host 'src/core contem unsafe ou referencia a Windows/Win32'
+        $global:LASTEXITCODE = 1
+        return
+    }
+    if (-not (Select-String -Path "$root\src\core\mod.rs" -Pattern '^#!\[forbid\(unsafe_code\)\]' -Quiet)) {
+        Write-Host 'src/core/mod.rs sem #![forbid(unsafe_code)]'
+        $global:LASTEXITCODE = 1
+    }
+}
+
+# (a) build sem warnings (workspace: o terminal e os comandos Unix em utils\)
+Invoke-Step 'build-release' { cargo build --release --workspace @targetArgs }
+# (b) testes: nucleo + golden + janela (o alvo Windows e o nativo aqui)
+Invoke-Step 'test' { cargo test --workspace @targetArgs }
+# (c) clippy
+Invoke-Step 'clippy' { cargo clippy --workspace --all-targets @targetArgs -- -D warnings }
+Invoke-Step 'fmt' { cargo fmt --all --check }
+# (d) a (f) politicas do projeto
 Invoke-Step 'check-deps' { & "$PSScriptRoot\check-deps.ps1" }
 Invoke-Step 'check-ram' { & "$PSScriptRoot\check-ram.ps1" }
-Invoke-Step 'check-size' {
-    $size = (Get-Item "$root\target\release\rterm.exe").Length
-    Write-Host "check-size: $size bytes (limite < 1048576)"
-    if ($size -ge 1048576) { $global:LASTEXITCODE = 1 }
+Invoke-Step 'check-size' { & "$PSScriptRoot\check-size.ps1" }
+# (f2) instaladores: conferencia estatica (precisa de Python; sem ele o passo e pulado com aviso)
+Invoke-Step 'install-check' {
+    $py = Find-Python
+    if (-not $py) { Write-Host 'install-check: SKIP (Python nao encontrado; instale para rodar scripts\install-check.py)' }
+    else { & $py -I "$PSScriptRoot\install-check.py" }
 }
-Invoke-Step 'check-core-purity' {
-    $hits = Select-String -Path "$root\src\core\*.rs", "$root\src\core\vt\*.rs" -Pattern '\b(unsafe|windows|win32)\b' -CaseSensitive:$false
-    if ($hits) { $hits | ForEach-Object { Write-Host $_ }; $global:LASTEXITCODE = 1 }
-}
+# (g) pureza do nucleo
+Invoke-Step 'check-core-purity' { Test-CorePurity }
 
 Write-Host ''
-if ($failed.Count -eq 0) { Write-Host 'VERIFY: PASS'; exit 0 }
-Write-Host "VERIFY: FAIL ($($failed -join ' '))"
+if ($global:RtermFailed.Count -eq 0) { Write-Host 'VERIFY: PASS'; exit 0 }
+Write-Host "VERIFY: FAIL ($($global:RtermFailed -join ' '))"
 exit 1

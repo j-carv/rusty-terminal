@@ -1,0 +1,238 @@
+# Validação manual no Windows real
+
+Tudo o que foi escrito e testado no container Linux (cross-compile + Wine 9) mas que **só um Windows de verdade
+consegue provar**. Este roteiro reúne, num lugar só, cada "validar no Windows real" espalhado por `HANDOFF.md`,
+`PROGRESS.md`, `BLOCKED.md`, `docs/DESIGN.md`, `docs/INSTALL.md` e `docs/UNIX.md`.
+
+Quem executa: uma pessoa, numa máquina com **Windows 10 1809 ou mais novo (ou Windows 11)**. Tempo estimado: 1 a 2 horas
+para os blocos 1 a 3 (gate, RAM, latência), mais uma tarde para os blocos 4 a 11 (uso real). Nada aqui exige internet
+além de instalar as ferramentas listadas na seção "Antes de começar".
+
+## Antes de começar
+
+| Item | Para quê | Como conferir |
+| --- | --- | --- |
+| Windows 10 1809+ ou Windows 11 | ConPTY (`CreatePseudoConsole`) só existe a partir do 1809 | `winver` |
+| Rust estável (rustup) | compilar | `rustc --version` |
+| Alvo MSVC (Visual Studio Build Tools, carga "Desenvolvimento para desktop com C++") **ou** alvo GNU (MinGW-w64 no PATH) | o link final | `cargo build --release` termina sem erro de linker |
+| Windows PowerShell 5.1 (já vem no Windows) **e** PowerShell 7 (`pwsh`) | os `.ps1` precisam rodar nos dois | `$PSVersionTable.PSVersion` em cada um |
+| Git | o `rusty-prompt` e o `verify.ps1` usam `git` | `git --version` |
+| Python 3 (opcional) | o passo `install-check` do `verify.ps1` (sem ele o passo é pulado com aviso) | `python --version` |
+| Programas de terceiros que você já usa: vim, less (GNU), fzf, nvim, btop, lazygit, helix | blocos 5 e 6 | os que faltarem ficam "não testado" |
+| Um segundo monitor com escala diferente (ex.: 100 % e 150 %) | DPI misto | Configurações > Sistema > Tela |
+| Um IME japonês ou chinês instalado (Configurações > Hora e idioma > Idioma) | bloco 4 | ícone de idioma na bandeja |
+
+Regras do projeto (CLAUDE.md): nunca suba `scripts/ram-limits.txt`, nunca enfraqueça um teste para o gate passar. Se algo
+falhar aqui, **registre; não "conserte" afrouxando o limite**.
+
+## 0. Preparar o terminal de testes
+
+Abra o **Windows PowerShell 5.1** (não o Rusty) na raiz do repositório.
+
+```powershell
+git status                                   # árvore limpa
+cargo build --release --workspace            # alvo MSVC (padrão do host)
+# ou, com MinGW:  $env:RTERM_TARGET = 'x86_64-pc-windows-gnu'; cargo build --release --workspace --target x86_64-pc-windows-gnu
+```
+
+`$env:RTERM_TARGET` vale para todos os scripts abaixo (eles procuram o `.exe` em `target\<alvo>\release`; sem a variável,
+em `target\release`). `$env:EXE` aponta para outro `rterm.exe`.
+
+Repita os blocos 1 a 3 depois no **PowerShell 7** (`pwsh`) para provar a compatibilidade dos dois.
+
+## 1. O gate nativo (`verify.ps1`)
+
+```powershell
+.\verify.ps1
+```
+
+| Id | Passo | Resultado esperado | Se falhar |
+| --- | --- | --- | --- |
+| W-1.1 | `.\verify.ps1` do início ao fim | termina com `VERIFY: PASS`; passos `build-release test clippy fmt check-deps check-ram check-size install-check check-core-purity` todos `PASS`; logs em `target\verify-logs\<passo>.log` | anexe o log do passo que deu `FAIL` |
+| W-1.2 | passo `test` | verde. É a primeira vez que `tests/pty_conpty.rs`, `tests/pty_headless.rs`, `tests/window.rs`, `tests/keyboard_e2e.rs`, `tests/splits.rs`, `tests/tabs.rs`, `tests/shell_ui.rs`, `tests/stress_window.rs` rodam num ConPTY e num desktop reais. Sob o Wine eles têm desvios (`BLOCKED.md`, entradas M1/M12: `>CON`, `E_NOTIMPL` no resize); aqui devem usar o caminho **simples** (`cmd /c echo marker123`) e exigir sucesso no `ResizePseudoConsole` | reporte o teste e o texto da falha; é provável bug do Wine-workaround |
+| W-1.3 | passo `check-ram` | `working_set` **absoluto** < 10240 KB (sem desconto de "janela vazia") e, quando houver linha `windows` em `BENCHMARKS.md`, sem subir mais de 10 % em working set nem em private | anexe a linha `check-ram:` impressa |
+| W-1.4 | passo `check-size` | `rterm.exe` < 1 048 576 bytes (aviso, sem falha, acima de 921 600) e `rusty-utils.exe` < 1 572 864. O alvo MSVC pode dar tamanho diferente do GNU: anote os dois se testar ambos | reporte o tamanho exato |
+| W-1.5 | passo `install-check` | `PASS` (ou `SKIP` sem Python). Confere `.lnk`, `.reg` e o texto do `install.ps1` byte a byte; com `git config core.autocrlf true` os `.reg`/`.ps1` podem virar CRLF e o passo falhar: se for o caso, reporte (é problema do checador, não do instalador) | anexe a saída |
+| W-1.6 | `.\verify.ps1` no PowerShell 7 | mesmo resultado de W-1.1 | diferença entre 5.1 e 7 = bug do script |
+| W-1.7 | `.\scripts\check-ram-splits.ps1` | 4 abas x 2 painéis: working set absoluto < 25 600 KB (≈ 2,1 MB por sessão no Wine) | anexe a linha `check-ram:` |
+
+## 2. Memória, latência e fluidez (`bench.ps1`)
+
+```powershell
+.\scripts\bench.ps1        # acrescenta uma linha "windows" ao BENCHMARKS.md
+.\scripts\bench-startup.ps1; .\scripts\bench-idle.ps1; .\scripts\bench-flood.ps1; .\scripts\bench-latency.ps1
+```
+
+Não mexa no teclado nem no mouse durante `bench-latency.ps1`/`bench-flood.ps1` (a janela do Rusty precisa ficar em primeiro
+plano para o `SendInput`).
+
+| Id | Medida | Meta (PLAN.md) | Observação |
+| --- | --- | --- | --- |
+| W-2.1 | RAM ociosa, 1 aba (`working_set_kb`, `private_kb`) | **< 10 MB** de working set absoluto | Wine mostra ~4,3 MB próprios + ~22,7 MB de piso do Wine; aqui o número é direto. Se passar de 10 MB, `BLOCKED.md` ([M3]) precisa de decisão humana: não suba o limite |
+| W-2.2 | RAM 4 abas x 2 painéis | **< 25 MB** | `check-ram-splits.ps1` |
+| W-2.3 | Startup (`main` até o 1º `WM_PAINT`), mediana de 15 | **< 50 ms** (Wine: 68 ms, dos quais 43 ms são user32/X11) | `bench-startup.ps1` imprime as fases; anexe a saída |
+| W-2.4 | Latência tecla-pixel | **< 10 ms** (Wine: 1,8 ms, quase só pipes) | `bench-latency.ps1` (`RTERM_LATENCY_LOG=1`); conhost do Windows 10 antigo pode ser mais lento que o OpenConsole do Windows 11 |
+| W-2.5 | `type` de 100 MB sem travar a UI | ping da UI máx. < 50 ms, espera máxima de tecla < 20 ms, sem "Não está respondendo" | `bench-flood.ps1`; o conhost do Windows é bem mais rápido que o do Wine (22 MB/s lá): registre o MB/s |
+| W-2.6 | CPU ociosa sem foco | `bench-idle.ps1` termina sem `FALHOU` (≤ 2 mensagens/s, 0 `WM_TIMER`); Gerenciador de Tarefas ≈ 0 % de CPU com a janela ociosa e sem foco por 1 minuto | o Windows real tem mensagens de sistema que o Wine não tem: se falhar, anexe `target\bench\idle.err` |
+| W-2.7 | Pico de memória na enxurrada | volta perto da linha base ao fim | `peak_working_set_kb` na saída de `bench-flood.ps1` |
+| W-2.8 | Estresse completo | `.\scripts\stress.ps1` termina em `STRESS: PASS`. Aqui `GetGuiResources` e `GetProcessHandleCount` **funcionam**: `cargo test --test stress_window opening_and_closing` confere ±5 objetos GDI/USER e ±10 handles depois de abrir e fechar abas/splits em laço | vazamento de `HBITMAP`/`HFONT` só aparece aqui |
+| W-2.9 | Bugs conhecidos | `.\scripts\stress.ps1 bugs`: `WM_DPICHANGED` com `lParam = 0`, colar 5 MiB (a UI fica surda 4 a 8 s sob o Wine), sem `catch_unwind` (PROGRESS.md, "M12"). Anote se o Windows real reproduz | informativo |
+
+Depois de rodar o `bench.ps1`, **não commite** o `BENCHMARKS.md` sem avisar: a linha `windows` vira a referência dos 10 % do `check-ram.ps1`.
+
+## 3. Instalação (`install.ps1` / `uninstall.ps1`)
+
+Rode em **Windows PowerShell 5.1** e depois em **pwsh 7**, duas vezes cada (o script é idempotente). Pode precisar de
+`Set-ExecutionPolicy -Scope Process Bypass`.
+
+```powershell
+.\scripts\install.ps1 -Desktop -AddToPath -PromptProfile
+.\scripts\install.ps1 -Icon forged         # troca o ícone do atalho e do menu de contexto
+.\scripts\uninstall.ps1
+```
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-3.1 | `install.ps1` duas vezes em 5.1 e em 7 | sem erro; `%LOCALAPPDATA%\Programs\Rusty\` com `rterm.exe`, `rusty-config.exe`, `uninstall.ps1`, `bin\` (utilitários Unix + `rusty-prompt.exe`) e `shell\rusty-init.ps1` |
+| W-3.2 | Menu Iniciar > "Rusty" | abre o Rusty. O `.lnk` é escrito byte a byte **sem `LinkTargetIDList`**: o Shell deve aceitá-lo. Se reclamar ("o atalho é inválido"), a correção é acrescentar o `LinkTargetIDList` (`docs/INSTALL.md`) |
+| W-3.3 | Fixar na barra de tarefas | ícone e destino certos em Propriedades; Win+número abre |
+| W-3.4 | Ícones | `rterm.exe` no Explorer (todos os tamanhos 16 a 256), barra de tarefas, Alt+Tab, título; `-Icon forged` mostra o ícone "forjado" (índice 1). Se o ícone PNG de 256 px não aparecer em Windows muito antigo, `PROGRESS.md` (M12.5) propõe usar `dib()` |
+| W-3.5 | "Open in Rusty" (clique direito) | aparece em pasta, no fundo de uma pasta e num disco (`C:\`); abre o shell no diretório certo, inclusive com espaços, `%` e acentos no caminho |
+| W-3.6 | `-AddToPath` | numa **nova** sessão `rterm` e `ls` (utilitário Unix) são encontrados; `uninstall.ps1` remove só as entradas do Rusty do PATH |
+| W-3.7 | `-PromptProfile` em pwsh e em 5.1 (perfil inexistente, vazio, com acentos, com o bloco já presente) | bloco marcado inserido uma vez; `uninstall.ps1` devolve o perfil como estava |
+| W-3.8 | Propriedades do `rterm.exe` > Detalhes | versão 0.1.0; manifesto com DPI per-monitor v2 e página de código UTF-8 (`tests/resources.rs` só prova isso sob o loader do Wine) |
+| W-3.9 | Build com `x86_64-pc-windows-msvc` e `link.exe` | os recursos (`build/rsrc.rs` gera um objeto COFF à mão) aparecem no `.exe` MSVC como no GNU |
+| W-3.10 | Atalho de teclado no `Rusty.lnk` | Ctrl+Alt+T (ou outro) abre o Rusty |
+| W-3.11 | Terminal padrão do Windows 11 | **não** dá para ser o padrão sem COM (`docs/INSTALL.md`): confirme que o Windows Terminal continua intacto e o Rusty convive |
+
+## 4. Teclado, PSReadLine e IME
+
+Abra o Rusty (`rterm.exe`) com o shell padrão (pwsh, senão powershell, senão cmd).
+
+| Id | Passo | Resultado esperado | Onde está documentado |
+| --- | --- | --- | --- |
+| W-4.1 | Digitar texto, acentos (`é ç ã`), Backspace, Enter, Tab, setas, Home/End, Del, PgUp/PgDn, F1 a F12 | tudo chega ao shell certo | HANDOFF "M4"; 134 casos sob Wine em `scripts/demo/check-keys.sh` |
+| W-4.2 | **PSReadLine**: histórico (↑/↓), `Ctrl+R`, predição inline (cor cinza + `→` aceita), `Ctrl+Space` (menu de completar), `F2`, `Ctrl+Left/Right` por palavra, `Alt+.` | sem bytes soltos na tela; predição colorida certa; menu de completar abre e seleciona | HANDOFF "M12 / Compatibilidade de PowerShell" |
+| W-4.3 | **win32-input-mode** (`CSI ? 9001 h`, DECSET que o PSReadLine/ConPTY usa): quando a implementação existir (frente "win32-input-mode + PSReadLine" em `HANDOFF.md`), conferir `Ctrl+Shift+setas`, `Alt+tecla`, `Shift+Enter`, `Ctrl+Enter`, repetição de tecla, soltar tecla | teclas combinadas chegam ao PSReadLine com a tecla virtual correta | HANDOFF "Subagentes rodando agora" |
+| W-4.4 | `Clear-Host`, `cls`, `Ctrl+L` | tela limpa; scrollback preservado como no Windows Terminal | HANDOFF "M12" |
+| W-4.5 | `Ctrl+C` com seleção (copia) e sem seleção (envia `^C`: interrompe `ping -t 127.0.0.1`) | os dois comportamentos | PROGRESS M5 |
+| W-4.6 | **AltGr** (teclado ABNT2/ISO: `AltGr+Q`, `AltGr+E`, `AltGr+2`, `€`; teclado alemão `AltGr+Q` = `@`) | o caractere correto, **sem** ESC na frente (AltGr = Ctrl+Alt que gera texto) | PROGRESS M4 |
+| W-4.7 | Teclas mortas (ABNT2: `~` + `a` = `ã`, `´` + `e`, `^` + espaço) | composição certa, sem caractere duplicado | PROGRESS M4 |
+| W-4.8 | **IME** japonês/chinês: Win+Espaço, digitar `nihongo` | a composição aparece **na célula do cursor** (e na caixa de busca `Ctrl+Shift+F`), janela de candidatos ao lado, `Enter` confirma, `Esc` cancela e **não** fecha nada; sem `WM_IME_CHAR` duplicado. Lacuna conhecida: a fonte da composição é a padrão do IME | PROGRESS M4.5 e M6 |
+| W-4.9 | Numpad com NumLock ligado/desligado | dígitos / Insert, Home, ... conforme o estado | BLOCKED [M4] item 4 |
+| W-4.10 | `Alt` solto depois de um atalho (`Alt+C` da busca) | não abre o menu do sistema | PROGRESS M6 |
+| W-4.11 | Ponteiro do mouse some ao digitar e volta ao mover | sim; clique não precisa trazê-lo de volta (M5 trata) | PROGRESS M4.6 |
+| W-4.12 | `keyecho.exe` no modo bytes: `rustc scripts\demo\keyecho.rs`, `rterm.exe --cmd "keyecho.exe relatorio.txt"` e apertar seta, Esc, Ctrl+Espaço, Backspace, Alt+a | **bytes** `1B 5B 41` para ↑, `1B` para Esc, `00` para Ctrl+Espaço, `7F` para Backspace, `1B 61` para Alt+a (o conhost do Wine perdia o ESC; o do Windows não deve) | BLOCKED [M4] item 1 |
+| W-4.13 | `Ctrl+C` (0x03) com `ENABLE_PROCESSED_INPUT` desligado (keyecho) | é só um caractere, **não** mata o programa nem a janela (o Wine mata) | BLOCKED [M4] item 2 |
+| W-4.14 | Emoji digitado pelo painel de emoji (Win+.) | chega como UTF-8 (4 bytes), sem cortar o par substituto (o `SendInput` do Wine não gerava `WM_CHAR`) | BLOCKED [M4] item 3 |
+| W-4.15 | Colar texto de várias linhas (`Ctrl+V`/`Ctrl+Shift+V`) no PSReadLine | cola com colchetes (`?2004`) sem executar linha a linha | PROGRESS M6 |
+
+## 5. Programas de tela cheia (TUI)
+
+Nada de terceiros foi executado no container (política do ambiente): este é o primeiro teste de verdade.
+
+| Id | Programa | O que fazer | Resultado esperado |
+| --- | --- | --- | --- |
+| W-5.1 | **vim** (ou gvim -v / vim do Git para Windows) | abrir um arquivo grande; `:set mouse=a`; rolar com a roda; selecionar com o mouse; `:q` | tela alternativa entra e sai sem sujar o scrollback; cores 256/24 bits; cursor muda de forma (bloco/barra por modo) |
+| W-5.2 | **less** (GNU) e `less` do `rusty-utils` | `less arquivo` com `/busca`, `n`, `N`, PgUp/PgDn, `q`; o do Rusty também com `-S -N -R` | rolagem correta; ao sair o shell volta limpo. O `less` próprio usa o modo bruto do console (`CONIN$`), só lógica testada |
+| W-5.3 | **fzf** | `Get-ChildItem -Recurse \| fzf` e `Ctrl+R` do PSReadLine integrado | lista interativa, preview, seleção com setas, sem lixo de ESC |
+| W-5.4 | **nvim** | abrir; `:checkhealth`; terminal embutido `:terminal`; mouse | truecolor, cursor shape, focus events (`?1004`), bracketed paste |
+| W-5.5 | **btop** | executar | gráficos com caracteres Braille e blocos redesenhados (o Rusty desenha 587 caracteres nativamente: `[font] builtin_glyphs = true`); sem flicker; atualização a cada segundo sem CPU alta |
+| W-5.6 | **lazygit** | abrir num repo; navegar painéis; abrir diff | bordas de caixa contínuas (sem emendas entre linhas), cores certas, mouse |
+| W-5.7 | **helix** (`hx`) | abrir, modo seleção, `:` comandos | cores 24 bits, estilos de cursor, modificadores `Ctrl+Shift+...` (depende do win32-input-mode / kitty keyboard) |
+| W-5.8 | `rusty-config` (`Ctrl+,` ou `rconfig`/`/config`) | navegar as 10 categorias, trocar tema, capturar um atalho, buscar | sem a saída embaralhada vista sob o Wine (`BLOCKED.md` [CFG]); alterações salvas no INI e **recarregadas ao vivo** na janela |
+| W-5.9 | Links e marcas | `ls --hyperlink`, `Ctrl+clique` em URL, em `file:` e em `caminho:linha:col` (com `[shell] editor = "code -g {path}:{line}:{col}"`) | abre navegador/pasta/editor; `Ctrl` solto tira o realce; sem Ctrl o clique é normal; com programa que usa o mouse, `Ctrl+Shift` |
+| W-5.10 | **yazi** (prévia de imagem) e **chafa** / `icat` (protocolo gráfico do kitty e sixel; `chafa -f kitty img.png` e `chafa -f sixels img.png`) | quando a frente "kitty graphics/sixel" estiver no ramo (ver HANDOFF, pergunta sobre imagens): abrir uma pasta com PNG/JPG no yazi; rodar `chafa` nos dois formatos | a imagem aparece no tamanho e na célula certos, sem lixo de ESC/APC; rolar ou limpar a tela apaga a imagem; sem a frente, o programa recai em blocos Unicode (`chafa -f symbols`) e nada quebra. Medir a RAM com uma imagem na tela (continua < 10 MB) |
+
+## 6. Janela, DPI e DWM (`docs/DESIGN.md`, seção 7)
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-6.1 | **Snap Layouts**: passar o mouse sobre o botão de maximizar (Windows 11) e `Win+Z` | a grade de layouts aparece; clicar numa célula encaixa a janela; os glifos continuam certos |
+| W-6.2 | **Sombra, contorno de 1 px e cantos arredondados** (Windows 11) com a moldura própria | presentes com a janela restaurada; ao maximizar não há folga nem faixa preta nas bordas, com a barra de tarefas embaixo, em cima, à esquerda e **oculta automaticamente** (compensação de 1 px) |
+| W-6.3 | Extensão de 1 px no topo (vidro DWM) | não aparece como linha estranha; senão, `PROGRESS.md` UI.2 diz onde ajustar |
+| W-6.4 | Menu de clique direito na faixa (menu do sistema) e menu do botão "+" | seguem o tema escuro (`SetPreferredAppMode`, uxtheme ordinal 135, se `DWMWA_USE_IMMERSIVE_DARK_MODE` sozinho não bastar); título correto na barra de tarefas e no Alt+Tab |
+| W-6.5 | Aero Snap e arrasto | arrastar a faixa encaixa nas bordas; duplo clique maximiza/restaura; arrastar a janela maximizada pela faixa restaura sob o ponteiro; arrastar a aba para fora da faixa **não faz nada** (de propósito) |
+| W-6.6 | **DPI misto**: mover a janela entre monitores de 100 % e 150 %/200 % | faixa, fonte, padding, ponto e sino das abas refeitos **sem borrar** (`WM_DPICHANGED`); testar também 125 % |
+| W-6.7 | Bordas de redimensionar | 6 px acertam no topo (por cima da margem de 4 px); cantos funcionam; botões de legenda continuam clicáveis |
+| W-6.8 | **ClearType** | texto das abas e do terminal nítido, sem franjas de cor sobre o polegar da scrollbar |
+| W-6.9 | Contraste das paletas Rusty Dark/Light/campbell | legível num monitor de verdade, em ambiente claro e escuro |
+| W-6.10 | Glifos dos botões | Segoe Fluent Icons (Win 11) ou Segoe MDL2 Assets (Win 10) nos botões; fallback desenhado sem as duas fontes; alinhamento vertical nos 4 DPIs |
+| W-6.11 | `FlashWindowEx` | com a janela sem foco, uma notificação (OSC 9/777) pisca o botão laranja na barra; para ao ativar a janela |
+| W-6.12 | Cursor | `IDC_SIZEWE`/`IDC_SIZENS` sobre divisórias; `IDC_HAND` sobre link com Ctrl |
+| W-6.13 | `WM_GETICON` | ícone certo no Alt+Tab e na barra |
+
+## 7. Abas, splits e ConPTY
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-7.1 | Abrir 4 abas (`Ctrl+Shift+T`), abas de perfil (ações `new_tab_profile_N` em `[keys]`, sem atalho padrão; ex.: `ctrl+shift+1 = new_tab_profile_1` com um perfil pwsh e outro cmd), fechar (`Ctrl+Shift+W`), reordenar (`Ctrl+Shift+PgUp/PgDn`), `Ctrl+Alt+1..9` | cada aba com seu shell; título e cwd por OSC 7/9;9; nova aba no cwd |
+| W-7.2 | **ResizePseudoConsole**: dividir em painéis (`Alt+Shift++` / `Alt+Shift+-`), arrastar a divisória, redimensionar a janela, maximizar | `dir`/`Get-ChildItem`/`vim` redesenham no novo tamanho em **cada painel** (o Wine devolve `E_NOTIMPL`, aqui precisa funcionar); `$Host.UI.RawUI.WindowSize` do pwsh acompanha |
+| W-7.3 | Roda do mouse no painel sob o ponteiro com o foco em outro | rola o painel sob o ponteiro |
+| W-7.4 | Anel de foco e divisória nos 4 DPIs | 1/1/2/2 px e 2/3/3/4 px |
+| W-7.5 | `Alt+setas` com um painel só | o programa recebe a tecla |
+| W-7.6 | vim/less/fzf num painel sem foco; clicar nele | recebe foco (`?1004`) |
+| W-7.7 | Fechar o processo filho por fora (`taskkill /f /im ping.exe`) | aba/painel fecha, sem travar; último filho encerra a janela com sucesso |
+| W-7.8 | Cada painel com pwsh/powershell de verdade | cwd correto ao dividir (OSC 7/9;9) |
+| W-7.9 | Marcas OSC 133 (`rusty-init.ps1`) | navegação entre prompts funciona; **versões antigas do conhost descartam as marcas**: anote o build do Windows (`winver`) |
+| W-7.10 | Filho que escreve muito (`cmd /c type arquivo_grande`) com a janela minimizada e depois restaurada | sem travar, sem estourar memória |
+
+## 8. Mouse, seleção e clipboard
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-8.1 | Arrastar seleciona e destaca; duplo clique = palavra; triplo = linha; `Alt`+arrastar = bloco; `Shift`+clique estende | como no Windows Terminal |
+| W-8.2 | `Ctrl+C`/`Ctrl+V` inteligentes e clique direito | copiar se há seleção; colar; clique direito cola/copia conforme a config |
+| W-8.3 | Clipboard com Unicode (`ação 日本語 😀`), com CRLF, com 5 MiB | texto idêntico ao colar no Bloco de Notas; nada trava a UI (bug conhecido do colar grande, W-2.9) |
+| W-8.4 | OSC 52 (`printf '\e]52;c;SGVsbG8=\a'` num shell que tenha printf, ou `[Console]::Write("`e]52;c;SGVsbG8=`a")`) | escrita liberada coloca "Hello" no clipboard; leitura (`?`) negada |
+| W-8.5 | Programas com rastreio de mouse (vim `:set mouse=a`, htop-like) | recebem cliques e roda (botões 64 a 67); `Shift` força seleção local |
+| W-8.6 | Roda do mouse | rola o scrollback; na tela alternativa vira setas; roda de alta resolução (touchpad) acumula |
+| W-8.7 | `ShellExecuteW` de `http`, `mailto`, `file:` pelos links | abre o programa padrão certo |
+| W-8.8 | Busca (`Ctrl+Shift+F`) com scrollback de 100 mil linhas e com `cat` de um arquivo grande ao fundo | contagem em fatias, UI responsiva |
+
+## 9. Fontes e glifos
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-9.1 | Fonte primária **Cascadia Mono** (padrão se instalada) | cobre Powerline e símbolos |
+| W-9.2 | `echo "❯ ⇡ ⇣ ✓ ✗ ★ ≡"` | vêm do Segoe UI Symbol |
+| W-9.3 | Emoji `😀 🚀` | Segoe UI Emoji monocromático, sem recorte cortando o glifo (plano suplementar presumido) |
+| W-9.4 | CJK `日本語 中文 한국어` | Yu Gothic UI / Microsoft YaHei UI / Malgun Gothic / MS Gothic |
+| W-9.5 | **Nerd Fonts** ("... Nerd Font Mono" e "Propo" instaladas; nome curto "NF") | ícones do `rusty-prompt` (tema powerline) alinhados |
+| W-9.6 | `[font] fallback = "<família localizada>"` | respeita nomes localizados |
+| W-9.7 | DPI 125/150/200 % | altura e encolhimento por glifo certos |
+| W-9.8 | Glifos nativos (caixa U+2500, blocos, Braille, sextantes, Powerline) | emendas contínuas em todos os DPIs, comparar com `[font] builtin_glyphs = false` |
+| W-9.9 | `GetTextFaceW` | devolve exatamente o nome pedido para cada família da cadeia (famílias que o mapeador renomeia são ignoradas) |
+
+## 10. Utilitários Unix (`rusty-utils`)
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-10.1 | Hard links de `ls.exe`, `grep.exe`... em `bin\` (fallback copia) | existem e funcionam; `rusty-unix.ps1` sobrescreve os aliases do pwsh (`ls`, `cat`...) via `-Command ". 'rusty-unix.ps1'"` |
+| W-10.2 | Latência de `ls -R`, `find`, `du` em pasta grande | custo de `stat` maior que no Linux (PROGRESS M13): anote o tempo |
+| W-10.3 | `less` próprio | modo bruto do console, `q` restaura o modo |
+| W-10.4 | `rusty-prompt` | ~12 ms num repositório de 30 mil arquivos; temas rusty/powerline/minimal; `rusty-init.ps1` nunca rodou num pwsh: observe erros ao carregar |
+
+## 11. Robustez e log de falhas
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-11.1 | **Log de pânico**: `$env:RTERM_TEST_PANIC = '1'; $env:RTERM_NO_DIALOG = '1'; .\target\release\rterm.exe` (use `Remove-Item Env:\RTERM_TEST_PANIC` depois) | a janela fecha sozinha em ~0,5 s com código de saída 101; `%LOCALAPPDATA%\Rusty\crash.log` ganha um bloco com data/hora, versão, thread, a mensagem `RTERM_TEST_PANIC`, o arquivo:linha e os argumentos |
+| W-11.2 | O mesmo **sem** `RTERM_NO_DIALOG` | aparece uma caixa de mensagem com o caminho do `crash.log`; o processo só sai depois do OK |
+| W-11.3 | Rotação | `crash.log` > ~256 KB vira `crash.log.old` (um só) |
+| W-11.4 | `--headless`, `--screenshot` | **não** mostram caixa de mensagem mesmo em pânico (só a mensagem em stderr) |
+| W-11.5 | Sem vazamento: abrir/fechar 50 abas e splits em laço | `opening_and_closing` verde (W-2.8); Gerenciador de Tarefas: handles e objetos GDI/USER estáveis |
+| W-11.6 | Hot reload do `config.ini` com valor inválido | rejeita e mantém o último válido; nenhum timer ligado em repouso |
+| W-11.7 | Janela ociosa e sem foco | nenhum timer rodando (`RTERM_PERF_LOG=1`, W-2.6) |
+
+## Como reportar
+
+1. **Item que passou**: marque `OK` na coluna do seu exemplar desta tabela (copie o arquivo para `docs/WINDOWS-RESULTS-AAAA-MM-DD.md` e preencha `OK` / `FALHOU` / `N/T` ao lado de cada Id).
+2. **Item que falhou**: abra uma issue em `j-carv/rusty-terminal` com o título `[windows] W-x.y resumo`, contendo:
+   - versão do Windows (`winver`, ex.: 11 23H2 build 22631), CPU, monitores e escalas;
+   - PowerShell 5.1 ou 7 (`$PSVersionTable`), alvo (MSVC/GNU), `git rev-parse --short HEAD`;
+   - o resultado esperado e o observado, e prints/gravação para falhas visuais;
+   - os arquivos relevantes: `target\verify-logs\<passo>.log`, `target\bench\*.err`, `%LOCALAPPDATA%\Rusty\crash.log`.
+3. **Limitação do Windows/conhost que não é bug nosso** (ex.: conhost antigo descartando OSC 133): acrescente uma entrada em `BLOCKED.md` no formato do arquivo (data, o que foi tentado, saída, hipótese).
+4. **Números** (RAM, latência, startup, vazão): rode `.\scripts\bench.ps1` e envie a linha nova do `BENCHMARKS.md`; ela passa a ser a referência de 10 % do `check-ram.ps1`.
+5. Uma decisão humana pendente continua sendo a de **BLOCKED.md [M3]**: aceitar o gate relativo de RAM sob o Wine; com o número absoluto de W-2.1 em mãos, registre o veredito ali.

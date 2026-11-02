@@ -175,11 +175,15 @@ fn main() {
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
             std::process::exit(headless(&plain(), timeout));
         }
-        Mode::Window => run_window(
-            &config,
-            launch(args.cmd.clone(), None, (config_path, config_text), &args),
-        ),
+        Mode::Window => {
+            crash_log(true);
+            run_window(
+                &config,
+                launch(args.cmd.clone(), None, (config_path, config_text), &args),
+            )
+        }
         Mode::MeasureRam(ms) => {
+            crash_log(false);
             let cmd = args.cmd.clone().unwrap_or_else(|| "cmd.exe".to_string());
             run_window(
                 &config,
@@ -195,6 +199,14 @@ fn main() {
             }
         }
     }
+}
+
+/// Panic hook of the window modes (see `platform::crash`); `dialog`: also show the message box.
+/// `--headless`, `--screenshot` and the tests keep the default panic behavior.
+#[cfg(windows)]
+fn crash_log(dialog: bool) {
+    rterm::platform::crash::install(dialog);
+    rterm::platform::crash::arm_test_panic();
 }
 
 /// What the window runs: the shell, where, how big, and which config file it follows (the
