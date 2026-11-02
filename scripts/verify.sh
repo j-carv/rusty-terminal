@@ -63,6 +63,9 @@ step check-ram scripts/check-ram.sh
 step check-size scripts/check-size.sh
 # (f2) instaladores (PowerShell nao roda aqui: conferencia estatica e leitura dos .lnk/.reg)
 step install-check python3 -I scripts/install-check.py
+# (f3) motor de mods em Luau (vendor/luau + mods/engine): rusty-luau.dll em cache (so recompila
+# se o vendor, o shim ou o script mudarem) e o teste dela carregada sob Wine, como o rterm.exe faria.
+step luau-engine scripts/test-luau-engine.sh
 # (g) pureza do nucleo
 step check-core-purity core_purity
 
