@@ -18,10 +18,14 @@
 //! pixel (no supersampling). Texture is smooth value noise at low frequency (blotches and
 //! streaks, never per-pixel noise) and is faded out below 48 px, where only the plate colour
 //! and a bold prompt remain; the prompt geometry of the 16..32 px sizes is snapped to the pixel
-//! grid so its strokes are crisp. 16..48 px are stored as 32-bit DIBs, 256 px as a PNG whose
-//! IDAT uses adaptive row filters and a deflate written here: cost-based optimal LZ77 parsing
-//! (a few refinement passes, in the spirit of zopfli) + one dynamic-Huffman block. The PNG is
-//! ~12% smaller than a greedy parse, which matters because both icons are embedded in rterm.exe.
+//! grid so its strokes are crisp. Every size (16..48 px and 256 px) is stored as a PNG frame (8-bit
+//! RGBA, straight alpha; PNG frames in `.ico` files are supported since Windows Vista and the
+//! target is Windows 10 1809+). The IDAT uses adaptive row filters (small frames also try each
+//! fixed filter and keep the smallest) and a deflate written here: cost-based optimal LZ77
+//! parsing (a few refinement passes, in the spirit of zopfli) + one dynamic-Huffman block. That
+//! is ~12% smaller than a greedy parse, and small frames as PNG are ~55% smaller than 32-bit
+//! DIBs, which matters because both icons are embedded in rterm.exe. The tests decode every
+//! frame back and compare it with the 32-bit DIB of the same pixels.
 
 use std::env;
 use std::fs;
@@ -483,7 +487,9 @@ fn le32(v: &mut Vec<u8>, x: u32) {
 }
 
 /// A 32-bit ICO DIB: BITMAPINFOHEADER (height doubled), bottom-up BGRA, then a 1-bit AND mask
-/// (all zero: transparency comes from the alpha channel).
+/// (all zero: transparency comes from the alpha channel). The committed icons store PNG frames
+/// (see the module docs); this is the reference the tests compare them against.
+#[cfg(test)]
 fn dib(size: u32, rgba: &[u8]) -> Vec<u8> {
     let mut v = Vec::new();
     le32(&mut v, 40);
@@ -590,14 +596,15 @@ fn filter_row(f: u8, row: &[u8], prev: &[u8], bpp: usize) -> Vec<u8> {
         .collect()
 }
 
-/// 8-bit RGBA PNG, no interlacing; each row gets the filter with the smallest sum of
-/// absolute residuals.
-fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+/// Filtered scanlines of an RGBA image: `fixed` forces one filter type for every row, `None`
+/// picks per row the filter with the smallest sum of absolute residuals.
+fn filtered_rows(w: u32, rgba: &[u8], fixed: Option<u8>) -> Vec<u8> {
     let stride = (w * 4) as usize;
-    let mut raw = Vec::with_capacity((stride + 1) * h as usize);
+    let mut raw = Vec::with_capacity((stride + 1) * (rgba.len() / stride));
     let mut prev = vec![0u8; stride];
     for row in rgba.chunks(stride) {
         let (best_f, best) = (0u8..5)
+            .filter(|f| fixed.is_none_or(|x| x == *f))
             .map(|f| (f, filter_row(f, row, &prev, 4)))
             .min_by_key(|(_, r)| {
                 r.iter()
@@ -609,16 +616,36 @@ fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
         raw.extend_from_slice(&best);
         prev = row.to_vec();
     }
-    let mut z = vec![0x78, 0xDA];
-    z.extend(deflate(&raw));
-    z.extend_from_slice(&adler32(&raw).to_be_bytes());
+    raw
+}
+
+/// 8-bit RGBA PNG, no interlacing. Images up to 64 px try the adaptive choice and every fixed
+/// filter and keep the smallest deflate; larger ones use the adaptive choice only (the others
+/// measured worse, and the search is slow).
+fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut strategies: Vec<Option<u8>> = vec![None];
+    if w <= 64 {
+        strategies.extend((0..5).map(Some));
+    }
+    let (raw, z) = strategies
+        .into_iter()
+        .map(|f| {
+            let raw = filtered_rows(w, rgba, f);
+            let z = deflate(&raw);
+            (raw, z)
+        })
+        .min_by_key(|(_, z)| z.len())
+        .expect("strategies");
+    let mut zlib = vec![0x78, 0xDA];
+    zlib.extend(z);
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&w.to_be_bytes());
     ihdr.extend_from_slice(&h.to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
     let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IDAT", &zlib);
     chunk(&mut out, b"IEND", &[]);
     out
 }
@@ -1074,12 +1101,7 @@ fn main() {
         .iter()
         .map(|&s| {
             let rgba = render(variant, s);
-            let data = if s >= 256 {
-                png(s, s, &rgba)
-            } else {
-                dib(s, &rgba)
-            };
-            (s, data)
+            (s, png(s, s, &rgba))
         })
         .collect();
     fs::write(out, ico(&images)).expect("write ico");
@@ -1111,14 +1133,14 @@ mod tests {
     fn ico_layout_is_consistent() {
         let images: Vec<(u32, Vec<u8>)> = [16u32, 32]
             .iter()
-            .map(|&s| (s, dib(s, &render('a', s))))
+            .map(|&s| (s, png(s, s, &render('a', s))))
             .collect();
         let f = ico(&images);
         assert_eq!(&f[..6], &[0, 0, 1, 0, 2, 0]);
         let off = u32::from_le_bytes(f[6 + 16 + 12..6 + 16 + 16].try_into().unwrap()) as usize;
         let len = u32::from_le_bytes(f[6 + 16 + 8..6 + 16 + 12].try_into().unwrap()) as usize;
         assert_eq!(off + len, f.len());
-        assert_eq!(len, 40 + 32 * 32 * 4 + 32 * 4);
+        assert_eq!(&f[off + 1..off + 4], b"PNG");
     }
 
     #[test]
@@ -1242,6 +1264,73 @@ mod tests {
         let raw = inflate(&z[2..z.len() - 4]);
         assert_eq!(raw.len(), (48 * 4 + 1) * 48);
         assert_eq!(adler32(&raw).to_be_bytes(), z[z.len() - 4..]);
+    }
+
+    /// Decodes an 8-bit RGBA PNG made by `png` (one IDAT, no interlacing) back to pixels.
+    fn decode_png(image: &[u8]) -> (u32, Vec<u8>) {
+        assert_eq!(
+            &image[..8],
+            &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]
+        );
+        let w = u32::from_be_bytes(image[16..20].try_into().unwrap());
+        let h = u32::from_be_bytes(image[20..24].try_into().unwrap());
+        assert_eq!(&image[24..29], &[8, 6, 0, 0, 0], "8-bit RGBA, no interlace");
+        let len = u32::from_be_bytes(image[33..37].try_into().unwrap()) as usize;
+        let z = &image[41..41 + len];
+        assert_eq!(&image[37..41], b"IDAT");
+        assert_eq!(&image[41 + len + 8..41 + len + 12], b"IEND");
+        let raw = inflate(&z[2..z.len() - 4]);
+        let stride = (w * 4) as usize;
+        let mut px: Vec<u8> = Vec::new();
+        for y in 0..h as usize {
+            let row = &raw[y * (stride + 1)..(y + 1) * (stride + 1)];
+            let prev = if y == 0 {
+                vec![0u8; stride]
+            } else {
+                px[(y - 1) * stride..y * stride].to_vec()
+            };
+            let mut out = vec![0u8; stride];
+            for i in 0..stride {
+                let a = if i >= 4 { out[i - 4] } else { 0 };
+                let c = if i >= 4 { prev[i - 4] } else { 0 };
+                let pred = match row[0] {
+                    0 => 0,
+                    1 => a,
+                    2 => prev[i],
+                    3 => ((a as u16 + prev[i] as u16) / 2) as u8,
+                    _ => paeth(a, prev[i], c),
+                };
+                out[i] = row[1 + i].wrapping_add(pred);
+            }
+            px.extend_from_slice(&out);
+        }
+        (w, px)
+    }
+
+    /// Every PNG frame decodes to exactly the pixels the 32-bit DIB of the same size carries
+    /// (BGRA, bottom-up), for both committed variants.
+    #[test]
+    fn png_frames_decode_to_the_pixels_of_the_dib_frames() {
+        for v in ['a', 'b'] {
+            for s in SIZES {
+                let rgba = render(v, s);
+                let (w, px) = decode_png(&png(s, s, &rgba));
+                assert_eq!(w, s);
+                assert_eq!(px, rgba, "variant {v} size {s}");
+                let d = dib(s, &rgba);
+                for y in 0..s as usize {
+                    for x in 0..s as usize {
+                        let at = 40 + ((s as usize - 1 - y) * s as usize + x) * 4;
+                        let i = (y * s as usize + x) * 4;
+                        assert_eq!(
+                            [d[at + 2], d[at + 1], d[at], d[at + 3]],
+                            px[i..i + 4],
+                            "variant {v} size {s} pixel ({x}, {y})"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
