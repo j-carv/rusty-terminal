@@ -90,6 +90,9 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **Prompt enxuto + logo**: tema padrão `rusty` numa linha (pasta, branch + `*`, setas, duração > 5 s, `✗ código`, `❯`),
+  visual rico no tema `full`; wordmark RUSTY 39×7 em ferro forjado (quadrantes/meio-blocos, rebites, brasa) no `rusty-config`
+  (`src/bin/rusty_config/logo.rs`), versões compacta e de uma linha. Limite: resolução de célula de texto (2×2 por célula).
 - **Glifos nativos** (`core/glyphs.rs` + `platform/glyphs_gdi.rs`): 587 caracteres desenhados pelo Rusty (caixa U+2500–257F,
   blocos, sombras, Powerline U+E0B0–E0BF, Braille, sextantes), `[font] builtin_glyphs = true`; print `ui-glyphs.png`.
 - **UI.2 (janela moderna)**: tema Rusty Dark padrão (+ Light, campbell), moldura própria (WM_NCCALCSIZE/NCHITTEST, botões
@@ -127,8 +130,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **Prompt enxuto + logo RUSTY** (Sonnet `high`): tema padrão mínimo do `rusty-prompt` (rico vira `full`) e wordmark
-  detalhada no `rusty-config`. Display 108/118.
 - **M7 abas** (Sonnet `high`, retomado do WIP local `wip-m7-tabs`): sessões múltiplas, barra enxuta (ícone + título,
   × só no hover, ponto de atividade discreto), arrastar/fechar/overflow, atalhos, pwsh→powershell→cmd, perfis, nova aba
   no cwd, `bin\` dos utilitários no PATH + `rusty-unix.ps1`, `/config`/`rconfig`; prints `ui-tabs*.png`. Display 106/116.
