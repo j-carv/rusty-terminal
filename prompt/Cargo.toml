@@ -1,0 +1,20 @@
+[package]
+name = "rusty-prompt"
+version = "0.1.0"
+edition = "2021"
+description = "Prompt rapido do Rusty: git lido direto do .git, temas, integracao com PowerShell (zero crates)"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "rusty_prompt"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rusty-prompt"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+
+[build-dependencies]
