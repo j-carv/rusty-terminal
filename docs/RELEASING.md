@@ -1,0 +1,107 @@
+# Como publicar um release
+
+Um release é uma **tag** `v*` no GitHub. Ao subir a tag, o workflow `.github/workflows/release.yml` compila o Rusty no
+Windows, monta o pacote e cria o GitHub Release com os arquivos e as notas. Nada de publicação manual: quem publica é o
+CI, com o `GITHUB_TOKEN` embutido e `permissions: contents: write`.
+
+## Versões
+
+- **Número:** SemVer (`MAIOR.MENOR.PATCH`), e a versão de pré-release leva o sufixo `-alpha.N`, `-beta.N` ou `-rc.N`.
+  Exemplo da primeira versão: `0.1.0-alpha.1`, com a tag `v0.1.0-alpha.1`.
+- **Cargo:** só `MAIOR.MENOR.PATCH`. Os `version` de `Cargo.toml`, `prompt/Cargo.toml` e `utils/Cargo.toml` ficam
+  iguais (`0.1.0` na primeira versão); o sufixo de pré-release não entra no Cargo. O `.exe` leva essa versão no recurso
+  de versão, porque `build.rs` lê o Cargo. Por isso o `rterm.exe` mostra `0.1.0` no release `0.1.0-alpha.1`.
+- **Pré-release:** tag com `-alpha`, `-beta` ou `-rc` sai marcada como pré-release. Uma tag sem sufixo sai como release
+  normal. Não publique uma tag sem sufixo enquanto a validação em Windows real estiver pendente.
+- **Nunca reaproveite um número.** Se uma tag saiu com defeito, publique o próximo (`-alpha.2`) em vez de mover a tag.
+
+## Passo a passo
+
+1. **Gate verde** na branch de release: `CHECK_DISPLAY=<n> scripts/verify.sh` (Linux + Wine) ou `.\verify.ps1`
+   (Windows). A árvore precisa estar limpa.
+2. **Versão no Cargo** (só se for uma versão nova): ajuste os três `Cargo.toml` e o `Cargo.lock` (`cargo build`
+   atualiza), e rode o gate de novo.
+3. **CHANGELOG.md**: mova o conteúdo de `## [Não lançado]` para uma seção `## [X.Y.Z-alpha.N] - AAAA-MM-DD`. O workflow
+   procura exatamente `## [<versão>]` e usa essa seção como corpo das notas. Sem ela, o release não é criado.
+4. **Conferência local (opcional):** `scripts/package-release.sh X.Y.Z-alpha.N` faz o mesmo pacote no Linux, com
+   cross-compilação MinGW. Ele grava em `dist/` (que não é versionado: não faça `git add` dessa pasta). Confira com
+   `cd dist && sha256sum -c SHA256SUMS.txt`. O binário gerado no Linux não é o que vai para o release: o oficial sai do
+   Windows.
+5. **Commit** da versão e do changelog (um commit por tarefa, como no resto do repositório) e **push** da branch.
+6. **Tag e push da tag**, apontando para o commit de release:
+
+   ```sh
+   git tag -a v0.1.0-alpha.1 -m "Rusty v0.1.0-alpha.1"
+   git push origin v0.1.0-alpha.1
+   ```
+
+7. **Acompanhe** o workflow `Release` na aba Actions. Quando terminar, o release aparece em
+   `https://github.com/<dono>/<repositório>/releases`.
+
+## O que o release.yml faz
+
+1. Valida a tag: tem de ser `vX.Y.Z` ou `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N`. Decide se é pré-release.
+2. Instala o MinGW-w64 (gcc e g++ de x86_64) pelo `pacman` do MSYS2 que vem no runner (`C:\msys64`) e põe o
+   `mingw64\bin` no PATH. O alvo `x86_64-pc-windows-gnu` é adicionado com `rustup target add`.
+3. Roda `scripts\package-release.ps1 -Version <versão>`: confere que o Cargo tem a mesma versão base, compila em release
+   com `-D warnings`, gera `target\mods\rusty-luau.dll`, confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip.
+4. Monta as notas: a seção da versão do CHANGELOG, o status (validado sob Wine; validação em Windows real pendente, com
+   link para `docs/WINDOWS-CHECKLIST.md`), a nota de licença e a lista de SHA-256.
+5. Roda `gh release create` com `--title "Rusty <tag>"`, `--notes-file` e `--prerelease` quando for pré-release. Os
+   arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e `SHA256SUMS.txt`.
+
+O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
+`rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `scripts/install.ps1`,
+`scripts/uninstall.ps1`, `shell/rusty-init.ps1`, `utils/shell/rusty-unix.ps1`, a documentação e `VERSION.txt`. Para
+instalar: extrair, e depois `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -AddToPath`.
+
+## O que o ci.yml faz
+
+Roda em push e pull request para `main`, `agent` e `claude/rusty-terminal-handoff-5tehp2`.
+
+- **linux** (bloqueante): `cargo fmt --check`, `clippy -D warnings`, testes do núcleo (nativos), `check-deps`,
+  `check-ps1-parity`, `install-check.py` e a pureza de `src/core`.
+- **windows-build** (bloqueante): build de release `x86_64-pc-windows-gnu`, `build-luau.ps1`, `check-size.ps1` e os
+  testes do Windows que não têm ramo de tolerância ao Wine (`resources`, `glyphs_render`, `fallback_render`,
+  `mods_host`, `mods_examples`).
+- **windows-verify** (**não bloqueante**, `continue-on-error: true`): roda `scripts\verify.ps1` num Windows de verdade
+  com o mesmo alvo do release. O log vai como artefato `verify-logs-windows`. Este job é o primeiro sinal de validação
+  no Windows real: quando ele estiver verde de forma consistente, tire o `continue-on-error`.
+
+Um CI verde **não** é validação no Windows: o job `windows-verify` é o que diz isso, e ele não bloqueia nada enquanto
+estiver com `continue-on-error`.
+
+## Verificar um download
+
+Depois de baixar, confira os arquivos contra `SHA256SUMS.txt`:
+
+```sh
+sha256sum -c SHA256SUMS.txt                   # Linux ou Git Bash, na pasta dos downloads
+```
+
+```powershell
+Get-FileHash -Algorithm SHA256 rusty-0.1.0-alpha.1-windows-x64.zip   # compare com a linha do arquivo
+```
+
+## Retirar um release (yank)
+
+Um release com defeito grave sai do ar sem apagar o histórico:
+
+1. Marque como pré-release (se ainda não for) e escreva na descrição o problema e a versão que o substitui:
+   `gh release edit v0.1.0-alpha.1 --prerelease --notes "..."`.
+2. Para tirar os arquivos do ar: `gh release delete v0.1.0-alpha.1 --yes`. A tag continua.
+3. Para apagar também a tag: `gh release delete v0.1.0-alpha.1 --yes --cleanup-tag`. Faça isso só se a tag nunca tiver
+   sido usada por ninguém; do contrário, deixe a tag e publique a correção como nova versão.
+4. Corrija, aumente o número (`-alpha.2`) e publique de novo. Não reutilize o número.
+
+## Limitações conhecidas do processo
+
+- O MSYS2 do runner é o que a imagem `windows-latest` traz em `C:\msys64`. Se a imagem mudar, o passo de MinGW falha
+  com uma mensagem clara; ajuste o caminho no workflow.
+- As actions estão pinadas por tag completa (`actions/checkout@v4.2.2`, `actions/upload-artifact@v4.6.2`). Trocar a
+  versão é uma decisão deliberada, numa mudança própria.
+- O `.exe` não é bit a bit idêntico entre builds diferentes (o caminho de build e a versão do gcc entram no binário).
+  Os SHA-256 valem para os arquivos publicados, não para uma recompilação.
+- `dist/` não está no `.gitignore`: não faça `git add` dessa pasta.
+- O workflow de release não roda o gate completo. O gate roda na branch (`verify.sh` e `verify.ps1`); a tag deve apontar
+  para um commit em que ele já passou.

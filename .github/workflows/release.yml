@@ -1,0 +1,108 @@
+# Publicacao de release: sobe uma tag v* e este workflow cria o GitHub Release (ver docs/RELEASING.md).
+#
+# - Tag com -alpha, -beta ou -rc: o release sai marcado como pre-release.
+# - Os arquivos sao os de scripts\package-release.ps1 (o mesmo layout do scripts/package-release.sh):
+#   rusty-<versao>-windows-x64.zip, rterm.exe e SHA256SUMS.txt.
+# - As notas vem da secao da versao em CHANGELOG.md, com o status honesto e a lista de SHA-256.
+# - Permissao minima: contents: write, com o GITHUB_TOKEN embutido. So actions/checkout e
+#   actions/upload-artifact (oficiais, pinadas) sao usadas no repositorio; aqui nem o upload.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Build e GitHub Release
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -D warnings
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Versao e tipo do release
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "tag $TAG fora do formato vX.Y.Z ou vX.Y.Z-alpha.N / -beta.N / -rc.N" >&2
+            exit 1
+          fi
+          case "$TAG" in
+            *-alpha*|*-beta*|*-rc*) PRERELEASE=1 ;;
+            *) PRERELEASE=0 ;;
+          esac
+          {
+            echo "TAG=$TAG"
+            echo "VERSION=$VERSION"
+            echo "PRERELEASE=$PRERELEASE"
+          } >> "$GITHUB_ENV"
+          echo "release $TAG (pre-release: $PRERELEASE)"
+
+      - name: MinGW-w64 (g++ e gcc do alvo gnu)
+        shell: pwsh
+        run: |
+          $pacman = 'C:\msys64\usr\bin\pacman.exe'
+          if (-not (Test-Path -LiteralPath $pacman)) { throw 'MSYS2 nao encontrado em C:\msys64' }
+          & $pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc
+          if ($LASTEXITCODE -ne 0) { throw "pacman falhou (codigo $LASTEXITCODE)" }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
+
+      - name: Alvo x86_64-pc-windows-gnu
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: Pacote (scripts\package-release.ps1)
+        shell: pwsh
+        run: .\scripts\package-release.ps1 -Version $env:VERSION
+
+      - name: Notas do release
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOTES="$RUNNER_TEMP/release-notes.md"
+          # A secao "## [<versao>]" do CHANGELOG.md, sem o cabecalho.
+          awk -v v="$VERSION" '
+            /^## \[/ { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/changelog-section.md"; then
+            echo "CHANGELOG.md nao tem a secao [$VERSION]" >&2
+            exit 1
+          fi
+          {
+            echo "**Status:** validado sob Wine 9 (build cruzado no Linux). A validacao em Windows real ainda esta pendente: veja o [roteiro de validacao](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/WINDOWS-CHECKLIST.md)."
+            echo
+            echo "**Licenca:** o repositorio ainda nao tem licenca; nenhuma permissao de uso, copia ou redistribuicao e concedida."
+            echo
+            cat "$RUNNER_TEMP/changelog-section.md"
+            echo "## SHA-256"
+            echo
+            echo 'Confira com `sha256sum -c SHA256SUMS.txt` (Linux, Git Bash) ou `Get-FileHash` (PowerShell):'
+            echo
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > "$NOTES"
+
+      - name: Criar o release
+        shell: bash
+        run: |
+          set -euo pipefail
+          PRE=()
+          if [ "$PRERELEASE" = 1 ]; then PRE=(--prerelease); fi
+          gh release create "$TAG" \
+            "dist/rusty-$VERSION-windows-x64.zip" \
+            dist/rterm.exe \
+            dist/SHA256SUMS.txt \
+            --title "Rusty $TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --verify-tag \
+            "${PRE[@]}"

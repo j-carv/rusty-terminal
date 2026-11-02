@@ -1,0 +1,141 @@
+# Integracao continua (ver docs/RELEASING.md, "O que o CI faz").
+#
+#   linux          bloqueante: fmt, clippy -D warnings, testes do nucleo (nativo), checagens estaticas.
+#   windows-build  bloqueante: build de release (x86_64-pc-windows-gnu, o alvo que o release usa) e os
+#                  testes do Windows que nao dependem de tolerancia ao Wine.
+#   windows-verify NAO bloqueante (continue-on-error): scripts\verify.ps1 no Windows de verdade. E o
+#                  primeiro sinal de validacao real; o log vai como artefato "verify-logs-windows".
+name: CI
+
+on:
+  push:
+    branches: [main, agent, claude/rusty-terminal-handoff-5tehp2]
+  pull_request:
+    branches: [main, agent, claude/rusty-terminal-handoff-5tehp2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (nucleo e checagens)
+    runs-on: ubuntu-24.04
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: Componentes do rustup
+        run: rustup component add rustfmt clippy
+
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+      - name: clippy (nativo, -D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Testes do nucleo (nativo)
+        # Os testes portaveis e so de nucleo: sem platform/ nem sys/ (que sao cfg(windows)).
+        run: cargo test -p rterm --lib --test golden --test fuzz --test reflow --test graphics --test settings_cli --test settings_sync
+
+      - name: Dependencias (DEPS.md)
+        run: scripts/check-deps.sh
+
+      - name: Paridade dos scripts .ps1
+        run: scripts/check-ps1-parity.sh
+
+      - name: Instaladores (checagem estatica)
+        run: python3 -I scripts/install-check.py
+
+      - name: Pureza do nucleo (src/core)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rnwiE 'unsafe|windows|win32' src/core; then
+            echo "src/core contem unsafe ou referencia a Windows/Win32" >&2
+            exit 1
+          fi
+          grep -q '^#!\[forbid(unsafe_code)\]' src/core/mod.rs
+
+  windows-build:
+    name: Windows (release gnu e testes portaveis)
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: MinGW-w64 (g++ e gcc do alvo gnu)
+        shell: pwsh
+        run: |
+          # O runner traz o MSYS2 em C:\msys64. O pacote do gcc para x86_64 entra nele e o mingw64\bin vai para o PATH.
+          $pacman = 'C:\msys64\usr\bin\pacman.exe'
+          if (-not (Test-Path -LiteralPath $pacman)) { throw 'MSYS2 nao encontrado em C:\msys64' }
+          & $pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc
+          if ($LASTEXITCODE -ne 0) { throw "pacman falhou (codigo $LASTEXITCODE)" }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
+
+      - name: Alvo x86_64-pc-windows-gnu
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: Build de release
+        run: cargo build --release --workspace --target x86_64-pc-windows-gnu
+
+      - name: rusty-luau.dll (motor de mods)
+        shell: pwsh
+        run: .\scripts\build-luau.ps1
+
+      - name: Tamanho dos executaveis
+        shell: pwsh
+        env:
+          RTERM_TARGET: x86_64-pc-windows-gnu
+        run: .\scripts\check-size.ps1
+
+      - name: Testes do Windows sem tolerancia ao Wine
+        # Os Windows-only que nao tem ramo "is_wine" (os que tem estao em windows-verify, sob o gate).
+        # fallback_render escolhe as fontes instaladas: em Windows real a lista e outra, mas o teste so
+        # confere a regra de fallback.
+        run: cargo test --target x86_64-pc-windows-gnu --test resources --test glyphs_render --test fallback_render --test mods_host --test mods_examples
+
+  windows-verify:
+    name: "Windows nativo: scripts\\verify.ps1 (nao bloqueante)"
+    # Primeiro sinal de validacao em Windows de verdade. Nao bloqueia o CI enquanto o gate do Windows
+    # nao estiver validado; quando estiver, tirar continue-on-error (ver docs/RELEASING.md).
+    runs-on: windows-latest
+    continue-on-error: true
+    env:
+      RUSTFLAGS: -D warnings
+      # Mesmo alvo do release, para validar o binario que vai para o usuario.
+      RTERM_TARGET: x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: MinGW-w64 (g++ e gcc do alvo gnu)
+        shell: pwsh
+        run: |
+          $pacman = 'C:\msys64\usr\bin\pacman.exe'
+          if (-not (Test-Path -LiteralPath $pacman)) { throw 'MSYS2 nao encontrado em C:\msys64' }
+          & $pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc
+          if ($LASTEXITCODE -ne 0) { throw "pacman falhou (codigo $LASTEXITCODE)" }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
+
+      - name: Alvo x86_64-pc-windows-gnu
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: scripts\verify.ps1
+        shell: pwsh
+        run: .\scripts\verify.ps1
+
+      - name: Log do verify (sempre)
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: verify-logs-windows
+          path: target/verify-logs/
+          if-no-files-found: warn
+          retention-days: 14
