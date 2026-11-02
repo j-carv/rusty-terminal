@@ -1,0 +1,3 @@
+# A drive-letter URL as the shell script writes it becomes a native path, with the host kept apart.
+# size 20x2
+\e]7;file://MYPC/C:/Users/me\x07

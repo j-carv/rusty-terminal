@@ -1,0 +1,3 @@
+# 1015 is its own format; 1016 replaces it.
+# size 10x2
+\e[?1000h\e[?1015h

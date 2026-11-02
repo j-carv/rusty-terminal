@@ -1,0 +1,3 @@
+# Unquoted path, ST terminator, semicolons inside the path; empty or missing paths change nothing.
+# size 20x2
+\e]9;9;D:\\a;b\\c\e\\\e]9;9\x07\e]9;9;\x07\e]9;9;""\x07

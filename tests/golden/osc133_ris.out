@@ -1,0 +1,19 @@
+size 10x3
+cursor 0,0
+--- text
+
+
+
+--- attrs
+--- scrollback
+L0
+L1
+L2
+--- marks
+L0 A
+L1 A
+L2 A
+L3 D 0
+--- commands
+start #0 L5
+finish - exit=0 L3

@@ -61,12 +61,15 @@ modes alt-screen origin ... só os modos fora do padrão (ver abaixo); linha omi
 region 2-10                 margens de rolagem (base 0, inclusivas); omitida se for a tela inteira
 title "texto"               só quando há título (OSC 0/2)
 bell 2                      só quando houve BEL
+cwd "C:\\Users\\x"           só quando o shell informou a pasta (OSC 7 / OSC 9;9); `cwd-host "PC"` quando a URL do OSC 7 traz máquina
 --- text                    uma linha por linha da tela, sem espaços à direita
 --- attrs                   runs de células com estilo não padrão: "r3 c0-4 fg=1 bold"
 --- wrapped                 (opcional) linhas que continuam na seguinte (soft wrap)
 --- scrollback              (opcional) linhas que saíram da tela, a mais antiga primeiro
 --- responses               (opcional) bytes que o terminal enfileirou para o PTY (`\e`, `\xNN`)
 --- clipboard               (opcional) pedidos OSC 52: "seleção dados"
+--- marks                   (opcional) marcas OSC 133: "L<linha absoluta> A|B|C|D [código de saída]"
+--- commands                (opcional) fila de eventos de comando: "start #seq L<linha>" (C) e "finish #seq|- exit=N|- L<linha>" (D)
 ```
 
 - **text**: cada célula vira seu texto (caractere base mais marcas combinantes / sequência ZWJ). Um
@@ -79,7 +82,16 @@ bell 2                      só quando houve BEL
   Estilo padrão não aparece; cor de fundo de apagamento (BCE) aparece como `bg=`.
 - **modes**: `alt-screen origin no-autowrap insert newline cursor-hidden cursor-steady app-cursor
   app-keypad bracketed-paste sync-output focus-events reverse-video alt-scroll cursor=underline|bar
-  mouse=x10|normal|button|any mouse-enc=utf8|sgr|urxvt`.
+  mouse=x10|normal|button|any mouse-enc=utf8|sgr|sgr-pixels|urxvt`.
+- **marks**: números de linha **absolutos** (a mais antiga guardada, no scrollback, é `first_abs_line()`;
+  com scrollback sem descarte a primeira linha da saída é a linha 0). Mais de uma marca na mesma linha
+  aparecem na ordem de chegada. Não há seção quando não há marcas. Os `.out` dos casos `osc133_*`
+  fixam: marcas ficam na linha do cursor; a mesma marca repetida na linha só atualiza; EL não apaga marcas,
+  ED 0/1/2 apagam as das linhas inteiras limpas; ED 3 apaga as do scrollback; RIS as da tela; região de
+  rolagem/IL/DL/RI movem as marcas com a linha; resize leva as marcas da linha lógica para a primeira linha
+  dela; a tela alternativa não tem marcas.
+- **cwd**: caminho nativo (`file:///C:/Users/x` vira `C:\Users\x`); `OSC 9;<texto>` e os demais
+  `OSC 9;1..12` nunca mudam a pasta.
 - A tela mostrada é a ativa (principal ou alternativa).
 
 ## Semântica registrada nos goldens (xterm)

@@ -7,6 +7,7 @@
 //! region 2-10                    (0-based inclusive scroll region, only when not full screen)
 //! title "text"                   (only when set)
 //! bell 2                         (only when BEL was received)
+//! cwd "C:\\Users\\x"              (only when the shell reported a directory; `cwd-host` too)
 //! --- text
 //! <one line per row, trailing spaces trimmed, wide spacers omitted>
 //! --- attrs
@@ -16,6 +17,8 @@
 //! --- scrollback                 (only when not empty: oldest line first)
 //! --- responses                  (only when not empty: bytes queued for the PTY)
 //! --- clipboard                  (only when not empty: OSC 52 requests)
+//! --- marks                      (only when not empty: `L<abs line> <A|B|C|D> [exit]`)
+//! --- commands                   (only when not empty: queued OSC 133 `C` and `D` events)
 //! ```
 
 use std::fmt::Write;
@@ -118,6 +121,7 @@ impl Grid {
         match m.mouse_encoding {
             MouseEncoding::X10 => {}
             MouseEncoding::Utf8 => t.push("mouse-enc=utf8".into()),
+            MouseEncoding::Sgr if m.mouse_pixels => t.push("mouse-enc=sgr-pixels".into()),
             MouseEncoding::Sgr => t.push("mouse-enc=sgr".into()),
             MouseEncoding::Urxvt => t.push("mouse-enc=urxvt".into()),
         }
@@ -171,6 +175,12 @@ impl Grid {
         if self.bell_count > 0 {
             let _ = writeln!(out, "bell {}", self.bell_count);
         }
+        if let Some(cwd) = &self.cwd {
+            let _ = writeln!(out, "cwd {cwd:?}");
+        }
+        if let Some(host) = &self.cwd_host {
+            let _ = writeln!(out, "cwd-host {host:?}");
+        }
         out.push_str("--- text\n");
         for r in 0..self.rows {
             out.push_str(&self.row_text(&self.row(r).cells));
@@ -203,7 +213,33 @@ impl Grid {
                 let _ = writeln!(out, "{} {}", req.selection, req.data);
             }
         }
+        self.shell_sections(&mut out);
         out
+    }
+
+    /// The `marks` and `commands` sections.
+    fn shell_sections(&self, out: &mut String) {
+        if self.mark_count() > 0 {
+            out.push_str("--- marks\n");
+            for (line, kind, exit) in self.marks_in(0..u64::MAX) {
+                let _ = write!(out, "L{line} {}", kind.letter());
+                if let Some(code) = exit {
+                    let _ = write!(out, " {code}");
+                }
+                out.push('\n');
+            }
+        }
+        if !self.command_started.is_empty() || !self.command_finished.is_empty() {
+            out.push_str("--- commands\n");
+            for c in &self.command_started {
+                let _ = writeln!(out, "start #{} L{}", c.seq, c.line);
+            }
+            for c in &self.command_finished {
+                let seq = c.seq.map_or("-".to_string(), |s| format!("#{s}"));
+                let exit = c.exit.map_or("-".to_string(), |e| e.to_string());
+                let _ = writeln!(out, "finish {seq} exit={exit} L{}", c.line);
+            }
+        }
     }
 }
 

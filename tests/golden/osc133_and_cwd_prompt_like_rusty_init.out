@@ -1,0 +1,18 @@
+size 30x4
+cursor 1,0
+cwd "C:\\Users\\me"
+cwd-host "MYPC"
+--- text
+PS C:\Users\me> dir
+
+
+
+--- attrs
+--- marks
+L0 D 0
+L0 A
+L0 B
+L1 C
+--- commands
+start #0 L1
+finish - exit=0 L0

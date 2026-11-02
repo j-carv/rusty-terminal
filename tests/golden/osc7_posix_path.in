@@ -1,0 +1,3 @@
+# No host and localhost both mean this computer.
+# size 20x2
+\e]7;file:///home/me/proj\x07a\e]7;file://localhost/tmp\x07

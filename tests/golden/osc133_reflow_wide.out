@@ -1,0 +1,17 @@
+size 20x8
+cursor 2,1
+--- text
+0123456789abc
+second
+x
+
+
+
+
+
+--- attrs
+--- marks
+L0 A
+L0 B
+L1 A
+L2 A

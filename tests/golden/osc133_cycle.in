@@ -1,0 +1,3 @@
+# Two commands as rusty-init.ps1 writes them: the first succeeds, the second fails; the third prompt is open.
+# size 24x7
+\e]133;A\x07$ \e]133;B\x07ls\r\n\e]133;C\x07a.txt\r\nb.txt\r\n\e]133;D;0\x07\e]133;A\x07$ \e]133;B\x07bad\r\n\e]133;C\x07oops\r\n\e]133;D;127\x07\e]133;A\x07$ 

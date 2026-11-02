@@ -1,0 +1,3 @@
+# DECRQM: 1016 set, 1006 reset while pixels are active; unset query for 1016 after reset.
+# size 10x2
+\e[?1016h\e[?1016$p\e[?1006$p\e[?1016l\e[?1016$p

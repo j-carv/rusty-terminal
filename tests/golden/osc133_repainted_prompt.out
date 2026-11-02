@@ -1,0 +1,11 @@
+size 20x4
+cursor 0,7
+--- text
+$ abcde
+
+
+
+--- attrs
+--- marks
+L0 A
+L0 B

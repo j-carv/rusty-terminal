@@ -1,0 +1,3 @@
+# Resetting 1016 returns to the default format; resetting 1006 while 1016 is active does nothing.
+# size 10x2
+\e[?1000h\e[?1016h\e[?1006l

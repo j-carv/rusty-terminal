@@ -1,0 +1,19 @@
+size 10x8
+cursor 3,1
+--- text
+0123456789
+abc
+second
+x
+
+
+
+
+--- attrs
+--- wrapped
+0
+--- marks
+L0 A
+L0 B
+L2 A
+L3 A

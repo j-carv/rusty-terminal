@@ -111,9 +111,67 @@ fn gen_token(rng: &mut Rng, out: &mut Vec<u8>) {
 }
 
 fn gen_stream(rng: &mut Rng, tokens: usize) -> Vec<u8> {
+    gen_stream_with(rng, tokens, false)
+}
+
+/// Shell-integration, working-directory, notification and mouse-format sequences, plus the
+/// operations that move or erase lines under the marks.
+const SHELL_TOKENS: &[&str] = &[
+    "\x1b]133;A\x07",
+    "\x1b]133;B\x1b\\",
+    "\x1b]133;C\x07",
+    "\x1b]133;D\x07",
+    "\x1b]133;D;0\x07",
+    "\x1b]133;D;-1\x07",
+    "\x1b]133;D;4294967295\x07",
+    "\x1b]133;D;99999999999999999999\x07",
+    "\x1b]133;A;cl=m;aid=3\x07",
+    "\x1b]133;;;;\x07",
+    "\x1b]133;E;ls -l\x07",
+    "\x1b]7;file://PC/C:/Users/me\x07",
+    "\x1b]7;file:///home/%C3%A9/%zz%\x07",
+    "\x1b]7;file://\x07",
+    "\x1b]9;9;\"C:\\a;b\"\x07",
+    "\x1b]9;9;\x07",
+    "\x1b]9;hello\x07",
+    "\x1b]9;4;1;50\x07",
+    "\x1b]777;notify;t;b\x07",
+    "\x1b[?1016h",
+    "\x1b[?1016l",
+    "\x1b[?1015h",
+    "\x1b[?1006h",
+    "\x1b[?1006l",
+    "\x1b[?1000h",
+    "\x1b[?1049h",
+    "\x1b[?1049l",
+    "\x1b[2;5r",
+    "\x1b[r",
+    "\x1b[L",
+    "\x1b[3M",
+    "\x1b[2S",
+    "\x1b[T",
+    "\x1bM",
+    "\x1b[J",
+    "\x1b[1J",
+    "\x1b[2J",
+    "\x1b[3J",
+    "\x1b[2K",
+    "\x1bc",
+    "\r\n",
+    "\r\n",
+    "\r\n",
+];
+
+/// With `shell`, one token in four comes from `SHELL_TOKENS` (the plain streams keep drawing
+/// exactly what they drew before).
+fn gen_stream_with(rng: &mut Rng, tokens: usize, shell: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(tokens * 4);
     for _ in 0..tokens {
-        gen_token(rng, &mut out);
+        if shell && rng.below(4) == 0 {
+            out.extend_from_slice(rng.pick(SHELL_TOKENS).as_bytes());
+        } else {
+            gen_token(rng, &mut out);
+        }
     }
     out
 }
@@ -127,9 +185,45 @@ fn check(term: &Terminal, what: &str) {
         c.row < term.grid.rows() && c.col < term.grid.cols(),
         "{what}: cursor outside"
     );
+    check_shell_state(term, what);
+}
+
+/// Marks lie inside the stored lines (also checked by `check_invariants`), in order, bounded;
+/// the queues for the host stay bounded.
+fn check_shell_state(term: &Terminal, what: &str) {
+    let g = &term.grid;
+    let (first, end) = (g.first_abs_line(), g.end_abs_line());
+    let mut last = first;
+    let mut n = 0;
+    for (line, _, _) in g.marks_in(0..u64::MAX) {
+        assert!(
+            line >= first && line < end,
+            "{what}: mark on {line} outside {first}..{end}"
+        );
+        assert!(line >= last, "{what}: marks out of order");
+        last = line;
+        n += 1;
+    }
+    assert_eq!(n, g.mark_count(), "{what}");
+    assert!(n <= rterm::core::grid::MAX_MARKS, "{what}: too many marks");
+    assert!(
+        g.command_started.len() <= 64 && g.command_finished.len() <= 64,
+        "{what}"
+    );
+    assert!(g.notifications.len() <= 8, "{what}: notification queue");
+    if let Some(cwd) = &g.cwd {
+        assert!(
+            !cwd.is_empty() && !cwd.chars().any(char::is_control),
+            "{what}: cwd"
+        );
+    }
 }
 
 fn run_seed(seed: u64, cols: usize, rows: usize, tokens: usize, resizes: bool) {
+    run_seed_with(seed, cols, rows, tokens, resizes, false);
+}
+
+fn run_seed_with(seed: u64, cols: usize, rows: usize, tokens: usize, resizes: bool, shell: bool) {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut term = Terminal::new(cols, rows);
     term.grid.set_scrollback_limit(64);
@@ -140,11 +234,17 @@ fn run_seed(seed: u64, cols: usize, rows: usize, tokens: usize, resizes: bool) {
     let mut fed = 0usize;
     while fed < tokens {
         let n = 1 + rng.below(200);
-        let chunk = gen_stream(&mut rng, n);
+        let chunk = gen_stream_with(&mut rng, n, shell);
         term.feed(&chunk);
         fed += n;
         term.grid.pending_responses.clear();
         term.grid.clipboard_requests.clear();
+        if rng.below(8) == 0 {
+            // The host drains the queues now and then.
+            term.grid.notifications.clear();
+            term.grid.command_started.clear();
+            term.grid.command_finished.clear();
+        }
         if resizes && rng.below(4) == 0 {
             let (c, r) = match rng.below(5) {
                 0 => (1, 1),
@@ -187,6 +287,72 @@ fn fuzz_with_resizes() {
     for seed in 1..=6 {
         run_seed(200 + seed, 40, 12, 40_000, true);
     }
+}
+
+#[test]
+fn fuzz_shell_marks_default_size() {
+    for seed in 1..=4 {
+        run_seed_with(300 + seed, 80, 24, 60_000, false, true);
+    }
+}
+
+#[test]
+fn fuzz_shell_marks_tiny_grids() {
+    for (seed, (c, r)) in [(1, 1), (2, 1), (1, 2), (2, 2), (3, 3), (5, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        run_seed_with(400 + seed as u64, c, r, 30_000, false, true);
+    }
+}
+
+#[test]
+fn fuzz_shell_marks_with_resizes() {
+    for seed in 1..=8 {
+        run_seed_with(500 + seed, 40, 12, 40_000, true, true);
+    }
+}
+
+#[test]
+fn fuzz_shell_marks_chunking_does_not_change_the_result() {
+    for seed in 1..=6u64 {
+        let mut rng = Rng(seed * 131 + 9);
+        let stream = gen_stream_with(&mut rng, 20_000, true);
+        let mut whole = Terminal::new(30, 10);
+        whole.feed(&stream);
+        let mut split = Terminal::new(30, 10);
+        let mut rest = &stream[..];
+        while !rest.is_empty() {
+            let n = (1 + rng.below(40)).min(rest.len());
+            split.feed(&rest[..n]);
+            rest = &rest[n..];
+        }
+        assert_eq!(whole.grid.snapshot(), split.grid.snapshot(), "seed {seed}");
+        assert_eq!(whole.grid.cwd, split.grid.cwd, "seed {seed}");
+        assert_eq!(
+            whole.grid.notifications, split.grid.notifications,
+            "seed {seed}"
+        );
+        check(&whole, "whole");
+        check(&split, "split");
+    }
+}
+
+#[test]
+fn a_flood_of_marks_stays_bounded() {
+    let mut term = Terminal::new(20, 5);
+    term.grid.set_scrollback_limit(100_000);
+    let mut input = Vec::new();
+    for i in 0..20_000 {
+        input.extend_from_slice(
+            format!("\x1b]133;A\x07\x1b]133;C\x07\x1b]133;D;{i}\x07\x1b]9;n{i}\x07\r\n").as_bytes(),
+        );
+    }
+    term.feed(&input);
+    check(&term, "mark flood");
+    assert_eq!(term.grid.mark_count(), rterm::core::grid::MAX_MARKS);
+    assert_eq!(term.grid.command_finished.len(), 64);
+    assert_eq!(term.grid.notifications.len(), 8);
 }
 
 #[test]

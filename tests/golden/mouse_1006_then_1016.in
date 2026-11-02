@@ -1,0 +1,3 @@
+# 1016 after 1006 switches to pixels.
+# size 10x2
+\e[?1002h\e[?1006h\e[?1016h

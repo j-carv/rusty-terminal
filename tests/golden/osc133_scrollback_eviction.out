@@ -1,0 +1,19 @@
+size 10x4
+cursor 3,0
+--- text
+L9
+L10
+L11
+
+--- attrs
+--- scrollback
+L6
+L7
+L8
+--- marks
+L6 A
+L7 A
+L8 A
+L9 A
+L10 A
+L11 A

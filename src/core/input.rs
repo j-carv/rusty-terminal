@@ -60,6 +60,8 @@ pub enum MouseEncoding {
     Utf8,
     /// Mode 1006.
     Sgr,
+    /// Mode 1015 (urxvt): `CSI Cb ; Cx ; Cy M` with decimal, 1-based numbers.
+    Urxvt,
     /// Mode 1016 (SGR with pixel coordinates).
     SgrPixels,
 }
@@ -746,6 +748,10 @@ pub fn encode_mouse(
                 let c = char::from_u32(v).unwrap_or(' ');
                 out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
             }
+        }
+        MouseEncoding::Urxvt => {
+            // Same button byte as the default format, but written in decimal.
+            let _ = write!(out, "\x1b[{};{x};{y}M", cb + 32);
         }
         MouseEncoding::Default => {
             if x.saturating_add(32) > 255 || y.saturating_add(32) > 255 || cb + 32 > 255 {

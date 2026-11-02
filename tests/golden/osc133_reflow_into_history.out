@@ -1,0 +1,15 @@
+size 4x4
+cursor 3,0
+--- text
+cmd1
+cmd2
+cmd3
+
+--- attrs
+--- scrollback
+cmd0
+--- marks
+L0 A
+L1 A
+L2 A
+L3 A

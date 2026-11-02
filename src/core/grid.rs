@@ -10,6 +10,7 @@
 //! Combining marks and ZWJ sequences live in a per-grid cluster table, so a cell
 //! stays 8 bytes.
 
+use crate::core::input::MouseEncoding as InputMouseEncoding;
 use crate::core::scrollback::{LineBuf, Scrollback};
 use crate::core::style::{Color, FastMap, Style, StyleTable};
 use crate::core::vt::kitty::{self, KittyFlags};
@@ -29,7 +30,11 @@ const MAX_LINKS: usize = 4096;
 const GC_MIN_TABLE: usize = 8192;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
 
+mod marks;
 mod reflow;
+
+use marks::ShellMarks;
+pub use marks::{CommandFinished, CommandStarted, MarkKind, MAX_MARKS};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Cell {
@@ -170,6 +175,8 @@ pub struct Modes {
     pub app_keypad: bool,
     pub mouse: MouseMode,
     pub mouse_encoding: MouseEncoding,
+    /// `?1016`: the reports use pixel coordinates (`mouse_encoding` is then `Sgr`).
+    pub mouse_pixels: bool,
     pub bracketed_paste: bool,
     /// Synchronized output (`?2026`).
     pub sync_output: bool,
@@ -178,6 +185,20 @@ pub struct Modes {
     pub reverse_video: bool,
     /// `?1007`: wheel scrolls the alt screen as arrow keys.
     pub alt_scroll: bool,
+}
+
+impl Modes {
+    /// The mouse coordinate format as the input encoder names it: every grid format has a
+    /// counterpart there (urxvt `?1015` and pixels `?1016` included).
+    pub fn input_mouse_encoding(&self) -> InputMouseEncoding {
+        match self.mouse_encoding {
+            MouseEncoding::X10 => InputMouseEncoding::Default,
+            MouseEncoding::Utf8 => InputMouseEncoding::Utf8,
+            MouseEncoding::Sgr if self.mouse_pixels => InputMouseEncoding::SgrPixels,
+            MouseEncoding::Sgr => InputMouseEncoding::Sgr,
+            MouseEncoding::Urxvt => InputMouseEncoding::Urxvt,
+        }
+    }
 }
 
 impl Default for Modes {
@@ -194,6 +215,7 @@ impl Default for Modes {
             app_keypad: false,
             mouse: MouseMode::Off,
             mouse_encoding: MouseEncoding::X10,
+            mouse_pixels: false,
             bracketed_paste: false,
             sync_output: false,
             focus_events: false,
@@ -310,6 +332,29 @@ pub struct Grid {
     /// Number of BEL characters received since the host last reset it.
     pub bell_count: u32,
     pub clipboard_requests: Vec<ClipboardRequest>,
+    /// OSC 133 shell-integration marks (main screen only, see `marks.rs`).
+    pub(crate) marks: ShellMarks,
+    /// Commands whose output started (OSC 133 `C`) since the host last drained the queue.
+    pub command_started: Vec<CommandStarted>,
+    /// Commands that ended (OSC 133 `D`) since the host last drained the queue.
+    pub command_finished: Vec<CommandFinished>,
+    /// Working directory reported by the shell (OSC 7, OSC 9;9), as a native path.
+    pub cwd: Option<String>,
+    /// Host of the OSC 7 URL that set `cwd` (`None` for no host or `localhost`).
+    pub cwd_host: Option<String>,
+    /// Set when `cwd` changed; the host clears it.
+    pub cwd_changed: bool,
+    /// Desktop notifications requested with OSC 9 and OSC 777; the host drains the queue.
+    pub notifications: Vec<Notification>,
+    pub(crate) local_host: String,
+}
+
+/// A desktop notification requested by the program (OSC 9 text or OSC 777;notify).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Notification {
+    /// Empty for OSC 9, which only has a body.
+    pub title: String,
+    pub body: String,
 }
 
 /// Ascending dirty row numbers, found a word of the bitmap at a time.
@@ -408,6 +453,14 @@ impl Grid {
             title_changed: false,
             bell_count: 0,
             clipboard_requests: Vec::new(),
+            marks: ShellMarks::default(),
+            command_started: Vec::new(),
+            command_finished: Vec::new(),
+            cwd: None,
+            cwd_host: None,
+            cwd_changed: false,
+            notifications: Vec::new(),
+            local_host: String::new(),
         };
         grid.mark_all_dirty();
         grid
@@ -470,6 +523,7 @@ impl Grid {
 
     pub fn set_scrollback_limit(&mut self, lines: usize) {
         self.scrollback.set_limit(lines);
+        self.prune_marks();
         if self.display_offset > self.scrollback.len() {
             self.display_offset = self.scrollback.len();
             self.mark_all_dirty();
@@ -837,6 +891,11 @@ impl Grid {
         }
         let added = self.scrollback.end_abs() - pushed_before;
         self.anchor_view(added);
+        if keep {
+            self.prune_marks();
+        } else {
+            self.scroll_marks(top, bottom, n, true);
+        }
         self.mark_dirty_range(top, bottom);
     }
 
@@ -853,6 +912,7 @@ impl Grid {
             row.cells.fill(blank);
             row.wrapped = false;
         }
+        self.scroll_marks(top, bottom, n, false);
         self.mark_dirty_range(top, bottom);
     }
 
@@ -870,6 +930,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
+        self.scroll_marks(row, bottom, n, false);
         self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
@@ -888,6 +949,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
+        self.scroll_marks(row, bottom, n, true);
         self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
@@ -904,6 +966,7 @@ impl Grid {
     // ----- erasing and editing -----
 
     fn blank_rows(&mut self, from: usize, to: usize) {
+        self.erase_marks(from, to.min(self.rows));
         let blank = self.blank();
         for r in from..to.min(self.rows) {
             let row = &mut self.screen_mut()[r];
@@ -944,6 +1007,7 @@ impl Grid {
             2 => self.blank_rows(0, self.rows),
             3 => {
                 self.scrollback.clear();
+                self.prune_marks();
                 self.set_display_offset(0);
             }
             _ => {}
@@ -1259,6 +1323,9 @@ impl Grid {
             self.reflow_main(cols, rows);
         } else {
             self.shrink_main_rows(rows);
+            // Rows cut off the bottom take their marks along.
+            self.marks
+                .truncate_from(self.scrollback.end_abs() + rows as u64);
         }
         for row in self.alt.iter_mut() {
             row.cells.resize(cols, Cell::blank(0));
@@ -1309,6 +1376,7 @@ impl Grid {
                 self.scrollback.push(&row.cells, row.wrapped);
                 self.anchor_view(1);
                 self.cur.row = self.cur.row.saturating_sub(1);
+                self.prune_marks();
             }
         }
     }
@@ -1333,6 +1401,7 @@ impl Grid {
         self.bottom = self.rows - 1;
         self.tabs = default_tabs(self.cols);
         self.last_char = None;
+        self.reset_marks();
         self.mark_all_dirty();
     }
 
@@ -1478,6 +1547,33 @@ impl Grid {
         }
         if self.kitty.iter().any(|k| k.depth() > kitty::MAX_DEPTH) {
             return Err("kitty keyboard stack deeper than its limit".into());
+        }
+        if self.modes.mouse_pixels && self.modes.mouse_encoding != MouseEncoding::Sgr {
+            return Err("pixel mouse reports without the SGR format".into());
+        }
+        self.check_marks()
+    }
+
+    /// Marks are sorted, inside the stored lines (scrollback plus main screen) and bounded.
+    fn check_marks(&self) -> Result<(), String> {
+        let marks = self.marks.all();
+        if marks.len() > MAX_MARKS {
+            return Err(format!("{} marks, limit {MAX_MARKS}", marks.len()));
+        }
+        let (first, end) = (self.first_abs_line(), self.end_abs_line());
+        for (i, m) in marks.iter().enumerate() {
+            if m.line < first || m.line >= end {
+                return Err(format!(
+                    "mark {i} on line {} outside {first}..{end}",
+                    m.line
+                ));
+            }
+            if i > 0 && marks[i - 1].line > m.line {
+                return Err(format!("mark {i} out of order"));
+            }
+            if m.exit.is_some() && m.kind != MarkKind::CommandEnd {
+                return Err(format!("mark {i}: exit code on a {:?} mark", m.kind));
+            }
         }
         Ok(())
     }
