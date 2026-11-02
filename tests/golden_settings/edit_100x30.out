@@ -20,7 +20,7 @@ cursor 29,99 pending-wrap
  │▌ ▢ Window            │ │                                                                       │
  │                      │ │    Inline images                      ━━●  On                         │
  │  ↕ Scrolling         │ │                                                                       │
- │                      │ │    Image memory                       ━●──────────────  32 MB         │
+ │                      │ │    Image memory                       ━━●─────────────  32 MB         │
  │  ↗ Mouse & selection │ │                                                                       │
  │                      │ │                                                                       │
  │  ▣ Clipboard         │ │                                                                       │
@@ -438,9 +438,9 @@ r19 c26 fg=#e8743b bg=#0f1115
 r19 c27-30 fg=#0f1115 bg=#0f1115
 r19 c31-42 fg=#d7dae0 bg=#0f1115
 r19 c43-65 fg=#0f1115 bg=#0f1115
-r19 c66 fg=#e8743b bg=#0f1115
-r19 c67 fg=#e8743b bg=#0f1115 bold
-r19 c68-81 fg=#3b3f46 bg=#0f1115
+r19 c66-67 fg=#e8743b bg=#0f1115
+r19 c68 fg=#e8743b bg=#0f1115 bold
+r19 c69-81 fg=#3b3f46 bg=#0f1115
 r19 c82-83 fg=#0f1115 bg=#0f1115
 r19 c84-88 fg=#d7dae0 bg=#0f1115 bold
 r19 c89-97 fg=#0f1115 bg=#0f1115

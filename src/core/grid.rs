@@ -582,6 +582,13 @@ impl Grid {
         }
     }
 
+    /// Applies `[graphics]`: whether programs may show images, and the memory for their pixels.
+    pub fn set_graphics(&mut self, enabled: bool, memory_mb: usize) {
+        self.gfx.set_enabled(enabled);
+        self.gfx.set_memory_mb(memory_mb);
+        self.mark_all_dirty();
+    }
+
     // ----- viewport (scrolled-back view) -----
     //
     // Absolute line numbers: the oldest stored scrollback line is `first_abs_line()`, the

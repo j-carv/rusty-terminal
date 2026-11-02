@@ -91,30 +91,53 @@ pub fn path_with_prefix(old: &str, prefix: &str) -> String {
         .join(";")
 }
 
+/// Whether the sessions started from now on are told that inline images work (the
+/// `RUSTY_GRAPHICS` variable, which `rusty-config` reads before it asks the terminal anything).
+/// Follows `[graphics] enabled`; set with [`set_graphics_env`].
+static GRAPHICS_ENV: AtomicBool = AtomicBool::new(true);
+
+/// Sets what `RUSTY_GRAPHICS` says in the sessions started after this call.
+pub fn set_graphics_env(on: bool) {
+    GRAPHICS_ENV.store(on, Ordering::Relaxed);
+}
+
 /// The environment block of this process (UTF-16, `name=value` strings each ended by a NUL, the
-/// whole block ended by one more) with `prefix` in front of `Path`. `Path` is added when the
-/// process has none.
-fn env_block(vars: impl Iterator<Item = (OsString, OsString)>, prefix: &Path) -> Vec<u16> {
-    let prefix = prefix.display().to_string();
+/// whole block ended by one more). With `prefix`, that folder goes in front of `Path` (`Path` is
+/// added when the process has none). `RUSTY_GRAPHICS` is always set to `1` or `0`.
+fn env_block(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    prefix: Option<&Path>,
+    graphics: bool,
+) -> Vec<u16> {
+    let prefix = prefix.map(|p| p.display().to_string());
     let mut block = Vec::new();
     let mut seen_path = false;
     for (name, value) in vars {
+        if name
+            .to_string_lossy()
+            .eq_ignore_ascii_case("rusty_graphics")
+        {
+            continue;
+        }
         block.extend(name.encode_wide());
         block.push(u16::from(b'='));
-        if name.to_string_lossy().eq_ignore_ascii_case("path") {
-            seen_path = true;
-            let joined = path_with_prefix(&value.to_string_lossy(), &prefix);
-            block.extend(joined.encode_utf16());
-        } else {
-            block.extend(value.encode_wide());
+        match &prefix {
+            Some(prefix) if name.to_string_lossy().eq_ignore_ascii_case("path") => {
+                seen_path = true;
+                let joined = path_with_prefix(&value.to_string_lossy(), prefix);
+                block.extend(joined.encode_utf16());
+            }
+            _ => block.extend(value.encode_wide()),
         }
         block.push(0);
     }
-    if !seen_path {
+    if let Some(prefix) = prefix.filter(|_| !seen_path) {
         block.extend("Path=".encode_utf16());
         block.extend(prefix.encode_utf16());
         block.push(0);
     }
+    block.extend(format!("RUSTY_GRAPHICS={}", u8::from(graphics)).encode_utf16());
+    block.push(0);
     block.push(0);
     block
 }
@@ -461,9 +484,11 @@ impl Pty {
         rows: u16,
         notify: Option<Notifier>,
     ) -> io::Result<Pty> {
-        let env = spec
-            .path_prefix
-            .map(|prefix| env_block(std::env::vars_os(), prefix));
+        let env = env_block(
+            std::env::vars_os(),
+            spec.path_prefix,
+            GRAPHICS_ENV.load(Ordering::Relaxed),
+        );
         let (in_read, in_write) = pipe()?;
         let (out_read, out_write) = pipe()?;
         let mut raw: Hpcon = null_mut();
@@ -481,7 +506,8 @@ impl Pty {
         check_hresult(hr)?;
         let console = ConsoleGuard(Some(raw));
         let job = kill_on_close_job()?;
-        let (process, thread, pid) = create_child(spec.cmdline, spec.cwd, env.as_deref(), raw)?;
+        let (process, thread, pid) =
+            create_child(spec.cmdline, spec.cwd, Some(env.as_slice()), raw)?;
         // SAFETY: valid job and (still suspended) process handles.
         if unsafe { k32::AssignProcessToJobObject(job.as_raw(), process.as_raw()) } == 0 {
             let err = last_error();
@@ -726,19 +752,44 @@ mod tests {
     #[test]
     fn the_environment_block_is_inherited_with_a_new_path() {
         let vars = vec![var("A", "1"), var("PATH", r"C:\x"), var("=C:", r"C:\dir")];
-        let block = env_block(vars.into_iter(), Path::new(r"C:\Rusty\bin"));
+        let block = env_block(vars.into_iter(), Some(Path::new(r"C:\Rusty\bin")), true);
         assert_eq!(block.last(), Some(&0));
         assert_eq!(block[block.len() - 2], 0, "ends with a double NUL");
         assert_eq!(
             block_strings(&block),
-            ["A=1", r"PATH=C:\Rusty\bin;C:\x", r"=C:=C:\dir"]
+            [
+                "A=1",
+                r"PATH=C:\Rusty\bin;C:\x",
+                r"=C:=C:\dir",
+                "RUSTY_GRAPHICS=1"
+            ]
         );
         // No Path at all: one is made.
-        let block = env_block(vec![var("A", "1")].into_iter(), Path::new(r"C:\Rusty\bin"));
-        assert_eq!(block_strings(&block), ["A=1", r"Path=C:\Rusty\bin"]);
+        let block = env_block(
+            vec![var("A", "1")].into_iter(),
+            Some(Path::new(r"C:\Rusty\bin")),
+            true,
+        );
+        assert_eq!(
+            block_strings(&block),
+            ["A=1", r"Path=C:\Rusty\bin", "RUSTY_GRAPHICS=1"]
+        );
         // Any spelling of the name counts as Path.
-        let block = env_block(vec![var("Path", "z")].into_iter(), Path::new("p"));
-        assert_eq!(block_strings(&block), ["Path=p;z"]);
+        let block = env_block(
+            vec![var("Path", "z")].into_iter(),
+            Some(Path::new("p")),
+            true,
+        );
+        assert_eq!(block_strings(&block), ["Path=p;z", "RUSTY_GRAPHICS=1"]);
+    }
+
+    #[test]
+    fn without_a_prefix_the_path_is_left_alone_and_graphics_says_off() {
+        let vars = vec![var("Path", r"C:\x"), var("rusty_graphics", "1")];
+        let block = env_block(vars.into_iter(), None, false);
+        assert_eq!(block_strings(&block), [r"Path=C:\x", "RUSTY_GRAPHICS=0"]);
+        let block = env_block(vec![var("A", "1")].into_iter(), None, true);
+        assert_eq!(block_strings(&block), ["A=1", "RUSTY_GRAPHICS=1"]);
     }
 
     /// Reads exactly `n` bytes from the pipe end `handle`.

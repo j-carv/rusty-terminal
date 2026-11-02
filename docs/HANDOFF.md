@@ -214,6 +214,18 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   (Haiku high):** host Rust `src/platform/mods/` (carregar a DLL só com mod habilitado, FFI, eventos, fila de ações, orçamento) + permissão `pane_text` + `value.rs`;
   paridade `.ps1` do passo luau-engine + `ensure_display` robusto (socket velho) + doc do CONFIG-TUI. **Depois (fase 2):** ligar na janela (barra de status,
   overlays, paleta, menus, `[mods]` no config + rusty-config, hot reload). Pendente: imagens (desenho GDI em andamento; logo alta resolução; `[graphics]` + schema).
+- **`main` atualizada (2026-11-02, pedido do usuário):** `main` foi avançada (fast-forward) até `3b4171f` = tudo da branch de integração
+  `claude/rusty-terminal-handoff-5tehp2` (249 commits; gate completo verde em `c81b77c`, depois só docs). A partir daqui: trabalho novo na branch de integração
+  (ou numa branch nova a partir da `main`), merge na `main` por fast-forward depois do gate verde; tags de release saem da `main`.
+- **TODO pequeno (bug de teste):** os testes `tests/window.rs`/`tests/tabs.rs` usam `ping.exe ... >nul)` dentro de `cmd /c "..."`; sob o Wine o `cmd`
+  cria um arquivo chamado `nul)` no diretório de trabalho (removido do repo em 2026-11-02). Trocar por `>nul )` ou `>NUL 2>&1 )` e adicionar `nul)` ao `.gitignore`.
+- **Estado em 2026-11-02 21:15 UTC (sessão 3):** branch de integração `claude/rusty-terminal-handoff-5tehp2` @ `c81b77c` com gate completo verde (15 passos): win32-input-mode, paridade Windows + crash log,
+  imagens (kitty + sixel, GDI), Luau (motor, núcleo, docs, host Rust; `DEPS.md` com a linha do Luau), README pt/en, teste de abas/splits corrigido. `rterm.exe` 942.592 bytes (aviso 900 KiB, limite 1 MiB).
+  **Em andamento (Haiku high, worktrees, sem push):** (a) prints finais `final-*.png` (`scripts/demo/final-shots.sh`); (b) `[graphics]` na config + schema e logo RUSTY em alta resolução no rusty-config (`res/rusty-logo.png`, `RUSTY_GRAPHICS=1`);
+  (c) mods fase 2a: `[mods] enabled`, host criado só com mod habilitado, eventos reais despachados, pedidos executados, hot reload.
+  **Fase 2b depois:** barra de status, overlays/popups, paleta de comandos, menus, timers opt-in, `rusty.pane.text` (permissão `pane_text`), API de abas/painéis, seção Mods no rusty-config.
+  **Decisões abertas (fase 2):** limite do store (64 KB no código vs 1 MB na spec P15), o host conferir nomes de ação (P14), constantes via ABI 2 `rl_set_value` (P13).
+  Se o limite de uso de 5 h bater de novo: os subagentes guardam o trabalho nos worktrees; as branches `worktree-agent-*` locais se perdem com o container, então recomeçar pelos prompts acima.
 - (Histórico) **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
   - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
   - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits

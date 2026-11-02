@@ -265,7 +265,7 @@ Documentos de referência: [PLAN.md](PLAN.md) (plano e metas), [docs/DESIGN.md](
 
 ## Instalação
 
-Não há binário pronto ainda: compile e instale a partir do código.
+Há um pré-release para teste em [Releases](#releases). Para compilar e instalar a partir do código:
 
 Pré-requisitos: Windows 10 1809 ou mais novo (ou Windows 11) e a toolchain Rust estável (rustup).
 
@@ -281,6 +281,26 @@ em [docs/INSTALL.md](docs/INSTALL.md).
 
 No Linux, o `rterm` só mostra uma mensagem dizendo que o terminal roda no Windows. O desenvolvimento usa
 cross-compilação para `x86_64-pc-windows-gnu` com Wine (veja [Build e testes](#build-e-testes)).
+
+## Releases
+
+Os binários ficam na página de [Releases](https://github.com/j-carv/rusty-terminal/releases). Cada release traz:
+
+- `rusty-<versão>-windows-x64.zip`: a pasta do programa, com `rterm.exe`, `rusty-config.exe`, `rusty-prompt.exe`,
+  `rusty-utils.exe`, o instalador, a documentação e `VERSION.txt`.
+- `rterm.exe`: só o terminal, para quem não quer o pacote completo.
+- `SHA256SUMS.txt`: as somas de verificação dos dois arquivos acima.
+
+Link direto de um arquivo, no padrão `…/releases/download/v<versão>/<arquivo>`, por exemplo:
+`https://github.com/j-carv/rusty-terminal/releases/download/v0.1.0-alpha.1/rusty-0.1.0-alpha.1-windows-x64.zip`.
+
+Para conferir o download, compare a soma com `SHA256SUMS.txt`: `sha256sum -c SHA256SUMS.txt` (Linux ou Git Bash), ou
+`Get-FileHash -Algorithm SHA256 <arquivo>` no PowerShell.
+
+**Pré-release:** a versão `0.1.0-alpha.1` está marcada como pré-release. O build foi validado sob Wine 9; a validação em
+Windows real ainda está pendente (veja o [roteiro](docs/WINDOWS-CHECKLIST.md)). Não há licença ainda (veja
+[Licença](#licença)). Tags com `-alpha`, `-beta` ou `-rc` saem como pré-release. O histórico de mudanças está em
+[CHANGELOG.md](CHANGELOG.md) e o processo de publicação em [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Configuração
 

@@ -28,7 +28,7 @@ use crate::core::config::Config;
 use crate::core::input;
 use crate::core::mods::events::{Event, PaneRef};
 use crate::core::selection::Selection;
-use crate::platform::pty::SpawnSpec;
+use crate::platform::pty::{self, SpawnSpec};
 use crate::platform::render::CursorView;
 use crate::platform::session::Session;
 use crate::platform::shell::{self, Entry, Launch};
@@ -159,11 +159,16 @@ fn start_tab(
         cwd: spec.cwd.as_deref(),
         path_prefix: spec.launch.path_prefix.as_deref(),
     };
+    pty::set_graphics_env(config.graphics.enabled);
     let mut session = Session::spawn_with(&pty, cols, rows, Some(notifier))?;
     session
         .term
         .grid
         .set_scrollback_limit(config.scrollback.lines as usize);
+    session
+        .term
+        .grid
+        .set_graphics(config.graphics.enabled, config.graphics.memory_mb as usize);
     session
         .term
         .feed(default_cursor_sequence(config).as_bytes());

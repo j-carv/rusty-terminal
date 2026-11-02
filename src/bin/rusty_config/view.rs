@@ -94,7 +94,12 @@ impl Painter<'_> {
         let path =
             (self.app.shown_path.clone()).unwrap_or_else(|| self.app.path.display().to_string());
         if let Some(size) = self.layout.wordmark {
-            logo::paint(&mut self.buf, 2, r.y, size, &ui.forge, ui.bg);
+            if self.app.image_logo && size == logo::Size::Large {
+                // The terminal draws the picture over these cells (see `logo_image`).
+                self.buf.picture = Some(Rect::new(2, r.y, size.cols(), size.rows()));
+            } else {
+                logo::paint(&mut self.buf, 2, r.y, size, &ui.forge, ui.bg);
+            }
             let x = 2 + size.cols() + 3;
             let room = r.w.saturating_sub(x + 2);
             // The title sits in the middle rows of the wordmark.

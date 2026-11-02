@@ -162,6 +162,8 @@ pub struct App {
     pub path: PathBuf,
     /// Text shown in the header instead of `path` (for screenshots: `--shown-path`).
     pub shown_path: Option<String>,
+    /// The header wordmark is a picture (the terminal draws pictures), not text.
+    pub image_logo: bool,
     pub cats: Vec<Category>,
     pub cat: usize,
     pub sel: usize,
@@ -186,6 +188,7 @@ impl App {
             store,
             path,
             shown_path: None,
+            image_logo: false,
             cats,
             cat: 0,
             sel: 0,
