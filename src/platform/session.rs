@@ -1,9 +1,20 @@
 //! One terminal session: the PTY plus the pure-core `Terminal` it feeds.
 
 use crate::core::vt::Terminal;
-use crate::platform::pty::{Notifier, Pty};
+use crate::platform::pty::{Notifier, Pty, SpawnSpec};
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Sessions dropped so far in this process (a drop closes the pseudo console, kills the child
+/// and joins the reader thread, see `Pty`). Tests use it to prove that closing a tab releases
+/// its session.
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many sessions have been dropped since the process started.
+pub fn dropped_count() -> usize {
+    DROPPED.load(Ordering::Relaxed)
+}
 
 /// A running child on a pseudo console together with the screen state it produces.
 pub struct Session {
@@ -11,7 +22,28 @@ pub struct Session {
     pub term: Terminal,
 }
 
+impl Drop for Session {
+    fn drop(&mut self) {
+        // The fields drop right after this, in declaration order: the PTY first.
+        DROPPED.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 impl Session {
+    /// Starts `spec` (see [`SpawnSpec`]) in a `cols` x `rows` session.
+    pub fn spawn_with(
+        spec: &SpawnSpec,
+        cols: u16,
+        rows: u16,
+        notify: Option<Notifier>,
+    ) -> io::Result<Session> {
+        let pty = Pty::spawn_with(spec, cols, rows, notify)?;
+        Ok(Session {
+            pty,
+            term: Terminal::new(cols as usize, rows as usize),
+        })
+    }
+
     pub fn spawn(
         cmdline: &str,
         cols: u16,

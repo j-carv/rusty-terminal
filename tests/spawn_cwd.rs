@@ -40,3 +40,42 @@ fn the_child_starts_in_the_requested_directory() {
         String::from_utf8_lossy(&all)
     );
 }
+
+#[test]
+fn the_child_sees_the_prefix_in_front_of_its_path() {
+    use rterm::platform::pty::SpawnSpec;
+    let marker = format!("rterm-bin-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&marker);
+    let cmd = if rterm::sys::is_wine() {
+        "cmd.exe /c echo PATH-IS-%PATH% >CON"
+    } else {
+        "cmd.exe /c echo PATH-IS-%PATH%"
+    };
+    let spec = SpawnSpec {
+        cmdline: cmd,
+        cwd: None,
+        path_prefix: Some(&dir),
+    };
+    let pty = Pty::spawn_with(&spec, 400, 25, None).expect("spawn with a path prefix");
+    let want = format!("PATH-IS-{}", dir.display());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut all = Vec::new();
+    let found = loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match pty.output().recv_timeout(left) {
+            Ok(chunk) => {
+                all.extend_from_slice(&chunk);
+                if String::from_utf8_lossy(&all).contains(&want) {
+                    break true;
+                }
+            }
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break false,
+        }
+    };
+    drop(pty);
+    assert!(
+        found,
+        "the prefix is not first in the child's PATH: {:?}",
+        String::from_utf8_lossy(&all)
+    );
+}

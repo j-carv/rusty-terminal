@@ -12,7 +12,9 @@ use super::{rgb, scale, Colorref, Renderer};
 use crate::core::chrome::palette::{
     blend, CLOSE_GLYPH_HOVER, CLOSE_HOVER, SCROLLBAR_ALPHA_HOVER, SCROLLBAR_ALPHA_IDLE,
 };
-use crate::core::chrome::{ellipsize, layout_strip, Hit, ScrollbarLayout, StripLayout, TabView};
+use crate::core::chrome::{
+    ellipsize, layout_strip, Hit, Indicator, ScrollbarLayout, StripLayout, TabView,
+};
 use crate::core::config::Rgb;
 use crate::core::layout::Rect as PxRect;
 use crate::sys::gdi32::{self as gdi, Hfont};
@@ -37,6 +39,23 @@ const TEXT_PX: u32 = 12;
 const GLYPH_PX: u32 = 10;
 /// Application icon drawn in the tab, in pixels at 96 DPI.
 const ICON_PX: u32 = 16;
+/// Activity dot and bell mark of a background tab, in pixels at 96 DPI.
+const DOT_PX: u32 = 6;
+const BELL_PX: u32 = 11;
+/// Least room, at 96 DPI, that a title keeps before the tab's icon makes way for it.
+const MIN_TITLE_PX: u32 = 56;
+
+/// A small bell in the unit square (`u` to the right, `v` down): a knob, a dome that flares
+/// into a skirt, a rim and the clapper.
+fn bell_shape(u: f32, v: f32) -> bool {
+    let dx = (u - 0.5).abs();
+    let knob = dx * dx + (v - 0.1).powi(2) <= 0.07 * 0.07;
+    let dome = v <= 0.45 && (dx / 0.28).powi(2) + ((v - 0.45) / 0.36).powi(2) <= 1.0;
+    let skirt = (0.45..=0.76).contains(&v) && dx <= 0.28 + (v - 0.45) / 0.31 * 0.14;
+    let rim = (0.76..=0.84).contains(&v) && dx <= 0.43;
+    let clapper = dx * dx + (v - 0.93).powi(2) <= 0.075 * 0.075;
+    knob || dome || skirt || rim || clapper
+}
 
 /// The fonts of the strip: text and (when installed) the icon glyphs.
 pub(super) struct UiFonts {
@@ -64,6 +83,9 @@ pub struct StripView<'a> {
     pub tabs: &'a [TabView<'a>],
     /// Application icon drawn at the left of each tab (null for none).
     pub icon: Handle,
+    /// A tab's own icon (a profile's `icon`), indexed like `tabs`; null (or past the end) means
+    /// the application icon.
+    pub tab_icons: &'a [Handle],
     /// Control under the pointer.
     pub hover: Hit,
     /// Control being pressed.
@@ -72,6 +94,9 @@ pub struct StripView<'a> {
     pub focused: bool,
     /// The window is maximized (the middle caption button shows "restore").
     pub maximized: bool,
+    /// A tab being dragged: its index and the x of its left edge. It is painted at that x
+    /// (slightly see-through, over the strip) instead of in its slot.
+    pub drag: Option<(usize, i32)>,
 }
 
 /// Icons of the strip's buttons.
@@ -84,6 +109,9 @@ enum Glyph {
     /// The small "x" of a tab.
     Cancel,
     Plus,
+    /// Overflow arrows of the strip.
+    ChevronLeft,
+    ChevronRight,
 }
 
 impl Glyph {
@@ -96,6 +124,8 @@ impl Glyph {
             Glyph::Close => 0xE8BB,
             Glyph::Cancel => 0xE711,
             Glyph::Plus => 0xE710,
+            Glyph::ChevronLeft => 0xE76B,
+            Glyph::ChevronRight => 0xE76C,
         }
     }
 }
@@ -392,6 +422,17 @@ impl Renderer {
                 self.fill_px((x, cy - t / 2, s, t), color);
                 self.fill_px((cx - t / 2, y, t, s), color);
             }
+            Glyph::ChevronLeft | Glyph::ChevronRight => {
+                // A "<" or ">" about half as wide as it is tall.
+                let (tip, back) = if glyph == Glyph::ChevronLeft {
+                    (x as f32 + s as f32 * 0.3, x as f32 + s as f32 * 0.7)
+                } else {
+                    (x as f32 + s as f32 * 0.7, x as f32 + s as f32 * 0.3)
+                };
+                let (top, mid, low) = (y as f32 + 0.5, cy as f32 + 0.5, (y + s) as f32 - 0.5);
+                self.draw_line((back, top), (tip, mid), color, under);
+                self.draw_line((tip, mid), (back, low), color, under);
+            }
         }
     }
 
@@ -408,18 +449,27 @@ impl Renderer {
 // ------------------------------------------------------------------------- strip ---
 
 impl Renderer {
-    /// Layout of the strip for a window `width` pixels wide.
-    pub fn strip_layout(&self, width: u32, tabs: &[TabView], maximized: bool) -> StripLayout {
-        layout_strip(width, &self.metrics, tabs, maximized, 0)
+    /// Layout of the strip for a window `width` pixels wide, scrolled to tab `scroll` (only
+    /// matters while the tabs overflow).
+    pub fn strip_layout(
+        &self,
+        width: u32,
+        tabs: &[TabView],
+        maximized: bool,
+        scroll: usize,
+    ) -> StripLayout {
+        layout_strip(width, &self.metrics, tabs, maximized, scroll)
     }
 
     /// Paints the whole strip into the back buffer.
     pub fn paint_strip(&mut self, v: &StripView) {
         let p = self.palette;
         self.fill_rect_px(v.layout.strip, p.strip);
-        for tab in &v.layout.tabs {
-            self.paint_tab(tab, v);
+        let dragged = v.drag.map(|(index, _)| index);
+        for tab in v.layout.tabs.iter().filter(|t| Some(t.index) != dragged) {
+            self.paint_tab(tab, v, false);
         }
+        self.paint_overflow_arrows(v);
         if let Some(r) = v.layout.new_tab {
             let hot = v.hover == Hit::NewTab || v.pressed == Some(Hit::NewTab);
             if hot {
@@ -429,7 +479,74 @@ impl Renderer {
             let color = self.dim(if hot { p.foreground } else { p.muted }, p.strip, v);
             self.draw_glyph(Glyph::Plus, r, color, if hot { p.hover } else { p.strip });
         }
+        self.paint_dragged_tab(v);
         self.paint_caption_buttons(v);
+    }
+
+    /// The tab being dragged, over everything else at the pointer's x, kept inside the area of
+    /// the tabs.
+    fn paint_dragged_tab(&mut self, v: &StripView) {
+        let Some((index, left)) = v.drag else {
+            return;
+        };
+        let Some(slot) = v.layout.tabs.iter().find(|t| t.index == index) else {
+            return;
+        };
+        let (first, last) = match (v.layout.tabs.first(), v.layout.tabs.last()) {
+            (Some(a), Some(b)) => (a.rect.x as i32, (b.rect.x + b.rect.w) as i32),
+            _ => return,
+        };
+        let w = slot.rect.w as i32;
+        let x = left.clamp(first, (last - w).max(first));
+        let dx = x - slot.rect.x as i32;
+        let shift = |r: PxRect| PxRect {
+            x: (r.x as i32 + dx).max(0) as u32,
+            ..r
+        };
+        let moved = crate::core::chrome::TabLayout {
+            rect: shift(slot.rect),
+            close: slot.close.map(shift),
+            indicator: slot.indicator.map(|(r, k)| (shift(r), k)),
+            text: shift(slot.text),
+            ..*slot
+        };
+        self.paint_tab(&moved, v, true);
+    }
+
+    /// The overflow arrows: dimmed when there is nothing more to scroll to that way.
+    fn paint_overflow_arrows(&mut self, v: &StripView) {
+        let p = self.palette;
+        let l = v.layout;
+        let arrows = [
+            (
+                l.scroll_left,
+                Hit::ScrollLeft,
+                Glyph::ChevronLeft,
+                l.can_scroll_left,
+            ),
+            (
+                l.scroll_right,
+                Hit::ScrollRight,
+                Glyph::ChevronRight,
+                l.can_scroll_right,
+            ),
+        ];
+        for (rect, hit, glyph, enabled) in arrows {
+            let Some(r) = rect else { continue };
+            let hot = enabled && (v.hover == hit || v.pressed == Some(hit));
+            if hot {
+                let radius = scale(6, self.dpi) as u32;
+                self.round_rect(r, (radius, radius), p.strip, &|_| p.hover);
+            }
+            let under = if hot { p.hover } else { p.strip };
+            let ink = match (hot, enabled) {
+                (true, _) => p.foreground,
+                (false, true) => p.muted,
+                (false, false) => blend(p.muted, p.strip, 90),
+            };
+            let ink = self.dim(ink, under, v);
+            self.draw_glyph(glyph, r, ink, under);
+        }
     }
 
     /// `c` at 60% intensity over `under` when the window does not have the focus.
@@ -441,7 +558,7 @@ impl Renderer {
         }
     }
 
-    fn paint_tab(&mut self, t: &crate::core::chrome::TabLayout, v: &StripView) {
+    fn paint_tab(&mut self, t: &crate::core::chrome::TabLayout, v: &StripView, ghost: bool) {
         let p = self.palette;
         let Some(view) = v.tabs.get(t.index) else {
             return;
@@ -455,6 +572,19 @@ impl Renderer {
         } else {
             None
         };
+        // A dragged tab is a little see-through: 90% of its colour over the strip.
+        let fill = fill.map(|c| if ghost { blend(c, p.strip, 230) } else { c });
+        if ghost {
+            // A one pixel rim lifts the dragged tab off the strip (GDI has no shadows).
+            let rim = PxRect {
+                x: t.rect.x.saturating_sub(1),
+                y: t.rect.y.saturating_sub(1),
+                w: t.rect.w + 2,
+                h: t.rect.h + 1,
+            };
+            let radius = self.metrics.tab_radius + 1;
+            self.round_rect(rim, (radius, 0), p.strip, &|_| p.border);
+        }
         let under = fill.unwrap_or(p.strip);
         if let Some(fill) = fill {
             let radius = self.metrics.tab_radius;
@@ -479,19 +609,36 @@ impl Renderer {
         (under, hovered): (Rgb, bool),
     ) {
         let p = self.palette;
-        let (mut x, mut width) = (t.text.x as i32, t.text.w as i32);
         let icon = scale(ICON_PX, self.dpi);
         let gap = scale(6, self.dpi);
-        if !v.icon.is_null() && width > icon + gap + scale(24, self.dpi) {
+        // Where the icon goes, and how much room there is from there to the right end of the
+        // title box. A mark (activity, bell) takes the icon's place, so the title does not move
+        // when it appears: the layout reserved its box in front of the text.
+        let (left, room) = match t.indicator {
+            Some((slot, _)) => (slot.x as i32, (t.text.x + t.text.w) as i32 - slot.x as i32),
+            None => (t.text.x as i32, t.text.w as i32),
+        };
+        // The icon is dropped before the title gets too short to read.
+        let handle = v
+            .tab_icons
+            .get(t.index)
+            .copied()
+            .filter(|h| !h.is_null())
+            .unwrap_or(v.icon);
+        let with_icon = !handle.is_null() && room > icon + gap + scale(MIN_TITLE_PX, self.dpi);
+        if let Some((slot, kind)) = t.indicator {
+            let slot_w = if with_icon { icon } else { slot.w as i32 };
+            self.paint_indicator(slot, slot_w, kind, under);
+        } else if with_icon {
             let y = t.rect.y as i32 + (t.rect.h as i32 - icon) / 2;
             // SAFETY: live memory DC and an icon handle that outlives the call (the window
             // owns it); the scaled size is drawn by the system.
             unsafe {
                 user32::DrawIconEx(
                     self.dc,
-                    x,
+                    left,
                     y,
-                    v.icon,
+                    handle,
                     icon,
                     icon,
                     0,
@@ -499,9 +646,12 @@ impl Renderer {
                     user32::DI_NORMAL,
                 )
             };
-            x += icon + gap;
-            width -= icon + gap;
         }
+        let (x, width) = match (with_icon, t.indicator) {
+            (true, _) => (left + icon + gap, room - icon - gap),
+            (false, Some(_)) => (t.text.x as i32, t.text.w as i32),
+            (false, None) => (left, room),
+        };
         let measure = self.text_measurer();
         let shown = ellipsize(view.title, width, &measure);
         let ink = if view.active || hovered {
@@ -515,6 +665,72 @@ impl Renderer {
         self.draw_text(font, (x, y), &shown, color);
         if let Some(close) = t.close.filter(|_| view.active || hovered) {
             self.paint_tab_close(close, v, (t.index, under));
+        }
+    }
+
+    /// The mark of a background tab: a small accent dot for new output, a small bell in the
+    /// muted colour for the bell (which wins). Both are drawn here, never from a font, so they
+    /// look the same everywhere. The mark is centred in the first `slot_w` pixels of the box
+    /// the layout reserved (the icon's slot, or the whole box when there is no icon).
+    fn paint_indicator(&mut self, r: PxRect, slot_w: i32, kind: Indicator, under: Rgb) {
+        let p = self.palette;
+        let cx = r.x as f32 + slot_w as f32 / 2.0;
+        let cy = r.y as f32 + r.h as f32 / 2.0;
+        match kind {
+            Indicator::Activity => {
+                let radius = scale(DOT_PX, self.dpi) as f32 / 2.0;
+                // One pixel of margin around the dot, for its soft edge.
+                let side = 2.0 * radius + 2.0;
+                let reach = radius / side;
+                self.draw_shape(
+                    (cx - side / 2.0, cy - side / 2.0, side),
+                    &|u, v| (u - 0.5).powi(2) + (v - 0.5).powi(2) <= reach * reach,
+                    p.accent,
+                    under,
+                );
+            }
+            Indicator::Bell => {
+                let side = scale(BELL_PX, self.dpi) as f32;
+                self.draw_shape(
+                    (cx - side / 2.0, cy - side / 2.0, side),
+                    &bell_shape,
+                    p.muted,
+                    under,
+                );
+            }
+        }
+    }
+
+    /// Fills the shape `inside(u, v)` (unit square coordinates) into the square of `side`
+    /// pixels at `(x, y)`, anti-aliased by 4 x 4 supersampling and blended into `under`.
+    fn draw_shape(
+        &mut self,
+        (x, y, side): (f32, f32, f32),
+        inside: &dyn Fn(f32, f32) -> bool,
+        color: Rgb,
+        under: Rgb,
+    ) {
+        let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+        let n = side.ceil() as i32 + 1;
+        const SUB: i32 = 4;
+        for py in 0..n {
+            for px in 0..n {
+                let mut hits = 0;
+                for sy in 0..SUB {
+                    for sx in 0..SUB {
+                        let fx = (x0 + px) as f32 + (sx as f32 + 0.5) / SUB as f32;
+                        let fy = (y0 + py) as f32 + (sy as f32 + 0.5) / SUB as f32;
+                        let (u, v) = ((fx - x) / side, (fy - y) / side);
+                        if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) && inside(u, v) {
+                            hits += 1;
+                        }
+                    }
+                }
+                if hits > 0 {
+                    let alpha = (hits * 255 / (SUB * SUB)) as u8;
+                    self.fill_px((x0 + px, y0 + py, 1, 1), blend(color, under, alpha));
+                }
+            }
         }
     }
 
@@ -619,6 +835,134 @@ mod tests {
         assert!(side > 0.0 && side < 1.0, "{side}");
     }
 
+    /// A DIB renderer with the strip metrics at 96 DPI, `w` pixels wide.
+    fn strip_renderer(w: i32) -> Renderer {
+        let mut r = Renderer::new(&Config::default(), 96, Surface::Dib);
+        r.metrics = crate::core::chrome::ChromeMetrics::default().scaled(96);
+        r.resize(w, 120);
+        r
+    }
+
+    fn pixel(r: &Renderer, w: i32, x: u32, y: u32) -> Rgb {
+        let px = r.pixels().expect("pixels");
+        let i = ((y as i32 * w + x as i32) * 4) as usize;
+        Rgb::new(px[i + 2], px[i + 1], px[i])
+    }
+
+    fn views(n: usize, mark: impl Fn(usize) -> (bool, bool)) -> Vec<TabView<'static>> {
+        (0..n)
+            .map(|i| TabView {
+                title: "tab",
+                active: i == 0,
+                activity: mark(i).0,
+                bell: mark(i).1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_background_tab_shows_a_dot_or_a_bell_where_the_icon_would_be() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        // Tab 0 is active; 1 has new output; 2 rang the bell (which wins over the dot); 3 has neither.
+        let tabs = views(4, |i| (i == 1 || i == 2, i == 2));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let centre = |i: usize| {
+            let (slot, kind) = layout.tabs[i].indicator.expect("a mark");
+            ((slot.x + slot.w / 2, slot.y + slot.h / 2), kind)
+        };
+        let ((dx, dy), kind) = centre(1);
+        assert_eq!(kind, crate::core::chrome::Indicator::Activity);
+        assert_eq!(
+            pixel(&r, w, dx, dy),
+            pal.accent,
+            "the dot is the accent colour"
+        );
+        let ((bx, by), kind) = centre(2);
+        assert_eq!(kind, crate::core::chrome::Indicator::Bell);
+        assert_eq!(pixel(&r, w, bx, by), pal.muted, "the bell is muted");
+        // Marks are small: a few pixels away from the centre the tab shows again.
+        assert_ne!(pixel(&r, w, dx + 8, dy), pal.accent);
+        assert!(layout.tabs[0].indicator.is_none() && layout.tabs[3].indicator.is_none());
+    }
+
+    #[test]
+    fn overflow_arrows_light_up_only_when_there_is_more_to_scroll_to() {
+        let w = 700;
+        let mut r = strip_renderer(w);
+        let tabs = views(9, |_| (false, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        assert!(layout.overflow && !layout.can_scroll_left && layout.can_scroll_right);
+        let (left, right) = (layout.scroll_left.unwrap(), layout.scroll_right.unwrap());
+        let mut view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::ScrollRight,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let edge = |a: PxRect| (a.x + 3, a.y + a.h / 2);
+        let (rx, ry) = edge(right);
+        assert_eq!(
+            pixel(&r, w, rx, ry),
+            pal.hover,
+            "the enabled arrow lights up"
+        );
+        // The arrow with nothing behind it stays dark even under the pointer.
+        view.hover = Hit::ScrollLeft;
+        r.paint_strip(&view);
+        let (lx, ly) = edge(left);
+        assert_eq!(pixel(&r, w, lx, ly), pal.strip);
+    }
+
+    #[test]
+    fn a_dragged_tab_floats_over_the_strip_with_a_rim_and_leaves_its_slot_empty() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        let tabs = views(3, |_| (false, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let slot = layout.tabs[0].rect;
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: Some((0, 400)),
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let y = slot.y + slot.h / 2;
+        // Its slot is empty, the tab sits where the pointer took it, 90% over the strip.
+        assert_eq!(pixel(&r, w, slot.x + 4, y), pal.strip);
+        let body = blend(pal.background, pal.strip, 230);
+        assert_eq!(pixel(&r, w, 400 + slot.w / 2, y), body);
+        // A one pixel rim outside its left edge.
+        assert_eq!(pixel(&r, w, 399, y), pal.border);
+    }
+
     /// Paints a strip into an off-screen buffer and checks a few landmark pixels.
     #[test]
     fn strip_paints_tab_caption_buttons_and_hover_states() {
@@ -634,15 +978,17 @@ mod tests {
             activity: false,
             bell: false,
         }];
-        let layout = r.strip_layout(w as u32, &tabs, false);
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
         let mut view = StripView {
             layout: &layout,
             tabs: &tabs,
             icon: null_mut(),
+            tab_icons: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
             maximized: false,
+            drag: None,
         };
         let pal = *r.palette();
         let at = |r: &Renderer, x: u32, y: u32| {

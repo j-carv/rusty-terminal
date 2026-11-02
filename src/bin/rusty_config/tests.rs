@@ -659,8 +659,10 @@ fn long_lists_scroll_to_keep_the_selection_visible() {
     let list = app.layout().unwrap().list;
     run(&mut app, "end");
     app.render();
-    assert_eq!(app.sel, 27);
-    assert!(app.scroll + list.h > 27 && app.scroll <= 27);
+    // The Shortcuts category lists one row per action (the count grows with the actions).
+    let last = SETTINGS.iter().filter(|s| s.is_chord()).count() - 1;
+    assert_eq!(app.sel, last);
+    assert!(app.scroll + list.h > last && app.scroll <= last);
     run(&mut app, "home");
     app.render();
     assert_eq!(app.scroll, 0);

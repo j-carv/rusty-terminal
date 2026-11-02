@@ -42,6 +42,17 @@ pub(super) struct ScrollbarState {
     pub drawn: Option<Shape>,
 }
 
+impl ScrollbarState {
+    /// A tab comes to the front: what the previous tab drew or was doing (hover, a drag, the
+    /// linger) is not this tab's.
+    pub(super) fn reset_for_activation(&mut self) {
+        self.hover = false;
+        self.grab = None;
+        self.activity = None;
+        self.drawn = None;
+    }
+}
+
 impl State {
     fn scrollbar_area(&self) -> PxRect {
         let (w, h) = self.renderer.surface_size();

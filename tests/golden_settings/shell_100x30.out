@@ -8,15 +8,15 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌   ▟▀▙     ▟▀▙
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
- ╭──────────────────────╮ ╭─ Shell ───────────────────────────────────────────────────────── 1/1 ─╮
+ ╭──────────────────────╮ ╭─ Shell ───────────────────────────────────────────────────────── 1/4 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
- │                      │ │▌   Program                            cmd.exe                         │
+ │                      │ │▌   Program                            auto                            │
  │  ▦ ANSI palette      │ │                                                                       │
- │                      │ │                                                                       │
+ │                      │ │    Unix commands                      ━━●  On                         │
  │  A Font           ◆1 │ │                                                                       │
- │                      │ │                                                                       │
+ │                      │ │    Unix aliases                       ━━●  On                         │
  │  ▮ Cursor         ◆1 │ │                                                                       │
- │                      │ │                                                                       │
+ │                      │ │    Rusty prompt                       ●━━  Off                        │
  │  ▢ Window            │ │                                                                       │
  │                      │ │                                                                       │
  │  ↕ Scrolling         │ │                                                                       │
@@ -28,7 +28,7 @@ cursor 29,99 pending-wrap
  │  ◇ Shortcuts      ◆1 │ │                                                                       │
  │                      │ │                                                                       │
  │▌ › Shell             │ ├───────────────────────────────────────────────────────────────────────┤
- │                      │ │ Command line started in each new pane, e.g. pwsh.exe.                 │
+ │                      │ │ Shell command line, or auto: pwsh, then powershell, then cmd.         │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
                                                                                             ? help
 --- attrs
@@ -288,8 +288,8 @@ r9 c27 fg=#e8743b bg=#5f3828
 r9 c28-30 fg=#0f1115 bg=#5f3828
 r9 c31-37 fg=#d7dae0 bg=#5f3828 bold
 r9 c38-65 fg=#0f1115 bg=#5f3828
-r9 c66-72 fg=#d7dae0 bg=#5f3828
-r9 c73-97 fg=#0f1115 bg=#5f3828
+r9 c66-69 fg=#d7dae0 bg=#5f3828
+r9 c70-97 fg=#0f1115 bg=#5f3828
 r9 c98 fg=#e8743b bg=#0f1115
 r9 c99 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
@@ -311,7 +311,13 @@ r11 c2-23 fg=#0f1115 bg=#0f1115
 r11 c24 fg=#2a2f38 bg=#0f1115
 r11 c25 fg=#16181d bg=#16181d
 r11 c26 fg=#e8743b bg=#0f1115
-r11 c27-97 fg=#0f1115 bg=#0f1115
+r11 c27-30 fg=#0f1115 bg=#0f1115
+r11 c31-43 fg=#d7dae0 bg=#0f1115
+r11 c44-65 fg=#0f1115 bg=#0f1115
+r11 c66-68 fg=#e8743b bg=#0f1115 bold
+r11 c69-70 fg=#0f1115 bg=#0f1115
+r11 c71-72 fg=#d7dae0 bg=#0f1115
+r11 c73-97 fg=#0f1115 bg=#0f1115
 r11 c98 fg=#e8743b bg=#0f1115
 r11 c99 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d
@@ -335,7 +341,13 @@ r13 c2-23 fg=#0f1115 bg=#0f1115
 r13 c24 fg=#2a2f38 bg=#0f1115
 r13 c25 fg=#16181d bg=#16181d
 r13 c26 fg=#e8743b bg=#0f1115
-r13 c27-97 fg=#0f1115 bg=#0f1115
+r13 c27-30 fg=#0f1115 bg=#0f1115
+r13 c31-42 fg=#d7dae0 bg=#0f1115
+r13 c43-65 fg=#0f1115 bg=#0f1115
+r13 c66-68 fg=#e8743b bg=#0f1115 bold
+r13 c69-70 fg=#0f1115 bg=#0f1115
+r13 c71-72 fg=#d7dae0 bg=#0f1115
+r13 c73-97 fg=#0f1115 bg=#0f1115
 r13 c98 fg=#e8743b bg=#0f1115
 r13 c99 fg=#16181d bg=#16181d
 r14 c0 fg=#16181d bg=#16181d
@@ -359,7 +371,13 @@ r15 c2-23 fg=#0f1115 bg=#0f1115
 r15 c24 fg=#2a2f38 bg=#0f1115
 r15 c25 fg=#16181d bg=#16181d
 r15 c26 fg=#e8743b bg=#0f1115
-r15 c27-97 fg=#0f1115 bg=#0f1115
+r15 c27-30 fg=#0f1115 bg=#0f1115
+r15 c31-42 fg=#d7dae0 bg=#0f1115
+r15 c43-65 fg=#0f1115 bg=#0f1115
+r15 c66-68 fg=#8b93a1 bg=#0f1115 bold
+r15 c69-70 fg=#0f1115 bg=#0f1115
+r15 c71-73 fg=#8b93a1 bg=#0f1115
+r15 c74-97 fg=#0f1115 bg=#0f1115
 r15 c98 fg=#e8743b bg=#0f1115
 r15 c99 fg=#16181d bg=#16181d
 r16 c0 fg=#16181d bg=#16181d
@@ -493,8 +511,8 @@ r27 c24 fg=#2a2f38 bg=#0f1115
 r27 c25 fg=#16181d bg=#16181d
 r27 c26 fg=#e8743b bg=#0f1115
 r27 c27 fg=#0f1115 bg=#0f1115
-r27 c28-80 fg=#8b93a1 bg=#0f1115
-r27 c81-97 fg=#0f1115 bg=#0f1115
+r27 c28-88 fg=#8b93a1 bg=#0f1115
+r27 c89-97 fg=#0f1115 bg=#0f1115
 r27 c98 fg=#e8743b bg=#0f1115
 r27 c99 fg=#16181d bg=#16181d
 r28 c0 fg=#16181d bg=#16181d

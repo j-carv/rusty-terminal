@@ -154,7 +154,7 @@ impl State {
     }
 
     /// Reports the releases the program is still owed and forgets every held button.
-    fn end_drag(&mut self) -> Outcome {
+    pub(super) fn end_drag(&mut self) -> Outcome {
         let at = self.mouse.last_pos;
         let mods = self.pointer_mods(0);
         for button in [Button::Left, Button::Middle, Button::Right] {
@@ -174,6 +174,7 @@ impl State {
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
         self.mouse.captured = false;
         self.set_pressed(None);
+        self.end_tab_drag(false);
         self.scrollbar_capture_lost();
         self.end_drag()
     }
@@ -298,6 +299,9 @@ impl State {
         let delta = wheel_delta(wparam);
         let mods = self.pointer_mods(wparam);
         let at = self.wheel_position(lparam);
+        if let Some(outcome) = self.strip_wheel(delta, at) {
+            return outcome;
+        }
         let program = input::should_app_receive_mouse(&self.mouse_input_modes(), mods.shift);
         if horizontal {
             if program {

@@ -2,7 +2,8 @@
 //!
 //! Syntax:
 //! - `#` or `;` starts a comment, alone on a line or after a value.
-//! - `[name]` opens a section. `[themes.<name>]` defines a named colour theme.
+//! - `[name]` opens a section. `[themes.<name>]` defines a named colour theme and
+//!   `[profile.<name>]` a shell for new tabs.
 //! - `key = value`. Values are `"text"` (escapes `\" \\ \n \t \r`), integers,
 //!   decimals, `true`/`false`, `#rrggbb` colours, or bare words such as `block`.
 //!
@@ -33,6 +34,8 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("alt+shift+right", "resize_right"),
     ("ctrl+tab", "next_tab"),
     ("ctrl+shift+tab", "prev_tab"),
+    ("ctrl+shift+pageup", "move_tab_left"),
+    ("ctrl+shift+pagedown", "move_tab_right"),
     ("ctrl+shift+c", "copy"),
     ("ctrl+shift+v", "paste"),
     ("ctrl+insert", "copy"),
@@ -46,6 +49,24 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("shift+pagedown", "scroll_page_down"),
     ("ctrl+shift+home", "scroll_to_top"),
     ("ctrl+shift+end", "scroll_to_bottom"),
+    ("ctrl+alt+1", "select_tab_1"),
+    ("ctrl+alt+2", "select_tab_2"),
+    ("ctrl+alt+3", "select_tab_3"),
+    ("ctrl+alt+4", "select_tab_4"),
+    ("ctrl+alt+5", "select_tab_5"),
+    ("ctrl+alt+6", "select_tab_6"),
+    ("ctrl+alt+7", "select_tab_7"),
+    ("ctrl+alt+8", "select_tab_8"),
+    ("ctrl+alt+9", "select_tab_9"),
+    ("ctrl+shift+1", "new_tab_profile_1"),
+    ("ctrl+shift+2", "new_tab_profile_2"),
+    ("ctrl+shift+3", "new_tab_profile_3"),
+    ("ctrl+shift+4", "new_tab_profile_4"),
+    ("ctrl+shift+5", "new_tab_profile_5"),
+    ("ctrl+shift+6", "new_tab_profile_6"),
+    ("ctrl+shift+7", "new_tab_profile_7"),
+    ("ctrl+shift+8", "new_tab_profile_8"),
+    ("ctrl+shift+9", "new_tab_profile_9"),
 ];
 
 /// Campbell palette (the classic console theme, still available as `campbell`), colours 0 to 15.
@@ -249,11 +270,33 @@ pub struct Clipboard {
     pub osc52_max_bytes: u32,
 }
 
-/// `[shell]`: program started in each new pane.
+/// `[shell]`: program started in each new tab, and what the terminal prepares for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
-    /// Program command line, e.g. `cmd.exe`.
+    /// Program command line, e.g. `pwsh.exe`. `auto` (the default) picks `pwsh.exe`, then
+    /// `powershell.exe`, then `cmd.exe`, whichever is installed.
     pub program: String,
+    /// Put the Rusty Unix commands (`ls`, `grep`...) in front of the shell's `PATH`.
+    pub unix_tools: bool,
+    /// Start PowerShell with the script that removes the aliases that hide those commands.
+    pub unix_aliases: bool,
+    /// Start PowerShell with the Rusty prompt and shell integration script (off by default).
+    pub rusty_prompt: bool,
+}
+
+/// `[profile.<name>]`: a shell that a tab can start with (`new_tab_profile_N`, the "+" menu).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    /// The part of the section name after `profile.`, shown in menus.
+    pub name: String,
+    /// Command line of the shell.
+    pub command: String,
+    /// Folder the shell starts in when nothing better is known.
+    pub cwd: Option<String>,
+    /// Icon of the tab: `rusted`, `forged` or the path of an `.ico` file.
+    pub icon: Option<String>,
+    /// Title of the tab until the program sets one (the name when absent).
+    pub title: Option<String>,
 }
 
 /// Name of a key, independent of the keyboard layout. The platform layer maps virtual keys onto it.
@@ -333,6 +376,10 @@ pub enum Action {
     MoveTabLeft,
     /// Move the active tab one place right.
     MoveTabRight,
+    /// Activate tab `n` (1 to 9; 9 is always the last tab).
+    SelectTab(u8),
+    /// Open a new tab with profile `n` (1 to 9, in the order of the "+" menu).
+    NewTabProfile(u8),
     /// Split the focused pane with a vertical divider (side by side).
     SplitVertical,
     /// Split the focused pane with a horizontal divider (stacked).
@@ -386,6 +433,8 @@ pub struct Config {
     pub keys: BTreeMap<KeyChord, Action>,
     /// `[shell]`.
     pub shell: Shell,
+    /// `[profile.<name>]` sections, in file order.
+    pub profiles: Vec<Profile>,
 }
 
 impl Config {
@@ -429,8 +478,12 @@ impl Default for Config {
             },
             keys: default_keys(),
             shell: Shell {
-                program: "cmd.exe".into(),
+                program: "auto".into(),
+                unix_tools: true,
+                unix_aliases: true,
+                rusty_prompt: false,
             },
+            profiles: Vec::new(),
         }
     }
 }
@@ -529,6 +582,8 @@ enum Section {
     Shell,
     /// `[themes.<name>]`.
     Theme(String),
+    /// `[profile.<name>]`.
+    Profile(String),
     /// Unknown header. Its keys are skipped (the header already warned).
     Unknown,
 }
@@ -579,6 +634,8 @@ struct Parser {
     colors: ColorOverrides,
     /// Line of the `[colors] theme` assignment, for the unknown-theme warning.
     theme_line: usize,
+    /// Profiles with the line of their first header, for the "no command" warning.
+    profiles: Vec<(Profile, usize)>,
     diags: Vec<ConfigError>,
 }
 
@@ -612,6 +669,18 @@ impl Parser {
                 Section::Unknown
             }
         };
+        if let Section::Profile(profile) = &self.section {
+            if !self.profiles.iter().any(|(p, _)| &p.name == profile) {
+                let new = Profile {
+                    name: profile.clone(),
+                    command: String::new(),
+                    cwd: None,
+                    icon: None,
+                    title: None,
+                };
+                self.profiles.push((new, n));
+            }
+        }
     }
 
     fn assignment(&mut self, n: usize, text: &str) {
@@ -677,6 +746,11 @@ impl Parser {
             }
             Section::Colors => color_key(&mut self.colors, key, v),
             Section::Theme(name) => color_key(self.themes.entry(name.clone()).or_default(), key, v),
+            Section::Profile(name) => match self.profiles.iter_mut().find(|(p, _)| &p.name == name)
+            {
+                Some((profile, _)) => profile_key(profile, key, v),
+                None => Ok(()),
+            },
             Section::Top | Section::Unknown => Ok(()),
         }
     }
@@ -699,6 +773,14 @@ impl Parser {
             },
         }
         self.colors.apply_to(&mut self.cfg.colors);
+        for (profile, line) in std::mem::take(&mut self.profiles) {
+            if profile.command.trim().is_empty() {
+                let message = format!("profile `{}` has no `command`, ignored", profile.name);
+                self.warning(line, message);
+            } else {
+                self.cfg.profiles.push(profile);
+            }
+        }
         (self.cfg, self.diags)
     }
 
@@ -741,6 +823,7 @@ fn label(section: &Section) -> String {
         Section::Keys => "[keys]".into(),
         Section::Shell => "[shell]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
+        Section::Profile(name) => format!("[profile.{name}]"),
         Section::Unknown => "an unknown section".into(),
     }
 }
@@ -757,6 +840,11 @@ fn section_named(name: &str) -> Option<Section> {
         "keys" => Section::Keys,
         "shell" => Section::Shell,
         _ => {
+            if let Some(profile) = name.strip_prefix("profile.") {
+                let profile = profile.trim();
+                let valid = !profile.is_empty() && !profile.chars().any(char::is_control);
+                return valid.then(|| Section::Profile(profile.to_string()));
+            }
             let theme = name.strip_prefix("themes.")?;
             let valid = !theme.is_empty()
                 && theme
@@ -1033,6 +1121,21 @@ fn clipboard_key(clipboard: &mut Clipboard, key: &str, v: &Value) -> Result<(), 
 fn shell_key(shell: &mut Shell, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "program" => shell.program = want_text(v)?,
+        "unix_tools" => shell.unix_tools = want_bool(v)?,
+        "unix_aliases" => shell.unix_aliases = want_bool(v)?,
+        "rusty_prompt" => shell.rusty_prompt = want_bool(v)?,
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
+/// `[profile.<name>]` keys: `command`, `cwd`, `icon`, `title`.
+fn profile_key(profile: &mut Profile, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "command" => profile.command = want_text(v)?,
+        "cwd" => profile.cwd = Some(want_text(v)?),
+        "icon" => profile.icon = Some(want_text(v)?),
+        "title" => profile.title = Some(want_text(v)?),
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1149,6 +1252,14 @@ fn parse_direction(name: &str) -> Option<Direction> {
     }
 }
 
+/// A single digit from 1 to 9 (the tab and profile numbers of the action names).
+fn parse_tab_number(text: &str) -> Option<u8> {
+    match text.as_bytes() {
+        [d @ b'1'..=b'9'] => Some(d - b'0'),
+        _ => None,
+    }
+}
+
 /// Parses an action name such as `new_tab` or `focus_left`.
 fn parse_action(name: &str) -> Result<Action, String> {
     let action = match name {
@@ -1173,7 +1284,14 @@ fn parse_action(name: &str) -> Result<Action, String> {
         "scroll_to_top" => Action::ScrollToTop,
         "scroll_to_bottom" => Action::ScrollToBottom,
         _ => {
-            if let Some(d) = name.strip_prefix("focus_").and_then(parse_direction) {
+            if let Some(n) = name.strip_prefix("select_tab_").and_then(parse_tab_number) {
+                Action::SelectTab(n)
+            } else if let Some(n) = name
+                .strip_prefix("new_tab_profile_")
+                .and_then(parse_tab_number)
+            {
+                Action::NewTabProfile(n)
+            } else if let Some(d) = name.strip_prefix("focus_").and_then(parse_direction) {
                 Action::Focus(d)
             } else if let Some(d) = name.strip_prefix("resize_").and_then(parse_direction) {
                 Action::Resize(d)
@@ -1300,8 +1418,96 @@ program = "pwsh.exe"
         assert!(cfg.cursor.blink);
         assert_eq!(cfg.colors.theme, "rusty-dark");
         assert_eq!(cfg.colors.palette.len(), 16);
-        assert_eq!(cfg.shell.program, "cmd.exe");
+        assert_eq!(cfg.shell.program, "auto");
+        assert!(cfg.shell.unix_tools && cfg.shell.unix_aliases && !cfg.shell.rusty_prompt);
+        assert!(cfg.profiles.is_empty());
         assert_eq!(parse(""), Ok(Config::default()));
+    }
+
+    #[test]
+    fn shell_section_keys_and_tab_actions() {
+        let cfg = ok(
+            "[shell]\nprogram = pwsh.exe\nunix_tools = false\nunix_aliases = false\nrusty_prompt = true\n",
+        );
+        assert_eq!(cfg.shell.program, "pwsh.exe");
+        assert!(!cfg.shell.unix_tools && !cfg.shell.unix_aliases && cfg.shell.rusty_prompt);
+        assert!(first_error("[shell]\nunix_tools = 3\n")
+            .message
+            .contains("true or false"));
+        let defaults = Config::default();
+        for n in 1..=9u8 {
+            let select = chord(&format!("ctrl+alt+{n}"));
+            assert_eq!(defaults.action_for(&select), Some(Action::SelectTab(n)));
+            let profile = chord(&format!("ctrl+shift+{n}"));
+            assert_eq!(
+                defaults.action_for(&profile),
+                Some(Action::NewTabProfile(n))
+            );
+        }
+        assert_eq!(
+            defaults.action_for(&chord("ctrl+shift+pageup")),
+            Some(Action::MoveTabLeft)
+        );
+        let cfg = ok("[keys]\nf5 = select_tab_3\nf6 = new_tab_profile_9\n");
+        assert_eq!(cfg.action_for(&chord("f5")), Some(Action::SelectTab(3)));
+        assert_eq!(cfg.action_for(&chord("f6")), Some(Action::NewTabProfile(9)));
+        for bad in [
+            "select_tab_0",
+            "select_tab_10",
+            "select_tab_",
+            "new_tab_profile_x",
+        ] {
+            assert!(first_error(&format!("[keys]\nf5 = {bad}\n"))
+                .message
+                .contains("unknown action"));
+        }
+    }
+
+    #[test]
+    fn profiles_keep_file_order_and_merge_repeated_sections() {
+        let text = r#"
+[profile.PowerShell 7]
+command = "pwsh.exe -NoLogo"
+cwd = "C:\\Users\\dev"
+icon = forged
+title = "pwsh"
+
+[profile.cmd]
+command = cmd.exe
+
+[profile.PowerShell 7]
+title = "PS 7"
+"#;
+        let (cfg, diags) = parse_report(text);
+        assert_eq!(diags, Vec::new());
+        let names: Vec<&str> = cfg.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["PowerShell 7", "cmd"]);
+        let first = &cfg.profiles[0];
+        assert_eq!(first.command, "pwsh.exe -NoLogo");
+        assert_eq!(first.cwd.as_deref(), Some(r"C:\Users\dev"));
+        assert_eq!(first.icon.as_deref(), Some("forged"));
+        assert_eq!(first.title.as_deref(), Some("PS 7"));
+        assert_eq!(cfg.profiles[1].cwd, None);
+    }
+
+    #[test]
+    fn a_profile_without_a_command_warns_and_is_skipped() {
+        let (cfg, diags) =
+            parse_report("[profile.empty]\ntitle = x\n\n[profile.ok]\ncommand = cmd\n");
+        assert!(cfg.profiles.iter().all(|p| p.name != "empty"));
+        assert_eq!(cfg.profiles.len(), 1);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].severity, Severity::Warning);
+        assert_eq!(diags[0].line, 1);
+        // An unknown key in a profile is a warning; a wrong value is an error.
+        let (_, diags) = parse_report("[profile.a]\ncommand = cmd\ncolour = red\n");
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].message.contains("[profile.a]"));
+        assert!(first_error("[profile.a]\ncommand = 3\n")
+            .message
+            .contains("expected text"));
+        // Names must not be empty.
+        assert!(!parse_report("[profile.]\ncommand = cmd\n").1.is_empty());
     }
 
     #[test]

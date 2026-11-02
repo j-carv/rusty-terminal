@@ -60,10 +60,12 @@ mod frame;
 mod pointer;
 mod reload;
 mod scrollbar;
+mod tabs;
 
 use crate::core::config::{Action, Config, ConfigError, IconChoice};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
+use crate::core::layout::Tabs;
 use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
@@ -71,12 +73,14 @@ use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
+use crate::platform::shell;
 use crate::platform::watch::Watcher;
 use crate::sys::dwmapi::Dwm;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -85,12 +89,15 @@ use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Posted by the PTY notifier: output (or the end of the child) is waiting.
+/// Posted by the PTY notifier of a tab: output (or the end of its child) is waiting. The
+/// `wparam` is the tab's id.
 const WM_PTY: u32 = u32api::WM_APP + 1;
 /// Posted once by the RAM-measuring helper thread.
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
 /// Posted by the config watcher: the config directory changed.
 const WM_CONFIG: u32 = u32api::WM_APP + 3;
+/// Posted when a profile is picked in the "+" menu; the `wparam` is its number (from 1).
+const WM_NEW_TAB: u32 = u32api::WM_APP + 4;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
@@ -109,14 +116,18 @@ const FONT_STEP_PT: f32 = 1.0;
 const SYNC_TIMEOUT_MS: u32 = 150;
 /// Bytes fed to the terminal per `WM_PTY` before painting and yielding to other messages.
 const FEED_BUDGET: usize = 256 * 1024;
+const VK_ESCAPE: u32 = 0x1B;
 const CLASS_NAME: &str = "rtermWindow";
 const DEFAULT_TITLE: &str = "rterm";
 const IDC_ARROW: usize = 32512;
 
 /// What to run in the window.
 pub struct Options {
-    /// Command line of the child (normally the shell).
-    pub cmd: String,
+    /// `--cmd`: command line of the first tab, as written. `None` starts the default shell
+    /// the way `[shell]` says (detection, Unix commands, start-up scripts).
+    pub cmd: Option<String>,
+    /// `--tab`: command lines of more tabs, opened in the background after the first.
+    pub tabs: Vec<String>,
     /// `--measure-ram`: after this many milliseconds print the memory counters and close.
     pub measure_ms: Option<u64>,
     /// The config file in use (`--config`, else the default file): watched for changes and
@@ -135,6 +146,8 @@ struct Outcome {
     result: Option<Lresult>,
     /// Show the system menu at this screen position (modal, so it runs after the borrow).
     menu: Option<(i32, i32)>,
+    /// Show the profile menu of the "+" button: the screen position and the names.
+    profile_menu: Option<(i32, i32, Vec<String>)>,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -165,6 +178,13 @@ enum KeyRoute {
 struct State {
     hwnd: Hwnd,
     config: Config,
+    /// Order, active tab and fallback titles of the tabs (see `tabs.rs`).
+    tabs: Tabs,
+    /// The tabs that are not active, by id.
+    parked: HashMap<u32, tabs::Parked>,
+    /// What the strip shows about each tab (activity, bell), by id.
+    info: HashMap<u32, tabs::TabInfo>,
+    // The active tab's data (the others keep theirs in `parked`):
     session: Session,
     renderer: Renderer,
     wake: Arc<AtomicBool>,
@@ -210,8 +230,6 @@ struct State {
     chrome: frame::ChromeState,
     /// The overlay scrollbar (see `scrollbar.rs`).
     sb: scrollbar::ScrollbarState,
-    /// Command line of the shell, for a new window opened from the strip.
-    cmd: String,
     /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
@@ -284,7 +302,14 @@ impl State {
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
         match msg {
-            WM_PTY => self.on_pty(),
+            WM_PTY => self.on_pty_message(wparam as u32),
+            WM_NEW_TAB => {
+                self.open_profile_tab(wparam as u8);
+                Outcome {
+                    update: true,
+                    ..Outcome::handled()
+                }
+            }
             WM_MEASURE => self.on_measure(),
             WM_CONFIG => self.on_config_changed(),
             u32api::WM_PAINT => {
@@ -379,10 +404,12 @@ impl State {
         }
         let update = self.after_output();
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
+        if exited {
+            return self.active_child_exited();
+        }
         Outcome {
             result: Some(0),
             update,
-            close: exited,
             ..Outcome::default()
         }
     }
@@ -391,7 +418,7 @@ impl State {
     fn repost(&self) {
         if !self.wake.swap(true, Ordering::AcqRel) {
             // SAFETY: plain call; posting to our own window.
-            unsafe { u32api::PostMessageW(self.hwnd, WM_PTY, 0, 0) };
+            unsafe { u32api::PostMessageW(self.hwnd, WM_PTY, self.active_id() as usize, 0) };
         }
     }
 
@@ -403,17 +430,14 @@ impl State {
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
-            let title = if grid.title.is_empty() {
-                DEFAULT_TITLE
-            } else {
-                &grid.title
-            };
-            let wide = to_wide(title);
-            // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
-            unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
             title_changed = true;
         }
-        if self.renderer.set_reverse(grid.modes.reverse_video) {
+        let reverse = self.session.term.grid.modes.reverse_video;
+        if title_changed {
+            self.apply_window_title();
+        }
+        let grid = &mut self.session.term.grid;
+        if self.renderer.set_reverse(reverse) {
             grid.mark_all_dirty();
         }
         // Output restarts the blink cycle with the cursor visible.
@@ -651,6 +675,7 @@ impl State {
             self.sb.drawn = None;
         }
         let (cols, rows) = self.renderer.grid_size_for(width, height);
+        self.resize_background(cols, rows);
         let grid = &self.session.term.grid;
         if (cols, rows) != (grid.cols(), grid.rows()) {
             self.session.term.resize(cols, rows);
@@ -721,6 +746,18 @@ impl State {
             mods: current_mods(),
         };
         self.sys_char_is_text = false;
+        // Esc while a tab is dragged puts it back where it was.
+        if ev.vk == VK_ESCAPE && self.chrome.drag.is_some() {
+            if !ev.flags.released {
+                self.end_tab_drag(true);
+                self.set_pressed(None);
+                self.release_capture();
+            }
+            return KeyRoute::Consumed(Outcome {
+                update: true,
+                ..Outcome::handled()
+            });
+        }
         if let Some(outcome) = self.smart_clipboard_key(&ev) {
             return KeyRoute::Consumed(outcome);
         }
@@ -779,6 +816,15 @@ impl State {
                 self.open_settings();
                 Some(Outcome::handled())
             }
+            Action::NewTab
+            | Action::NewTabProfile(_)
+            | Action::CloseTab
+            | Action::ClosePane
+            | Action::NextTab
+            | Action::PrevTab
+            | Action::MoveTabLeft
+            | Action::MoveTabRight
+            | Action::SelectTab(_) => self.run_tab_action(action),
             _ => {
                 if cfg!(debug_assertions) {
                     eprintln!("rterm: action {action:?} is not implemented yet");
@@ -1013,6 +1059,9 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     if let Some((x, y)) = outcome.menu {
         frame::show_system_menu(hwnd, x, y);
     }
+    if let Some((x, y, names)) = &outcome.profile_menu {
+        frame::show_profile_menu(hwnd, (*x, *y), names);
+    }
     if outcome.close {
         // SAFETY: valid window handle.
         unsafe { u32api::DestroyWindow(hwnd) };
@@ -1135,38 +1184,47 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let dwm = Dwm::load();
     frame::apply_dwm(&dwm, hwnd, &config.colors);
 
-    let wake = Arc::new(AtomicBool::new(false));
-    let notifier = {
-        let wake = wake.clone();
-        let target = hwnd as usize;
-        Box::new(move || {
-            if !wake.swap(true, Ordering::AcqRel) {
-                // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
-                unsafe { u32api::PostMessageW(target as Hwnd, WM_PTY, 0, 0) };
+    // The first tab: `--cmd` as written, else the default shell the way `[shell]` says.
+    let first = match &options.cmd {
+        Some(cmd) => tabs::TabSpec {
+            launch: shell::Launch {
+                cmdline: cmd.clone(),
+                path_prefix: None,
+            },
+            cwd: options.cwd.clone(),
+            title: shell::display_name(cmd),
+            icon: None,
+        },
+        None => {
+            let launch = shell::launch_for(&config.shell, None);
+            let title = shell::display_name(&launch.cmdline);
+            tabs::TabSpec {
+                launch,
+                cwd: options.cwd.clone(),
+                title,
+                icon: None,
             }
-        })
+        }
     };
-    let mut session = match Session::spawn_in(
-        &options.cmd,
-        options.cwd.as_deref(),
-        cols as u16,
-        rows as u16,
-        Some(notifier),
-    ) {
-        Ok(s) => s,
+    let mut layout = Tabs::default();
+    let first_id = layout.new_tab(first.title.clone()).value();
+    let session = match tabs::spawn_tab(hwnd, config, first_id, &first, (cols as u16, rows as u16))
+    {
+        Ok(tab) => tab,
         Err(e) => {
             // SAFETY: valid window handle.
             unsafe { u32api::DestroyWindow(hwnd) };
             return Err(e);
         }
     };
-    session
-        .term
-        .grid
-        .set_scrollback_limit(config.scrollback.lines as usize);
-    session
-        .term
-        .feed(default_cursor_sequence(config).as_bytes());
+    let tabs::Parked {
+        session,
+        selection,
+        drawn_sel,
+        drawn_cursor,
+        sb,
+        wake,
+    } = session;
     if let Some(ms) = options.measure_ms {
         let target = hwnd as usize;
         std::thread::spawn(move || {
@@ -1178,6 +1236,9 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let mut state = State {
         hwnd,
         config: config.clone(),
+        tabs: layout,
+        parked: HashMap::new(),
+        info: HashMap::from([(first_id, tabs::TabInfo::new(None))]),
         session,
         renderer,
         wake,
@@ -1187,7 +1248,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         sync_timer: false,
         reflow_timer: false,
         force_paint: false,
-        drawn_cursor: None,
+        drawn_cursor,
         relayout: false,
         chars: Utf16Assembler::default(),
         sys_char_is_text: false,
@@ -1198,11 +1259,10 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         arrow: load_arrow(),
         mouse: pointer::MouseState::default(),
         clip: clip::ClipState::default(),
-        selection: Selection::new(),
-        drawn_sel: Vec::new(),
-        chrome: frame::ChromeState::new(frame::shell_name(&options.cmd)),
-        sb: scrollbar::ScrollbarState::default(),
-        cmd: options.cmd.clone(),
+        selection,
+        drawn_sel,
+        chrome: frame::ChromeState::new(),
+        sb,
         config_path: options.config_path.clone(),
         config_text: applied_text(options.config_path.as_deref()),
         _watcher: watch_config(options.config_path.as_deref(), hwnd),
@@ -1213,6 +1273,23 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
     state.on_size(client.width(), client.height());
     state.apply_icons();
+    // The window is called what its tab is called (the shell sets a title of its own later).
+    state.apply_window_title();
+    // More tabs from the command line start in the background, so the first one stays active.
+    for cmd in &options.tabs {
+        let spec = tabs::TabSpec {
+            launch: shell::Launch {
+                cmdline: cmd.clone(),
+                path_prefix: None,
+            },
+            cwd: options.cwd.clone(),
+            title: shell::display_name(cmd),
+            icon: None,
+        };
+        if let Err(e) = state.open_tab(&spec, false) {
+            eprintln!("rterm: cannot open a tab: {e}");
+        }
+    }
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
     // SAFETY: valid window handle. SetFocus makes the cursor solid even when no window

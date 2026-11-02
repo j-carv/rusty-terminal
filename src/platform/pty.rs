@@ -17,8 +17,9 @@
 
 use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
 use crate::sys::{last_error, to_wide, OwnedHandle};
-use std::ffi::c_void;
+use std::ffi::{c_void, OsString};
 use std::io;
+use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -43,6 +44,62 @@ fn call_notifier(n: &Option<SharedNotifier>) {
 /// Upper bound on waiting for the reader thread at shutdown.
 const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
 const READ_CHUNK: usize = 16 * 1024;
+
+/// What to start in a pseudo console.
+#[derive(Debug, Clone, Copy)]
+pub struct SpawnSpec<'a> {
+    /// Command line of the child.
+    pub cmdline: &'a str,
+    /// Directory the child starts in (this process's directory when `None`).
+    pub cwd: Option<&'a Path>,
+    /// Folder put in front of the child's `PATH` (the rest of the environment is inherited).
+    pub path_prefix: Option<&'a Path>,
+}
+
+/// `PATH` with `prefix` in front; an entry that already is `prefix` (compared without regard
+/// to case or a trailing backslash) moves to the front instead of appearing twice.
+pub fn path_with_prefix(old: &str, prefix: &str) -> String {
+    let same = |entry: &str| {
+        entry
+            .trim_end_matches('\\')
+            .eq_ignore_ascii_case(prefix.trim_end_matches('\\'))
+    };
+    let rest = old
+        .split(';')
+        .filter(|entry| !entry.is_empty() && !same(entry));
+    std::iter::once(prefix)
+        .chain(rest)
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// The environment block of this process (UTF-16, `name=value` strings each ended by a NUL, the
+/// whole block ended by one more) with `prefix` in front of `Path`. `Path` is added when the
+/// process has none.
+fn env_block(vars: impl Iterator<Item = (OsString, OsString)>, prefix: &Path) -> Vec<u16> {
+    let prefix = prefix.display().to_string();
+    let mut block = Vec::new();
+    let mut seen_path = false;
+    for (name, value) in vars {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        if name.to_string_lossy().eq_ignore_ascii_case("path") {
+            seen_path = true;
+            let joined = path_with_prefix(&value.to_string_lossy(), &prefix);
+            block.extend(joined.encode_utf16());
+        } else {
+            block.extend(value.encode_wide());
+        }
+        block.push(0);
+    }
+    if !seen_path {
+        block.extend("Path=".encode_utf16());
+        block.extend(prefix.encode_utf16());
+        block.push(0);
+    }
+    block.push(0);
+    block
+}
 
 /// A running ConPTY session: pseudo console, child process and reader thread.
 pub struct Pty {
@@ -141,6 +198,7 @@ fn kill_on_close_job() -> io::Result<OwnedHandle> {
 fn create_child(
     cmdline: &str,
     cwd: Option<&Path>,
+    env: Option<&[u16]>,
     console: Hpcon,
 ) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let mut size = 0usize;
@@ -154,7 +212,7 @@ fn create_child(
     if unsafe { k32::InitializeProcThreadAttributeList(list, 1, 0, &mut size) } == 0 {
         return Err(last_error());
     }
-    let result = spawn_in_list(cmdline, cwd, console, list);
+    let result = spawn_in_list(cmdline, (cwd, env), console, list);
     // SAFETY: `list` was initialized above and is not used after this call.
     unsafe { k32::DeleteProcThreadAttributeList(list) };
     result
@@ -162,7 +220,7 @@ fn create_child(
 
 fn spawn_in_list(
     cmdline: &str,
-    cwd: Option<&Path>,
+    (cwd, env): (Option<&Path>, Option<&[u16]>),
     console: Hpcon,
     list: *mut c_void,
 ) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
@@ -195,7 +253,10 @@ fn spawn_in_list(
     // SAFETY: `cmd` is a mutable NUL-terminated UTF-16 buffer; `si` is a valid
     // STARTUPINFOEXW (its `cb` says so, and EXTENDED_STARTUPINFO_PRESENT is set) whose
     // attribute list outlives the call; `pi` is a live out-structure; `cwd`, when given,
-    // is a NUL-terminated UTF-16 path that outlives the call. No handles are inherited. Suspended so the job assignment happens before the child runs.
+    // is a NUL-terminated UTF-16 path that outlives the call; `env`, when given, is a UTF-16
+    // environment block (name=value strings, each NUL-terminated, the block ended by one more
+    // NUL) that outlives the call, flagged by CREATE_UNICODE_ENVIRONMENT. No handles are
+    // inherited. Suspended so the job assignment happens before the child runs.
     let ok = unsafe {
         k32::CreateProcessW(
             null(),
@@ -203,8 +264,14 @@ fn spawn_in_list(
             null(),
             null(),
             0,
-            k32::EXTENDED_STARTUPINFO_PRESENT | k32::CREATE_SUSPENDED,
-            null(),
+            k32::EXTENDED_STARTUPINFO_PRESENT
+                | k32::CREATE_SUSPENDED
+                | if env.is_some() {
+                    k32::CREATE_UNICODE_ENVIRONMENT
+                } else {
+                    0
+                },
+            env.map_or(null(), |block| block.as_ptr().cast()),
             cwd.as_ref().map_or(null(), |dir| dir.as_ptr()),
             &mut si.startup_info,
             &mut pi,
@@ -277,6 +344,25 @@ impl Pty {
         rows: u16,
         notify: Option<Notifier>,
     ) -> io::Result<Pty> {
+        let spec = SpawnSpec {
+            cmdline,
+            cwd,
+            path_prefix: None,
+        };
+        Self::spawn_with(&spec, cols, rows, notify)
+    }
+
+    /// Starts `spec` in a new `cols` x `rows` pseudo console (see [`Pty::spawn_with_notifier`]
+    /// for `notify`).
+    pub fn spawn_with(
+        spec: &SpawnSpec,
+        cols: u16,
+        rows: u16,
+        notify: Option<Notifier>,
+    ) -> io::Result<Pty> {
+        let env = spec
+            .path_prefix
+            .map(|prefix| env_block(std::env::vars_os(), prefix));
         let (in_read, in_write) = pipe()?;
         let (out_read, out_write) = pipe()?;
         let mut raw: Hpcon = null_mut();
@@ -294,7 +380,7 @@ impl Pty {
         check_hresult(hr)?;
         let console = ConsoleGuard(Some(raw));
         let job = kill_on_close_job()?;
-        let (process, thread, pid) = create_child(cmdline, cwd, raw)?;
+        let (process, thread, pid) = create_child(spec.cmdline, spec.cwd, env.as_deref(), raw)?;
         // SAFETY: valid job and (still suspended) process handles.
         if unsafe { k32::AssignProcessToJobObject(job.as_raw(), process.as_raw()) } == 0 {
             let err = last_error();
@@ -446,5 +532,53 @@ impl Drop for Pty {
             }
         }
         // 4. Remaining handles (input, output_read, process) close via their own Drop.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block_strings(block: &[u16]) -> Vec<String> {
+        block
+            .split(|&u| u == 0)
+            .filter(|s| !s.is_empty())
+            .map(String::from_utf16_lossy)
+            .collect()
+    }
+
+    fn var(name: &str, value: &str) -> (OsString, OsString) {
+        (OsString::from(name), OsString::from(value))
+    }
+
+    #[test]
+    fn the_prefix_goes_first_and_never_twice() {
+        assert_eq!(
+            path_with_prefix(r"C:\a;C:\b", r"C:\Rusty\bin"),
+            r"C:\Rusty\bin;C:\a;C:\b"
+        );
+        assert_eq!(
+            path_with_prefix(r"C:\a;c:\rusty\BIN\;C:\b;;", r"C:\Rusty\bin"),
+            r"C:\Rusty\bin;C:\a;C:\b"
+        );
+        assert_eq!(path_with_prefix("", r"C:\Rusty\bin"), r"C:\Rusty\bin");
+    }
+
+    #[test]
+    fn the_environment_block_is_inherited_with_a_new_path() {
+        let vars = vec![var("A", "1"), var("PATH", r"C:\x"), var("=C:", r"C:\dir")];
+        let block = env_block(vars.into_iter(), Path::new(r"C:\Rusty\bin"));
+        assert_eq!(block.last(), Some(&0));
+        assert_eq!(block[block.len() - 2], 0, "ends with a double NUL");
+        assert_eq!(
+            block_strings(&block),
+            ["A=1", r"PATH=C:\Rusty\bin;C:\x", r"=C:=C:\dir"]
+        );
+        // No Path at all: one is made.
+        let block = env_block(vec![var("A", "1")].into_iter(), Path::new(r"C:\Rusty\bin"));
+        assert_eq!(block_strings(&block), ["A=1", r"Path=C:\Rusty\bin"]);
+        // Any spelling of the name counts as Path.
+        let block = env_block(vec![var("Path", "z")].into_iter(), Path::new("p"));
+        assert_eq!(block_strings(&block), ["Path=p;z"]);
     }
 }

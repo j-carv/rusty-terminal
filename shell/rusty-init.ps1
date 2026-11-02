@@ -7,7 +7,8 @@
 # It prints nothing when it loads. Every feature has an opt-out environment variable (set it before
 # loading): RUSTY_PROMPT_DISABLE=1 (everything), RUSTY_NO_PROMPT=1 (keep your own prompt),
 # RUSTY_NO_MARKS=1 (no OSC 133 / 7 / 9;9 sequences), RUSTY_NO_PSREADLINE=1, RUSTY_NO_Z=1,
-# RUSTY_NO_ALIASES=1 (.., ..., ll, la, mkcd), RUSTY_NO_UTF8=1 (leave the console encoding alone).
+# RUSTY_NO_ALIASES=1 (.., ..., ll, la, mkcd), RUSTY_NO_UTF8=1 (leave the console encoding alone),
+# RUSTY_NO_CONFIG=1 (no rconfig and no /config).
 # Opt-ins: RUSTY_PROMPT_TRANSIENT=1 (collapse old prompts), RUSTY_UNIX=1 (load the Unix commands
 # script; RUSTY_UNIX_SCRIPT=<path> says where it is), RUSTY_PROMPT_DEBUG=1 (show rusty-prompt's stderr).
 #
@@ -24,6 +25,11 @@ if ($env:RUSTY_PROMPT_DISABLE -eq '1') { return }
 
 if ($null -eq (Get-Variable -Name RustyPromptExe -Scope Global -ErrorAction SilentlyContinue)) { $global:RustyPromptExe = 'rusty-prompt' }
 
+# The folder this file was loaded from (empty when it came through Invoke-Expression): rconfig looks for
+# rusty-config.exe in the install folder above it.
+$__rustyShellDir = ''
+try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { }
+
 & {
     Set-StrictMode -Version 2.0
 
@@ -38,6 +44,8 @@ if ($null -eq (Get-Variable -Name RustyPromptExe -Scope Global -ErrorAction Sile
         Z             = ($env:RUSTY_NO_Z -ne '1')
         Debug         = ($env:RUSTY_PROMPT_DEBUG -eq '1')
         Failed        = $false
+        ShellDir      = $__rustyShellDir
+        CanTransient  = $false
     }
 
     if ($env:RUSTY_NO_UTF8 -ne '1') {
@@ -225,14 +233,59 @@ if ($null -eq (Get-Variable -Name RustyPromptExe -Scope Global -ErrorAction Sile
 
             if (($env:RUSTY_PROMPT_TRANSIENT -eq '1') -and ('Microsoft.PowerShell.PSConsoleReadLine' -as [type]) -and
                 ([Microsoft.PowerShell.PSConsoleReadLine].GetMethod('InvokePrompt'))) {
+                $global:__RustyState.CanTransient = $true
+            }
+
+            # Enter: "/config" typed alone becomes rconfig (PowerShell reads a name with a slash as a path, so a
+            # function cannot answer to it); with RUSTY_PROMPT_TRANSIENT=1 the finished prompt also collapses.
+            if (($env:RUSTY_NO_CONFIG -ne '1') -or $global:__RustyState.CanTransient) {
                 Set-PSReadLineKeyHandler -Chord Enter -ScriptBlock {
-                    $global:__RustyState.Transient = $true
-                    try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } catch { }
-                    $global:__RustyState.Transient = $false
+                    $line = $null
+                    $cursor = $null
+                    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+                    if (($env:RUSTY_NO_CONFIG -ne '1') -and ($line.Trim() -eq '/config')) {
+                        [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+                        [Microsoft.PowerShell.PSConsoleReadLine]::Insert('rconfig')
+                    }
+                    if ($global:__RustyState.CanTransient) {
+                        $global:__RustyState.Transient = $true
+                        try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } catch { }
+                        $global:__RustyState.Transient = $false
+                    }
                     [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
                 }
             }
         }
+    }
+
+    # ---- rconfig: the settings editor -----------------------------------------------------------
+
+    if ($env:RUSTY_NO_CONFIG -ne '1') {
+        function global:rconfig {
+            Set-StrictMode -Version 2.0
+            $tool = $null
+            $found = Get-Command -Name 'rusty-config' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $tool = $found.Source }
+            if (-not $tool) {
+                # Next to rterm.exe: one folder above the shell folder and above the bin folder of an install.
+                $dirs = @()
+                if ($global:__RustyState.ShellDir) { $dirs += (Split-Path -Parent $global:__RustyState.ShellDir) }
+                if ([System.IO.Path]::IsPathRooted($global:RustyPromptExe)) {
+                    $dirs += (Split-Path -Parent (Split-Path -Parent $global:RustyPromptExe))
+                }
+                foreach ($dir in $dirs) {
+                    $candidate = Join-Path $dir 'rusty-config.exe'
+                    if ($dir -and (Test-Path -LiteralPath $candidate)) { $tool = $candidate; break }
+                }
+            }
+            if (-not $tool) {
+                Write-Error 'rconfig: rusty-config.exe was not found'
+                return
+            }
+            & $tool @args
+        }
+        # The literal name, for the shells that do resolve it.
+        try { Set-Item -Path 'function:/config' -Value { rconfig @args } -ErrorAction Stop } catch { }
     }
 
     # ---- z: jump to a directory by fragment ---------------------------------------------------

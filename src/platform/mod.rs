@@ -10,6 +10,7 @@ pub mod pty;
 pub mod render;
 pub mod screenshot;
 pub mod session;
+pub mod shell;
 pub mod spawn;
 pub mod theme;
 pub mod watch;
