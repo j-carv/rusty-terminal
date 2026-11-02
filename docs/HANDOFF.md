@@ -191,7 +191,13 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   explícito. Fase 1 (em andamento num worktree): `docs/MODS.md` (API completa + exemplos), DLL + shim C, host em
   `src/core/mods/` e `src/platform/mods/`, testes. Fase 2 (depois do merge de imagens e win32-input): ligar eventos/ações/UI
   (barra de status, overlays, paleta, menus, seção no rusty-config, hot reload) na janela.
-- **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
+- **RETOMADO (2026-11-02, sessão 3) só com Haiku 5.5 high, em pedaços pequenos (5 subagentes em worktrees, sem push):**
+  (1) fechar o gate do win32-input-mode (`wip/win32-input-mode`); (2) imagens: desenho GDI das colocações + prints
+  (`wip/terminal-images-v2`); (3) Luau: `shim.cpp` + `build-luau.sh` + DLL + testes do motor (`wip/luau-mods`); (4) Luau: núcleo
+  puro `src/core/mods/` (manifesto, eventos, ações, widgets, store); (5) Luau: `docs/MODS.md` + exemplos. O fonte do Luau 0.745 já
+  está vendorizado em `vendor/luau/` na `wip/luau-mods`. Próximo depois: host `src/platform/mods/` (carregar a DLL, FFI), fase 2
+  (ligar na janela), logo em alta resolução no rusty-config, config `[graphics]` + schema. Se a sessão cair, ver as branches `wip/*`.
+- (Histórico) **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
   - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
   - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits
     menores (1º: `0a050ea` núcleo de imagens); a `wip/terminal-images` antiga é o WIP original (histórico diferente, não sobrescrita).
