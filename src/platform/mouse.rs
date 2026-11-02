@@ -9,8 +9,8 @@
 //!   (120); partial deltas are kept until they add up to a whole line.
 //! * [`wheel_target`]: where a wheel notch goes (the program, arrow keys, or the viewport).
 
-use crate::core::grid::{MouseEncoding as GridEncoding, MouseMode};
-use crate::core::input::{Button, Mods, MouseEncoding, MouseTracking};
+use crate::core::grid::MouseMode;
+use crate::core::input::{Button, Mods, MouseTracking};
 use crate::core::selection::SelectionMode;
 
 /// One wheel notch, in the units of `WM_MOUSEWHEEL`.
@@ -63,23 +63,13 @@ pub fn tracking_from_grid(mode: MouseMode) -> MouseTracking {
     }
 }
 
-/// The grid's mouse encoding in the input encoder's terms. The encoder has no urxvt (1015)
-/// format, so that one falls back to the default encoding.
-pub fn encoding_from_grid(encoding: GridEncoding) -> MouseEncoding {
-    match encoding {
-        GridEncoding::X10 | GridEncoding::Urxvt => MouseEncoding::Default,
-        GridEncoding::Utf8 => MouseEncoding::Utf8,
-        GridEncoding::Sgr => MouseEncoding::Sgr,
-    }
-}
-
 // ----------------------------------------------------------------------------- geometry ---
 
 /// The cell grid as the renderer lays it out in the client area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellGeometry {
-    /// Margin around the grid, in pixels.
-    pub pad: i32,
+    /// Client position of the grid's top-left corner (padding and title strip).
+    pub origin: (i32, i32),
     pub cell_w: i32,
     pub cell_h: i32,
     pub cols: usize,
@@ -90,8 +80,8 @@ impl CellGeometry {
     /// Cell `(col, row)` under the client pixel `(x, y)`; positions outside the grid (the
     /// padding, or beyond the window while the pointer is captured) clamp to the nearest cell.
     pub fn cell_at(&self, x: i32, y: i32) -> (usize, usize) {
-        let col = (x - self.pad).div_euclid(self.cell_w.max(1));
-        let row = (y - self.pad).div_euclid(self.cell_h.max(1));
+        let col = (x - self.origin.0).div_euclid(self.cell_w.max(1));
+        let row = (y - self.origin.1).div_euclid(self.cell_h.max(1));
         (
             col.clamp(0, self.cols.saturating_sub(1) as i32) as usize,
             row.clamp(0, self.rows.saturating_sub(1) as i32) as usize,
@@ -104,16 +94,16 @@ impl CellGeometry {
         let w = self.cols as i32 * self.cell_w;
         let h = self.rows as i32 * self.cell_h;
         (
-            (x - self.pad).clamp(0, (w - 1).max(0)) as u32,
-            (y - self.pad).clamp(0, (h - 1).max(0)) as u32,
+            (x - self.origin.0).clamp(0, (w - 1).max(0)) as u32,
+            (y - self.origin.1).clamp(0, (h - 1).max(0)) as u32,
         )
     }
 
     /// How far `y` is outside the rows: negative above the first row, positive below the last,
     /// zero inside. The padding counts as inside.
     pub fn vertical_overshoot(&self, y: i32) -> i32 {
-        let top = self.pad;
-        let bottom = self.pad + self.rows as i32 * self.cell_h;
+        let top = self.origin.1;
+        let bottom = self.origin.1 + self.rows as i32 * self.cell_h;
         if y < top {
             y - top
         } else if y >= bottom {
@@ -287,7 +277,7 @@ mod tests {
     use super::*;
 
     const GEO: CellGeometry = CellGeometry {
-        pad: 4,
+        origin: (4, 4),
         cell_w: 10,
         cell_h: 20,
         cols: 80,
@@ -310,7 +300,7 @@ mod tests {
     #[test]
     fn degenerate_geometry_does_not_panic() {
         let g = CellGeometry {
-            pad: 0,
+            origin: (0, 0),
             cell_w: 0,
             cell_h: 0,
             cols: 0,
@@ -498,16 +488,6 @@ mod tests {
             MouseTracking::ButtonEvent
         );
         assert_eq!(tracking_from_grid(MouseMode::Any), MouseTracking::AnyEvent);
-        assert_eq!(
-            encoding_from_grid(GridEncoding::X10),
-            MouseEncoding::Default
-        );
-        assert_eq!(
-            encoding_from_grid(GridEncoding::Urxvt),
-            MouseEncoding::Default
-        );
-        assert_eq!(encoding_from_grid(GridEncoding::Utf8), MouseEncoding::Utf8);
-        assert_eq!(encoding_from_grid(GridEncoding::Sgr), MouseEncoding::Sgr);
     }
 
     #[test]

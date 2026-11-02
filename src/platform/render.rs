@@ -10,6 +10,8 @@
 //!
 //! The same code draws into an off-screen DIB section for `--screenshot`.
 
+use crate::core::chrome::palette::Palette;
+use crate::core::chrome::{content_rect, grid_fit, ChromeMetrics};
 use crate::core::config::{Colors, Config};
 use crate::core::grid::{Cell, CursorShape, Grid};
 use crate::core::scrollback::LineBuf;
@@ -19,6 +21,9 @@ use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
 use crate::sys::user32::{self, Hdc, Rect};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+
+mod chrome;
+pub use chrome::StripView;
 
 /// Last-resort family, present on every Windows.
 const LAST_RESORT_FONT: &str = "Courier New";
@@ -234,12 +239,19 @@ pub struct Renderer {
     width: i32,
     height: i32,
     dpi: u32,
+    /// `[window] padding` (96 DPI pixels), kept to rebuild the metrics when the DPI changes.
     padding_cfg: u32,
+    /// Chrome sizes at the current DPI (no title strip for off-screen screenshots).
+    metrics: ChromeMetrics,
+    /// Colours of the title strip, caption buttons and scrollbar.
+    palette: Palette,
+    ui: chrome::UiFonts,
     /// Regular, bold, italic, bold italic (null until first used, except the regular one).
     fonts: [Hfont; 4],
     cell_w: i32,
     cell_h: i32,
-    pad: i32,
+    /// Client position of the top-left corner of the character grid.
+    origin: (i32, i32),
     /// Line thickness for decorations: one pixel at 96 dpi, scaled.
     thick: i32,
     reverse: bool,
@@ -251,6 +263,18 @@ pub struct Renderer {
     scratch: String,
     /// Scratch for decoding scrollback rows (`Grid::view_row`).
     line_buf: LineBuf,
+}
+
+/// Families to try for the terminal font: the preferred one, the comma separated fallbacks and
+/// the last resort.
+fn font_families(font: &crate::core::config::Font) -> Vec<String> {
+    std::iter::once(font.family.as_str())
+        .chain(font.fallback.split(','))
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .chain(std::iter::once(LAST_RESORT_FONT))
+        .map(str::to_string)
+        .collect()
 }
 
 fn scale(v: u32, dpi: u32) -> i32 {
@@ -265,11 +289,7 @@ impl Renderer {
         let mut r = Renderer {
             theme: Theme::from_colors(&config.colors),
             plan: FontPlan {
-                families: vec![
-                    config.font.family.clone(),
-                    config.font.fallback.clone(),
-                    LAST_RESORT_FONT.to_string(),
-                ],
+                families: font_families(&config.font),
                 size_pt: config.font.size,
             },
             surface_kind,
@@ -281,10 +301,13 @@ impl Renderer {
             height: 0,
             dpi: 96,
             padding_cfg: config.window.padding,
+            metrics: ChromeMetrics::default(),
+            palette: crate::platform::theme::chrome_palette(&config.colors),
+            ui: chrome::UiFonts::default(),
             fonts: [null_mut(); 4],
             cell_w: 8,
             cell_h: 16,
-            pad: 0,
+            origin: (0, 0),
             thick: 1,
             reverse: false,
             cur_font: null_mut(),
@@ -315,8 +338,50 @@ impl Renderer {
         unsafe { gdi::GetTextMetricsW(self.dc, &mut tm) };
         self.cell_w = tm.ave_char_width.max(1);
         self.cell_h = tm.height.max(1);
-        self.pad = scale(self.padding_cfg, self.dpi);
+        self.metrics = ChromeMetrics::default()
+            .with_padding(self.padding_cfg)
+            .scaled(self.dpi);
+        if self.surface_kind == Surface::Dib {
+            self.metrics.strip_h = 0;
+        }
         self.thick = scale(1, self.dpi).max(1);
+        self.make_ui_fonts();
+        self.relayout();
+    }
+
+    /// The DPI the sizes were computed for.
+    pub fn dpi(&self) -> u32 {
+        self.dpi
+    }
+
+    /// Chrome sizes at the current DPI.
+    pub fn metrics(&self) -> &ChromeMetrics {
+        &self.metrics
+    }
+
+    /// Chrome colours of the current theme.
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    /// Where the grid sits: the padded body area, with the leftover pixels split evenly.
+    fn relayout(&mut self) {
+        let area = content_rect(self.width as u32, self.height as u32, &self.metrics);
+        let fit = grid_fit(area, self.cell_w as u32, self.cell_h as u32);
+        self.origin = (fit.origin_x as i32, fit.origin_y as i32);
+    }
+
+    /// Applies a reloaded config: colours, chrome palette, fonts, size and padding. The caller
+    /// then lays the grid out again and redraws everything.
+    pub fn set_config(&mut self, config: &Config) {
+        self.theme = Theme::from_colors(&config.colors);
+        self.palette = crate::platform::theme::chrome_palette(&config.colors);
+        self.plan = FontPlan {
+            families: font_families(&config.font),
+            size_pt: config.font.size,
+        };
+        self.padding_cfg = config.window.padding;
+        self.set_dpi(self.dpi);
     }
 
     /// Current font size in points.
@@ -341,24 +406,26 @@ impl Renderer {
         (self.cell_w, self.cell_h)
     }
 
-    /// Client size in pixels that holds `cols` x `rows` cells plus the padding.
+    /// Client size in pixels that holds `cols` x `rows` cells plus the padding and the strip.
     pub fn client_size_for(&self, cols: usize, rows: usize) -> (i32, i32) {
+        let pad = self.metrics.padding as i32;
         (
-            cols as i32 * self.cell_w + 2 * self.pad,
-            rows as i32 * self.cell_h + 2 * self.pad,
+            cols as i32 * self.cell_w + 2 * pad,
+            self.metrics.strip_h as i32 + rows as i32 * self.cell_h + 2 * pad,
         )
     }
 
     /// Grid size (at least 2 x 1) that fits a client area of `width` x `height` pixels.
     pub fn grid_size_for(&self, width: i32, height: i32) -> (usize, usize) {
-        let cols = ((width - 2 * self.pad) / self.cell_w).max(2);
-        let rows = ((height - 2 * self.pad) / self.cell_h).max(1);
+        let area = content_rect(width.max(0) as u32, height.max(0) as u32, &self.metrics);
+        let cols = (area.w / self.cell_w as u32).max(2);
+        let rows = (area.h / self.cell_h as u32).max(1);
         (cols as usize, rows as usize)
     }
 
     /// Client-area rectangle of grid row `row`, padding included on the left and right.
     pub fn row_rect(&self, row: usize) -> Rect {
-        let top = self.pad + row as i32 * self.cell_h;
+        let top = self.origin.1 + row as i32 * self.cell_h;
         Rect {
             left: 0,
             top,
@@ -460,6 +527,7 @@ impl Renderer {
     }
 
     fn free_fonts(&mut self) {
+        self.free_ui_fonts();
         let fonts = std::mem::replace(&mut self.fonts, [null_mut(); 4]);
         for (i, &f) in fonts.iter().enumerate() {
             // Bold/italic fall back to the regular handle when creation fails: delete once.
@@ -556,6 +624,7 @@ impl Renderer {
             },
             self.theme.bg,
         );
+        self.relayout();
     }
 
     /// Copies `rect` (client coordinates) of the back buffer to `dest`.
@@ -687,8 +756,8 @@ impl Renderer {
     /// Pixel position (client coordinates) of the top-left corner of column `col` in `row`.
     pub fn origin(&self, row: usize, col: usize) -> (i32, i32) {
         (
-            self.pad + col as i32 * self.cell_w,
-            self.pad + row as i32 * self.cell_h,
+            self.origin.0 + col as i32 * self.cell_w,
+            self.origin.1 + row as i32 * self.cell_h,
         )
     }
 
@@ -926,8 +995,8 @@ mod tests {
         assert_eq!(t.palette[231], rgb(255, 255, 255));
         assert_eq!(t.palette[232], rgb(8, 8, 8));
         assert_eq!(t.palette[255], rgb(238, 238, 238));
-        // Campbell red from the config.
-        assert_eq!(t.palette[1], rgb(0xC5, 0x0F, 0x1F));
+        // Rusty Dark red from the config.
+        assert_eq!(t.palette[1], rgb(0xE5, 0x64, 0x6E));
     }
 
     #[test]
@@ -992,7 +1061,7 @@ mod tests {
         r.draw_all(&term.grid, Some(cursor));
         let px = r.pixels().expect("dib pixels");
         assert_eq!(px.len(), (w * h * 4) as usize);
-        let bg = rgb(0x0C, 0x0C, 0x0C);
+        let bg = cfg_bg();
         let at = |x: i32, y: i32| {
             let i = ((y * w + x) * 4) as usize;
             rgb(px[i + 2], px[i + 1], px[i])
@@ -1035,6 +1104,11 @@ mod tests {
         assert_ne!(back, live);
     }
 
+    fn cfg_bg() -> Colorref {
+        let c = Config::default().colors.background;
+        rgb(c.r, c.g, c.b)
+    }
+
     fn cfg_cursor() -> Colorref {
         let c = Config::default().colors.cursor;
         rgb(c.r, c.g, c.b)
@@ -1070,8 +1144,8 @@ mod tests {
             let i = (((y + ch - 1) * w + x) * 4) as usize;
             rgb(px[i + 2], px[i + 1], px[i])
         };
-        let picked = rgb(0x26, 0x4F, 0x78);
-        let plain = rgb(0x0C, 0x0C, 0x0C);
+        let picked = rgb(0x5F, 0x38, 0x28);
+        let plain = cfg_bg();
         assert!(cw > 1);
         assert_eq!(bg_at(0, 1), plain);
         for col in 2..=6 {

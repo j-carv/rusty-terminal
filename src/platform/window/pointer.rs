@@ -23,9 +23,9 @@ use crate::core::input::{
 use crate::core::search::Pos;
 use crate::platform::keylayout::current_mods;
 use crate::platform::mouse::{
-    autoscroll_lines, encoding_from_grid, mods_from_wparam, point_from_lparam, selection_mode,
-    tracking_from_grid, wheel_delta, wheel_target, CellGeometry, ClickLimits, ClickTracker,
-    WheelAccumulator, WheelTarget, AUTOSCROLL_MS,
+    autoscroll_lines, mods_from_wparam, point_from_lparam, selection_mode, tracking_from_grid,
+    wheel_delta, wheel_target, CellGeometry, ClickLimits, ClickTracker, WheelAccumulator,
+    WheelTarget, AUTOSCROLL_MS,
 };
 use crate::sys::user32::{self as u32api, Lparam, Point, Wparam};
 
@@ -39,18 +39,18 @@ const DEFAULT_WHEEL_LINES: u32 = 3;
 pub(super) struct MouseState {
     /// Buttons whose press went to the program and are still down (bit 0 left, 1 middle, 2
     /// right).
-    held: u8,
+    pub(super) held: u8,
     /// Cell (or pixel) of the last motion report, so motion inside a cell is not repeated.
     last_reported: Option<(u32, u32)>,
     /// The window has the mouse captured.
-    captured: bool,
+    pub(super) captured: bool,
     /// Last pointer position, in client pixels.
     last_pos: (i32, i32),
     wheel: WheelAccumulator,
     hwheel: WheelAccumulator,
     clicks: ClickTracker,
     /// A local selection is being dragged (the left button is down and captured).
-    selecting: bool,
+    pub(super) selecting: bool,
     /// The auto-scroll timer is armed.
     autoscroll: bool,
 }
@@ -76,13 +76,13 @@ impl State {
     // ----- inputs derived from the terminal state -----
 
     /// Input modes including the mouse ones. `input_modes` (keyboard) stays as it is; the grid
-    /// has its own mouse enums, mapped here. Urxvt (1015) is not encoded by the core, so it
-    /// falls back to the default encoding.
+    /// has its own tracking enum, mapped here (the encoding, including SGR-pixels and urxvt,
+    /// comes from the grid as the encoder wants it).
     fn mouse_input_modes(&self) -> InputModes {
         let m = &self.session.term.grid.modes;
         InputModes {
             mouse_tracking: tracking_from_grid(m.mouse),
-            mouse_encoding: encoding_from_grid(m.mouse_encoding),
+            mouse_encoding: m.input_mouse_encoding(),
             ..self.input_modes()
         }
     }
@@ -91,7 +91,7 @@ impl State {
         let (cell_w, cell_h) = self.renderer.cell_size();
         let grid = &self.session.term.grid;
         CellGeometry {
-            pad: self.renderer.origin(0, 0).0,
+            origin: self.renderer.origin(0, 0),
             cell_w,
             cell_h,
             cols: grid.cols(),
@@ -135,7 +135,7 @@ impl State {
 
     // ----- capture -----
 
-    fn capture(&mut self) {
+    pub(super) fn capture(&mut self) {
         if !self.mouse.captured {
             // SAFETY: valid window handle; the capture is given back by `release_capture`.
             unsafe { u32api::SetCapture(self.hwnd) };
@@ -145,7 +145,7 @@ impl State {
 
     /// Gives the capture back. The resulting `WM_CAPTURECHANGED` is sent synchronously while the
     /// state is borrowed, so it reaches `DefWindowProcW` and changes nothing.
-    fn release_capture(&mut self) {
+    pub(super) fn release_capture(&mut self) {
         if self.mouse.captured {
             self.mouse.captured = false;
             // SAFETY: plain call; only releases the capture this window took.
@@ -173,6 +173,8 @@ impl State {
     /// `WM_CAPTURECHANGED`: another window took the capture (or we released it).
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
         self.mouse.captured = false;
+        self.set_pressed(None);
+        self.scrollbar_capture_lost();
         self.end_drag()
     }
 
@@ -194,6 +196,12 @@ impl State {
         // The keyboard layer hides the pointer while typing; a click brings it back.
         self.show_pointer();
         let at = point_from_lparam(lparam);
+        if let Some(outcome) = self.scrollbar_button(button, down, at) {
+            return outcome;
+        }
+        if let Some(outcome) = self.strip_button(button, down, at) {
+            return outcome;
+        }
         self.mouse.last_pos = at;
         let mods = self.pointer_mods(wparam);
         let program = input::should_app_receive_mouse(&self.mouse_input_modes(), mods.shift);
@@ -224,6 +232,12 @@ impl State {
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
+        if let Some(drag) = self.scrollbar_motion(at) {
+            return drag;
+        }
+        if let Some(strip) = self.strip_motion(at) {
+            return strip;
+        }
         self.mouse.last_pos = at;
         if self.mouse.selecting {
             self.drag_selection(at);

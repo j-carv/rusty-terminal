@@ -681,3 +681,283 @@ fn focus_changes_with_focus_reporting_on_are_handled_without_trouble() {
         "stderr: {stderr}"
     );
 }
+
+// ------------------------------------------------------------------------------- chrome ---
+
+/// `WM_NCHITTEST` answer for the client position `(x, y)`.
+fn hit_at(hwnd: user32::Hwnd, x: i32, y: i32) -> isize {
+    let mut pt = user32::Point { x, y };
+    // SAFETY: valid window handle and a live POINT.
+    unsafe { user32::ClientToScreen(hwnd, &mut pt) };
+    // SAFETY: valid window handle; the message carries only integers.
+    unsafe { user32::SendMessageW(hwnd, user32::WM_NCHITTEST, 0, mouse_lparam(pt.x, pt.y)) }
+}
+
+#[test]
+fn the_custom_frame_answers_hit_tests_for_edges_strip_and_caption_buttons() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("2500", "ping.exe -n 61 127.0.0.1");
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    let (w, h) = (client.width(), client.height());
+    // The whole window is client area (no system caption or frame).
+    let mut window = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetWindowRect(hwnd, &mut window) };
+    assert_eq!((window.width(), window.height()), (w, h));
+    // 96 DPI metrics (the default under Wine): caption buttons are 46 x 32 px at the right.
+    assert_eq!(hit_at(hwnd, w - 23, 16), user32::HTCLIENT, "close button");
+    assert_eq!(hit_at(hwnd, w - 69, 16), user32::HTMAXBUTTON, "maximize");
+    assert_eq!(hit_at(hwnd, w - 115, 16), user32::HTCLIENT, "minimize");
+    assert_eq!(
+        hit_at(hwnd, w - 23, 1),
+        user32::HTCLIENT,
+        "top row of close"
+    );
+    assert_eq!(hit_at(hwnd, w / 2, 16), user32::HTCAPTION, "drag area");
+    assert_eq!(hit_at(hwnd, 100, 16), user32::HTCAPTION, "the only tab");
+    assert_eq!(hit_at(hwnd, w / 2, 1), user32::HTTOP);
+    assert_eq!(hit_at(hwnd, w / 2, 200), user32::HTCLIENT, "body");
+    assert_eq!(hit_at(hwnd, 2, 200), user32::HTLEFT);
+    assert_eq!(hit_at(hwnd, w - 2, 200), user32::HTRIGHT);
+    assert_eq!(hit_at(hwnd, w / 2, h - 2), user32::HTBOTTOM);
+    assert_eq!(hit_at(hwnd, w - 2, h - 2), user32::HTBOTTOMRIGHT);
+    assert_eq!(hit_at(hwnd, 2, h - 2), user32::HTBOTTOMLEFT);
+    // Hover, press and release on the caption buttons, posted as the system would deliver
+    // them, then leave notifications: nothing may break (and the hover needs no timer).
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(w - 23, 16));
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(w - 23, 16));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(w / 2, 100));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(w / 2, 100));
+    post(
+        hwnd,
+        user32::WM_NCMOUSEMOVE,
+        user32::HTMAXBUTTON as usize,
+        0,
+    );
+    post(hwnd, user32::WM_NCMOUSELEAVE, 0, 0);
+    post(hwnd, user32::WM_MOUSELEAVE, 0, 0);
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+#[test]
+fn the_scrollbar_lingers_on_a_one_shot_timer_and_reacts_to_clicks_and_drags() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // Enough lines for scrollback.
+    let file = std::env::temp_dir().join("rterm-scrollbar-test.txt");
+    let text: String = (0..300)
+        .map(|i| format!("scrollbar test line {i}\n"))
+        .collect();
+    std::fs::write(&file, text).expect("write the scrollback source");
+    let cmd = repeating(&format!("type {} >CON", file.display()));
+    let (child, hwnd) = start_window("9000", &cmd);
+    std::thread::sleep(Duration::from_millis(3000));
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    let (w, h) = (client.width(), client.height());
+    let wheel = |delta: i16| (delta as u16 as usize) << 16;
+    let mut screen = user32::Point { x: 200, y: 200 };
+    // SAFETY: valid window handle and a live POINT.
+    unsafe { user32::ClientToScreen(hwnd, &mut screen) };
+    // Scrolling back arms the linger timer (and the view stays scrolled back).
+    for _ in 0..3 {
+        post(
+            hwnd,
+            user32::WM_MOUSEWHEEL,
+            wheel(120 * 5),
+            mouse_lparam(screen.x, screen.y),
+        );
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Hover over the edge, a click on the rail below the thumb, then a drag of the thumb.
+    let edge = w - 8;
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(edge, h - 60));
+    click_left(hwnd, edge, h - 60, 1);
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(edge, 60));
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(edge, 60));
+    for y in (60..h - 60).step_by(40) {
+        post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(edge, y));
+    }
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(edge, h - 60));
+    post(hwnd, user32::WM_MOUSELEAVE, 0, 0);
+    std::thread::sleep(Duration::from_millis(2500));
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_file(&file);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    let timer: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("Timer id=5"))
+        .collect();
+    assert!(!timer.is_empty(), "no scrollbar timer; stderr: {stderr}");
+    assert_eq!(timer[0], "rterm: SetTimer id=5 ms=1200", "stderr: {stderr}");
+    // Re-arming restarts it; the last word is always a kill, so nothing is left running.
+    assert_eq!(
+        timer.last(),
+        Some(&"rterm: KillTimer id=5"),
+        "stderr: {stderr}"
+    );
+}
+
+// --------------------------------------------------------------------------------- icons ---
+
+/// Starts a window with `config_text` as its config file and returns the child, the window
+/// and the config path (to remove afterwards).
+fn start_window_with_config(
+    name: &str,
+    config_text: &str,
+    ms: &str,
+) -> (std::process::Child, user32::Hwnd, std::path::PathBuf) {
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, config_text).expect("write the config");
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .arg("--config")
+        .arg(&path)
+        .args(["--measure-ram", ms, "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    (child, hwnd, path)
+}
+
+#[test]
+fn the_window_loads_the_configured_icon_in_both_sizes() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // The debug build logs what it loaded: the choice, the two sizes, and whether both resources
+    // were found in the executable (the group ids are in docs/ENVIRONMENT.md).
+    for (icon, name) in [("rusted", "Rusted"), ("forged", "Forged")] {
+        let (child, _hwnd, path) = start_window_with_config(
+            "rterm-icon-test.conf",
+            &format!("[window]\nicon = {icon}\n"),
+            "3000",
+        );
+        let out = child.wait_with_output().expect("wait for rterm");
+        let _ = std::fs::remove_file(&path);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "status: {:?}", out.status);
+        assert!(
+            stderr.contains(&format!("rterm: icon {name} 32/16 px loaded=true")),
+            "stderr: {stderr}"
+        );
+    }
+}
+
+// ------------------------------------------------------------------------------ reload ---
+
+#[test]
+fn editing_the_config_file_reloads_it_and_an_invalid_file_keeps_the_previous_config() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, _hwnd, path) =
+        start_window_with_config("rterm-reload-test.conf", "[font]\nsize = 11\n", "8000");
+    let write_and_wait = |text: &str| {
+        std::fs::write(&path, text).expect("write the config");
+        std::thread::sleep(Duration::from_millis(1000));
+    };
+    // A good file: theme, font, padding and icon change live.
+    write_and_wait(
+        "[font]\nsize = 14\n[colors]\ntheme = \"rusty-light\"\n[window]\npadding = 12\nicon = forged\n",
+    );
+    // A broken one is rejected, the running config stays.
+    write_and_wait("[font]\nsize = banana\n");
+    // Saving the same text again, or a file that only differs by a warning, is harmless.
+    write_and_wait("[font]\nsize = banana\n");
+    write_and_wait("[font]\nsize = 12\n[nothing]\nx = 1\n");
+    let out = child.wait_with_output().expect("wait for rterm");
+    let _ = std::fs::remove_file(&path);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    let count = |needle: &str| stderr.lines().filter(|l| l.contains(needle)).count();
+    assert_eq!(count("rterm: config reloaded"), 2, "stderr: {stderr}");
+    assert_eq!(count("config not applied"), 1, "stderr: {stderr}");
+    assert!(
+        stderr.contains("`size`"),
+        "the error names the key; stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("unknown section [nothing]"),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains("icon Forged"), "stderr: {stderr}");
+    // Watching needs no timer.
+    let timers = stderr.lines().filter(|l| l.contains("SetTimer")).count();
+    assert!(
+        timers <= 1,
+        "only the blink timer may exist; stderr: {stderr}"
+    );
+}
+
+// ------------------------------------------------------------------------------ options ---
+
+#[test]
+fn size_and_cwd_options_shape_the_window_and_its_shell() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let child = Command::new(EXE)
+        .args(["--size", "40x10", "--cwd"])
+        .arg(std::env::temp_dir())
+        .args(["--measure-ram", "2500", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    // 40 columns of any plausible font fit in far less than the default 120 columns need.
+    assert!(client.width() < 600, "width {}", client.width());
+    assert!(client.height() < 330, "height {}", client.height());
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}

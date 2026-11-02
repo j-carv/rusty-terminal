@@ -5,6 +5,12 @@
 //
 // Uso: poke.exe <espera_ms> drag <x1> <y1> <x2> <y2>   arrasta o botao esquerdo (pixels do cliente)
 //      poke.exe <espera_ms> click <x> <y> <vezes>      cliques seguidos do botao esquerdo
+//      poke.exe <espera_ms> move <x> <y>               leva o ponteiro real e a mensagem de movimento ao ponto
+//      poke.exe <espera_ms> wheel <x> <y> <notches>    gira a roda (positivo = para cima), em notches de 120
+//      poke.exe <espera_ms> press <x> <y>              pressiona o botao esquerdo (sem soltar) e move o ponteiro
+//      poke.exe 0 park <x> <y>                         leva o ponteiro real para a tela (x, y), sem esperar a janela
+//      poke.exe <espera_ms> ncdblclk                   duplo clique na area de arrastar (WM_NCLBUTTONDBLCLK)
+// Coordenadas negativas contam a partir do lado direito (x) ou de baixo (y) da area cliente.
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
@@ -12,11 +18,17 @@ use std::time::{Duration, Instant};
 extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
     fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn GetClientRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+    fn ClientToScreen(hwnd: *mut c_void, point: *mut [i32; 2]) -> i32;
+    fn SetCursorPos(x: i32, y: i32) -> i32;
 }
 
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
+const WM_MOUSEWHEEL: u32 = 0x020A;
+const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+const HTCAPTION: usize = 2;
 const MK_LBUTTON: usize = 1;
 
 fn lparam(x: i32, y: i32) -> isize {
@@ -29,6 +41,11 @@ fn arg(args: &[String], i: usize) -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(2).map(String::as_str) == Some("park") {
+        // SAFETY: plain call; leaves the real pointer where no window of ours is.
+        unsafe { SetCursorPos(arg(&args, 3), arg(&args, 4)) };
+        return;
+    }
     let wait = Duration::from_millis(arg(&args, 1) as u64);
     let class: Vec<u16> = "rtermWindow\0".encode_utf16().collect();
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -47,7 +64,42 @@ fn main() {
         unsafe { PostMessageW(hwnd, msg, wparam, lparam(x, y)) };
         std::thread::sleep(Duration::from_millis(30));
     };
+    // Client size, to resolve coordinates counted from the right or the bottom.
+    let mut rect = [0i32; 4];
+    // SAFETY: janela valida e um RECT vivo.
+    unsafe { GetClientRect(hwnd, &mut rect) };
+    let abs = |v: i32, size: i32| if v < 0 { size + v } else { v };
+    let (cw, ch) = (rect[2], rect[3]);
     match args.get(2).map(String::as_str) {
+        Some("move") => {
+            let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
+            let mut screen = [x, y];
+            // SAFETY: janela valida e um POINT vivo; o ponteiro real fica sobre a janela, entao o
+            // sistema nao manda WM_MOUSELEAVE logo depois.
+            unsafe {
+                ClientToScreen(hwnd, &mut screen);
+                SetCursorPos(screen[0], screen[1]);
+            }
+            post(WM_MOUSEMOVE, 0, x, y);
+        }
+        Some("press") => {
+            let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
+            post(WM_MOUSEMOVE, 0, x, y);
+            post(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
+        }
+        Some("wheel") => {
+            let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
+            let mut screen = [x, y];
+            // SAFETY: como acima.
+            unsafe { ClientToScreen(hwnd, &mut screen) };
+            let delta = (arg(&args, 5) * 120) as i16 as u16 as usize;
+            // SAFETY: janela valida; o lParam da roda e em coordenadas de tela.
+            unsafe { PostMessageW(hwnd, WM_MOUSEWHEEL, delta << 16, lparam(screen[0], screen[1])) };
+        }
+        Some("ncdblclk") => {
+            // SAFETY: janela valida; o lParam e em coordenadas de tela (qualquer ponto serve).
+            unsafe { PostMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, lparam(300, 10)) };
+        }
         Some("drag") => {
             let (x1, y1, x2, y2) = (arg(&args, 3), arg(&args, 4), arg(&args, 5), arg(&args, 6));
             post(WM_LBUTTONDOWN, MK_LBUTTON, x1, y1);

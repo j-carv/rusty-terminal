@@ -56,9 +56,12 @@
 //! state is borrowed goes to `DefWindowProcW`.
 
 mod clip;
+mod frame;
 mod pointer;
+mod reload;
+mod scrollbar;
 
-use crate::core::config::{Action, Config};
+use crate::core::config::{Action, Config, ConfigError, IconChoice};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::selection::Selection;
@@ -68,11 +71,14 @@ use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
+use crate::platform::watch::Watcher;
+use crate::sys::dwmapi::Dwm;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
 use std::cell::RefCell;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
@@ -83,12 +89,16 @@ use std::time::Duration;
 const WM_PTY: u32 = u32api::WM_APP + 1;
 /// Posted once by the RAM-measuring helper thread.
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
+/// Posted by the config watcher: the config directory changed.
+const WM_CONFIG: u32 = u32api::WM_APP + 3;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
 const TIMER_SCROLL: usize = 3;
 /// One-shot timer that rewraps the old scrollback after a resize, a slice at a time.
 const TIMER_REFLOW: usize = 4;
+/// One-shot timer that hides the scrollbar a while after the last scroll.
+const TIMER_SCROLLBAR: usize = 5;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -109,6 +119,13 @@ pub struct Options {
     pub cmd: String,
     /// `--measure-ram`: after this many milliseconds print the memory counters and close.
     pub measure_ms: Option<u64>,
+    /// The config file in use (`--config`, else the default file): watched for changes and
+    /// passed on to new windows when it exists.
+    pub config_path: Option<PathBuf>,
+    /// `--cwd`: directory the shell starts in.
+    pub cwd: Option<PathBuf>,
+    /// `--size`: initial window size in cells (columns, rows), over the config's.
+    pub size: Option<(u32, u32)>,
 }
 
 /// Work to do after the state borrow ends, plus the window procedure's answer.
@@ -116,6 +133,8 @@ pub struct Options {
 struct Outcome {
     /// `Some` = return this; `None` = pass the message to `DefWindowProcW`.
     result: Option<Lresult>,
+    /// Show the system menu at this screen position (modal, so it runs after the borrow).
+    menu: Option<(i32, i32)>,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -187,6 +206,19 @@ struct State {
     selection: Selection,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
     drawn_sel: Vec<Option<(usize, usize)>>,
+    /// The custom frame: strip hover and press state, maximized flag (see `frame.rs`).
+    chrome: frame::ChromeState,
+    /// The overlay scrollbar (see `scrollbar.rs`).
+    sb: scrollbar::ScrollbarState,
+    /// Command line of the shell, for a new window opened from the strip.
+    cmd: String,
+    /// The config file in use, for the same and for the live reload.
+    config_path: Option<PathBuf>,
+    /// The text of the config file as last applied (the watcher wakes for any file).
+    config_text: Option<String>,
+    /// Watches the config directory; dropped with the state.
+    _watcher: Option<Watcher>,
+    dwm: Dwm,
 }
 
 thread_local! {
@@ -254,11 +286,26 @@ impl State {
         match msg {
             WM_PTY => self.on_pty(),
             WM_MEASURE => self.on_measure(),
+            WM_CONFIG => self.on_config_changed(),
             u32api::WM_PAINT => {
                 self.on_paint();
                 Outcome::handled()
             }
+            u32api::WM_NCHITTEST => self.on_nc_hit_test(lparam),
+            u32api::WM_GETMINMAXINFO => self.on_get_min_max(lparam),
+            u32api::WM_NCMOUSEMOVE => self.on_nc_mouse_move(wparam),
+            u32api::WM_NCMOUSELEAVE => self.on_nc_mouse_leave(),
+            u32api::WM_MOUSELEAVE => self.on_mouse_leave(),
+            u32api::WM_NCLBUTTONDOWN
+            | u32api::WM_NCLBUTTONUP
+            | u32api::WM_NCLBUTTONDBLCLK
+            | u32api::WM_NCRBUTTONUP => self.on_nc_button(msg, wparam, lparam),
             u32api::WM_SIZE if wparam != u32api::SIZE_MINIMIZED => {
+                let maximized = wparam == u32api::SIZE_MAXIMIZED;
+                if maximized != self.chrome.maximized {
+                    self.chrome.maximized = maximized;
+                    self.chrome.strip_dirty = true;
+                }
                 let w = (lparam & 0xFFFF) as i32;
                 let h = ((lparam >> 16) & 0xFFFF) as i32;
                 self.on_size(w, h);
@@ -352,6 +399,7 @@ impl State {
     fn after_output(&mut self) -> bool {
         self.refresh_selection();
         self.handle_clipboard_requests();
+        let mut title_changed = false;
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
@@ -363,6 +411,7 @@ impl State {
             let wide = to_wide(title);
             // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
             unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
+            title_changed = true;
         }
         if self.renderer.set_reverse(grid.modes.reverse_video) {
             grid.mark_all_dirty();
@@ -372,7 +421,10 @@ impl State {
         self.mark_cursor_rows();
         self.update_blink_timer();
         self.place_ime();
-        self.request_paint()
+        if title_changed {
+            self.invalidate_strip();
+        }
+        self.request_paint() || title_changed
     }
 
     // ----- cursor and timers -----
@@ -431,6 +483,7 @@ impl State {
             }
             TIMER_SCROLL => self.on_autoscroll(),
             TIMER_REFLOW => self.on_reflow_timer(),
+            TIMER_SCROLLBAR => self.on_scrollbar_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -446,6 +499,7 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        self.invalidate_strip();
         if !focused {
             self.show_pointer();
         }
@@ -455,8 +509,9 @@ impl State {
         let mut bytes = Vec::new();
         input::encode_focus(focused, &self.input_modes(), &mut bytes);
         self.send(&bytes);
+        self.invalidate_dirty();
         Outcome {
-            update: self.invalidate_dirty(),
+            update: true,
             ..Outcome::handled()
         }
     }
@@ -491,6 +546,10 @@ impl State {
     /// highlight differs from what is drawn (the grid knows nothing of the selection).
     fn pending_rows(&self) -> Vec<usize> {
         let grid = &self.session.term.grid;
+        // A new, moved or hidden scrollbar may have covered cells: redraw them all.
+        if self.scrollbar_changed() {
+            return (0..grid.rows()).collect();
+        }
         (0..grid.rows())
             .filter(|&r| {
                 let drawn = self.drawn_sel.get(r).copied().flatten();
@@ -501,6 +560,7 @@ impl State {
 
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
+        self.note_scroll();
         let mut run: Option<(usize, usize)> = None;
         let mut any = false;
         for row in self.pending_rows() {
@@ -554,12 +614,16 @@ impl State {
     /// Redraws the dirty rows into the back buffer, unless synchronized output is holding the
     /// frame back (an exposure repaint then shows the previous complete frame).
     fn render_dirty(&mut self) {
+        if self.chrome.strip_dirty {
+            self.paint_strip();
+        }
         if self.session.term.grid.modes.sync_output && !self.force_paint {
             return;
         }
         self.force_paint = false;
         let cursor = self.cursor_view();
         let rows = self.pending_rows();
+        self.scrollbar_prepare_paint();
         let grid = &mut self.session.term.grid;
         self.drawn_sel.resize(grid.rows(), None);
         for &row in &rows {
@@ -568,6 +632,7 @@ impl State {
         self.renderer.draw_rows(grid, rows, cursor, &self.selection);
         grid.clear_dirty();
         self.drawn_cursor = cursor;
+        self.scrollbar_paint();
     }
 
     // ----- geometry -----
@@ -582,6 +647,8 @@ impl State {
         self.relayout = false;
         if !same_size {
             self.renderer.resize(width, height);
+            self.chrome.strip_dirty = true;
+            self.sb.drawn = None;
         }
         let (cols, rows) = self.renderer.grid_size_for(width, height);
         let grid = &self.session.term.grid;
@@ -634,6 +701,7 @@ impl State {
         // SAFETY: for WM_DPICHANGED, lparam points to the suggested RECT, valid during the call.
         let suggested = unsafe { *(lparam as *const Rect) };
         self.renderer.set_dpi(dpi);
+        self.apply_icons();
         // The new cell size invalidates the back buffer contents even if its size stays.
         self.relayout = true;
         Outcome {
@@ -706,6 +774,10 @@ impl State {
             Action::Paste => {
                 self.paste();
                 Some(self.refreshed())
+            }
+            Action::OpenSettings => {
+                self.open_settings();
+                Some(Outcome::handled())
             }
             _ => {
                 if cfg!(debug_assertions) {
@@ -881,6 +953,14 @@ unsafe extern "system" fn wnd_proc(
     match msg {
         // The back buffer covers the client area; erasing would only flicker.
         u32api::WM_ERASEBKGND => return 1,
+        // The client area is the whole window: no system caption or frame (see `frame.rs`).
+        u32api::WM_NCCALCSIZE if wparam != 0 => {
+            frame::nc_calc_size(hwnd, lparam);
+            return 0;
+        }
+        // lParam -1 keeps the system from repainting a frame we do not have.
+        // SAFETY: forwarding the arguments of this window procedure.
+        u32api::WM_NCACTIVATE => return unsafe { u32api::DefWindowProcW(hwnd, msg, wparam, -1) },
         u32api::WM_DESTROY => {
             // SAFETY: plain call.
             unsafe { u32api::PostQuitMessage(0) };
@@ -930,6 +1010,9 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
         // SAFETY: valid window handle; paints the invalid region through WM_PAINT.
         unsafe { u32api::UpdateWindow(hwnd) };
     }
+    if let Some((x, y)) = outcome.menu {
+        frame::show_system_menu(hwnd, x, y);
+    }
     if outcome.close {
         // SAFETY: valid window handle.
         unsafe { u32api::DestroyWindow(hwnd) };
@@ -944,7 +1027,12 @@ fn load_arrow() -> u32api::Hcursor {
     unsafe { u32api::LoadCursorW(null_mut(), u32api::int_resource(IDC_ARROW)) }
 }
 
-fn register_class() -> io::Result<Vec<u16>> {
+fn system_metric(index: i32) -> i32 {
+    // SAFETY: plain call with one integer.
+    unsafe { u32api::GetSystemMetrics(index) }
+}
+
+fn register_class(icon: IconChoice) -> io::Result<Vec<u16>> {
     let class_name = to_wide(CLASS_NAME);
     // SAFETY: a null module name returns the handle of the running executable.
     let instance = unsafe { kernel32::GetModuleHandleW(null()) };
@@ -956,12 +1044,12 @@ fn register_class() -> io::Result<Vec<u16>> {
         cls_extra: 0,
         wnd_extra: 0,
         instance,
-        icon: null_mut(),
+        icon: frame::load_icon(icon, system_metric(u32api::SM_CXICON)),
         cursor,
         background: null_mut(),
         menu_name: null(),
         class_name: class_name.as_ptr(),
-        icon_small: null_mut(),
+        icon_small: frame::load_icon(icon, system_metric(u32api::SM_CXSMICON)),
     };
     // SAFETY: `class` is fully initialized and `class_name` outlives the call.
     if unsafe { u32api::RegisterClassExW(&class) } == 0 {
@@ -1016,20 +1104,18 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let dpi_api = DpiApi::load();
     // Refusal (older Windows) only means the system scales the window; not an error.
     dpi_api.enable_per_monitor_v2();
-    let class_name = register_class()?;
+    let class_name = register_class(config.window.icon)?;
     let hwnd = create_window(&class_name)?;
 
     let dpi = dpi_api.dpi_for_window(hwnd).unwrap_or_else(screen_dpi);
     let renderer = Renderer::new(config, dpi, Surface::Window);
-    let (cols, rows) = (config.window.cols as usize, config.window.rows as usize);
+    let (cols, rows) = options
+        .size
+        .unwrap_or((config.window.cols, config.window.rows));
+    let (cols, rows) = (cols as usize, rows as usize);
     let (cw, ch) = renderer.client_size_for(cols, rows);
-    let mut outer = Rect {
-        left: 0,
-        top: 0,
-        right: cw,
-        bottom: ch,
-    };
-    dpi_api.adjust_window_rect(&mut outer, u32api::WS_OVERLAPPEDWINDOW, 0, dpi);
+    // The system frame is gone (`WM_NCCALCSIZE`), so the window is exactly as big as its
+    // client area.
     // SAFETY: valid window handle; WM_SIZE arrives before the state exists and is ignored,
     // the size is applied explicitly below.
     unsafe {
@@ -1038,11 +1124,16 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             null_mut(),
             0,
             0,
-            outer.width(),
-            outer.height(),
-            u32api::SWP_NOZORDER | u32api::SWP_NOACTIVATE | u32api::SWP_NOMOVE,
+            cw,
+            ch,
+            u32api::SWP_NOZORDER
+                | u32api::SWP_NOACTIVATE
+                | u32api::SWP_NOMOVE
+                | u32api::SWP_FRAMECHANGED,
         )
     };
+    let dwm = Dwm::load();
+    frame::apply_dwm(&dwm, hwnd, &config.colors);
 
     let wake = Arc::new(AtomicBool::new(false));
     let notifier = {
@@ -1055,7 +1146,13 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             }
         })
     };
-    let mut session = match Session::spawn(&options.cmd, cols as u16, rows as u16, Some(notifier)) {
+    let mut session = match Session::spawn_in(
+        &options.cmd,
+        options.cwd.as_deref(),
+        cols as u16,
+        rows as u16,
+        Some(notifier),
+    ) {
         Ok(s) => s,
         Err(e) => {
             // SAFETY: valid window handle.
@@ -1063,6 +1160,10 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             return Err(e);
         }
     };
+    session
+        .term
+        .grid
+        .set_scrollback_limit(config.scrollback.lines as usize);
     session
         .term
         .feed(default_cursor_sequence(config).as_bytes());
@@ -1099,11 +1200,19 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         clip: clip::ClipState::default(),
         selection: Selection::new(),
         drawn_sel: Vec::new(),
+        chrome: frame::ChromeState::new(frame::shell_name(&options.cmd)),
+        sb: scrollbar::ScrollbarState::default(),
+        cmd: options.cmd.clone(),
+        config_path: options.config_path.clone(),
+        config_text: applied_text(options.config_path.as_deref()),
+        _watcher: watch_config(options.config_path.as_deref(), hwnd),
+        dwm,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
     unsafe { u32api::GetClientRect(hwnd, &mut client) };
     state.on_size(client.width(), client.height());
+    state.apply_icons();
     STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
     // SAFETY: valid window handle. SetFocus makes the cursor solid even when no window
@@ -1116,6 +1225,23 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     // Drops the session: the child is killed and the pseudo console closed.
     STATE.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+/// The text of the config file when it is valid, i.e. what is running now.
+fn applied_text(path: Option<&std::path::Path>) -> Option<String> {
+    let text = std::fs::read_to_string(path?).ok()?;
+    let (_, diags) = crate::core::config::parse_report(&text);
+    (!diags.iter().any(ConfigError::is_error)).then_some(text)
+}
+
+/// Starts the config watcher; every burst of changes in the directory posts `WM_CONFIG`.
+fn watch_config(path: Option<&std::path::Path>, hwnd: Hwnd) -> Option<Watcher> {
+    let target = hwnd as usize;
+    Watcher::start(path?, move || {
+        // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
+        unsafe { u32api::PostMessageW(target as Hwnd, WM_CONFIG, 0, 0) };
+    })
+    .ok()
 }
 
 fn is_key_message(message: u32) -> bool {

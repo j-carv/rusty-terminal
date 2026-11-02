@@ -10,7 +10,7 @@ cursor 29,99 pending-wrap
  │                      │ │                                                                       │
  │  ◐ Theme & colors    │ │▌   Family                             Cascadia Mono ▾                 │
  │                      │ │                                                                       │
- │  ▦ ANSI palette      │ │    Fallback                           Consolas ▾                      │
+ │  ▦ ANSI palette      │ │    Fallback                           Cascadia Code, Consolas ▾       │
  │                      │ │                                                                       │
  │▌ A Font           ◆1 │ │  ◆ Size                               ━●──────────────  13.5 pt       │
  │                      │ │                                                                       │
@@ -147,10 +147,10 @@ r9 c26 fg=#e8743b bg=#0f1115
 r9 c27-30 fg=#0f1115 bg=#0f1115
 r9 c31-38 fg=#d7dae0 bg=#0f1115
 r9 c39-65 fg=#0f1115 bg=#0f1115
-r9 c66-73 fg=#d7dae0 bg=#0f1115
-r9 c74 fg=#0f1115 bg=#0f1115
-r9 c75 fg=#8b93a1 bg=#0f1115
-r9 c76-97 fg=#0f1115 bg=#0f1115
+r9 c66-88 fg=#d7dae0 bg=#0f1115
+r9 c89 fg=#0f1115 bg=#0f1115
+r9 c90 fg=#8b93a1 bg=#0f1115
+r9 c91-97 fg=#0f1115 bg=#0f1115
 r9 c98 fg=#e8743b bg=#0f1115
 r9 c99 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d

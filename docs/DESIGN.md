@@ -309,6 +309,24 @@ só com a janela em foco (regra do projeto). Cursor sem foco: contorno de 1 px e
 - Pintura: faixa e corpo usam as regiões sujas já existentes; o hover de aba ou botão invalida só o retângulo dele.
 - Texto: medir com `GetTextExtentPoint32W` na fonte da UI e passar a medição como callback a `ellipsize`.
 
+## 6.1 Desvios da implementação (UI.2)
+
+- **Scrollbar x borda de redimensionar.** O polegar fica dentro dos 6 px da borda da direita (margem de 2 px), então a borda
+  cede enquanto a scrollbar está visível (`HTCLIENT`), menos nos 2 px mais externos e nos cantos. Sem scrollbar visível a
+  borda da direita vale inteira.
+- **Aba única.** Com uma só aba, o corpo da aba é `HTCAPTION` (arrastar a aba move a janela, duplo clique maximiza); o "×" e
+  o "+" continuam cliques de cliente. Com abas de verdade (M7) o corpo da aba volta a ser cliente.
+- **Ícone na aba.** O ícone do aplicativo (16 px escalado) aparece à esquerda do título, dentro da caixa de texto da aba.
+- **Fonte da faixa.** Segoe UI Variable Text, Segoe UI Variable, Segoe UI e depois Inter (só aparece onde estiver instalada,
+  por exemplo sob o Wine do container de desenvolvimento); sem nenhuma, o GDI substitui por uma sem serifa.
+- **Paleta da faixa de temas que não são Rusty.** `platform/theme.rs` deriva faixa, hover, borda e texto secundário do fundo,
+  do texto e do cursor (o acento é a cor do cursor); Rusty Dark e Rusty Light usam as cores desta especificação.
+- **Rolagem que conta para o linger.** Saída nova com a vista rolada move o offset junto com o histórico e não acende a
+  scrollbar; só rolar de verdade (roda, teclas, arrasto, clique no trilho, voltar ao fim ao digitar) acende.
+- **Maximizada.** `WM_NCCALCSIZE` reduz o retângulo pela moldura de redimensionar (`SM_CXSIZEFRAME` + borda acolchoada); não
+  há compensação de 1 px para barra de tarefas oculta automaticamente (validar no Windows real).
+- **Sem foco.** A faixa mantém a cor, e texto e glifos caem para 60% (o filete de acento da aba não escurece).
+
 ## 7. Validar no Windows real (não dá para provar sob Wine)
 
 1. **Snap Layouts:** passar o mouse sobre o botão de maximizar (e `Win+Z`) mostra a grade de layouts; cliques nas

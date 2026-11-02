@@ -6,7 +6,7 @@ cursor 29,99 pending-wrap
   ▀▀▀  ▀  ▀  ▀▀▀  ▀▀   ▀▀    Settings
   ▀  ▀  ▀▀  ▀▀▀   ▀▀   ▀▀    ~/.config/rusty/rusty.conf
 
- ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/27 ─╮
+ ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/28 ─╮
  │                      │ │                                                                       │
  │  ◐ Theme & colors    │ │▌ ◆ New tab                             Ctrl   T                       ┃
  │                      │ │    Close tab                          unbound                         ┃
@@ -20,7 +20,7 @@ cursor 29,99 pending-wrap
  │                      │ │    Focus left                          Alt   ←                        ┃
  │  ↕ Scrolling         │ │    Focus right                         Alt   →                        ┃
  │                      │ │    Focus up                            Alt   ↑                        ┃
- │  ↗ Mouse & selection │ │    Focus down                          Alt   ↓                        ┃
+ │  ↗ Mouse & selection │ │    Focus down                          Alt   ↓                        │
  │                      │ │    Resize left                         Alt   Shift   ←                │
  │  ▣ Clipboard         │ │    Resize right                        Alt   Shift   →                │
  │                      │ │    Resize up                           Alt   Shift   ↑                │
@@ -335,7 +335,7 @@ r19 c66-70 fg=#d7dae0 bg=#27292d
 r19 c71 fg=#0f1115 bg=#0f1115
 r19 c72-74 fg=#d7dae0 bg=#27292d
 r19 c75-97 fg=#0f1115 bg=#0f1115
-r19 c98 fg=#8b93a1 bg=#0f1115
+r19 c98 fg=#e8743b bg=#0f1115
 r19 c99 fg=#16181d bg=#16181d
 r20 c0 fg=#16181d bg=#16181d
 r20 c1 fg=#2a2f38 bg=#0f1115

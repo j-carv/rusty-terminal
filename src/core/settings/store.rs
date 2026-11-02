@@ -4,7 +4,7 @@
 
 use super::chords::{action_name, chord_text, parse_chord};
 use super::ini::{unquote, IniDoc};
-use super::presets::{self, BUILTIN};
+use super::presets::{self, EMBEDDED};
 use super::schema::{hex, Category, Kind, Setting, SETTINGS};
 use crate::core::config::{self, Colors, Config, ConfigError, KeyChord, Rgb, Severity};
 
@@ -246,7 +246,7 @@ impl Store {
     /// would hide the theme.
     pub fn apply_theme(&mut self, name: &str) {
         let section = format!("themes.{name}");
-        if name != BUILTIN && !self.doc.has_section(&section) {
+        if !EMBEDDED.contains(&name) && !self.doc.has_section(&section) {
             if let Some(p) = presets::preset(name) {
                 self.doc.set(&section, "foreground", &hex(p.foreground));
                 self.doc.set(&section, "background", &hex(p.background));
@@ -388,7 +388,7 @@ mod tests {
             assert!(!store.is_modified(s), "{}", s.label);
         }
         assert_eq!(store.plain(setting("font", "size")), "12");
-        assert_eq!(store.plain(setting("colors", "background")), "#0c0c0c");
+        assert_eq!(store.plain(setting("colors", "background")), "#16181d");
     }
 
     #[test]
@@ -450,9 +450,9 @@ mod tests {
         let fg = setting("colors", "foreground");
         store.set(fg, "#ff0000").unwrap();
         assert!(store.is_modified(fg));
-        store.apply_theme("rusty-dark");
+        store.apply_theme("campbell");
         assert!(!store.is_modified(fg), "applying a theme drops overrides");
-        assert_eq!(store.plain(fg), "#d7dae0");
+        assert_eq!(store.plain(fg), "#cccccc");
         assert!(!store.is_modified(setting("colors", "palette1")));
         assert!(store.is_modified(setting("colors", "theme")));
     }
@@ -486,7 +486,7 @@ mod tests {
     fn themes_list_shipped_presets_then_custom_sections() {
         let store = Store::new("[themes.noite]\nbackground = #101418\n");
         let themes = store.themes();
-        assert_eq!(themes[0].name, "campbell");
+        assert_eq!(themes[0].name, "rusty-dark");
         let last = themes.last().unwrap();
         assert_eq!(last.name, "noite");
         assert!(last.custom);

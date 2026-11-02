@@ -4,15 +4,15 @@ cursor 17,59 pending-wrap
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ◐ Theme & colors ›                 ● ○ ○ ○ ○ ○ ○ ○ ○ ○
  ╭─ Theme & colors ───────────────────────────────── 1/5 ─╮
- │▌   Theme                     Campbell  ████████        │
+ │▌   Theme                     Rusty Dark  ████████      │
  │                                                        │
- │    Text                      ▐████▌ #cccccc            │
+ │    Text                      ▐████▌ #d7dae0            │
  │                                                        │
- │    Background                ▐████▌ #0c0c0c            │
+ │    Background                ▐████▌ #16181d            │
  │                                                        │
- │    Cursor color              ▐████▌ #ffffff            │
+ │    Cursor color              ▐████▌ #e8743b            │
  │                                                        │
- │    Selection color           ▐████▌ #264f78            │
+ │    Selection color           ▐████▌ #5f3828            │
  │                                                        │
  │                                                        │
  ├────────────────────────────────────────────────────────┤
@@ -69,17 +69,17 @@ r3 c2 fg=#e8743b bg=#5f3828
 r3 c3-5 fg=#0f1115 bg=#5f3828
 r3 c6-10 fg=#d7dae0 bg=#5f3828 bold
 r3 c11-31 fg=#0f1115 bg=#5f3828
-r3 c32-39 fg=#d7dae0 bg=#5f3828
-r3 c40-41 fg=#0f1115 bg=#5f3828
-r3 c42 fg=#0c0c0c bg=#5f3828
-r3 c43 fg=#cccccc bg=#5f3828
-r3 c44 fg=#c50f1f bg=#5f3828
-r3 c45 fg=#13a10e bg=#5f3828
-r3 c46 fg=#c19c00 bg=#5f3828
-r3 c47 fg=#0037da bg=#5f3828
-r3 c48 fg=#881798 bg=#5f3828
-r3 c49 fg=#3a96dd bg=#5f3828
-r3 c50-57 fg=#0f1115 bg=#5f3828
+r3 c32-41 fg=#d7dae0 bg=#5f3828
+r3 c42-43 fg=#0f1115 bg=#5f3828
+r3 c44 fg=#16181d bg=#5f3828
+r3 c45 fg=#d7dae0 bg=#5f3828
+r3 c46 fg=#e5646e bg=#5f3828
+r3 c47 fg=#7fc26b bg=#5f3828
+r3 c48 fg=#e0b15a bg=#5f3828
+r3 c49 fg=#5b9ee8 bg=#5f3828
+r3 c50 fg=#b887e0 bg=#5f3828
+r3 c51 fg=#4fbfc7 bg=#5f3828
+r3 c52-57 fg=#0f1115 bg=#5f3828
 r3 c58 fg=#e8743b bg=#0f1115
 r3 c59 fg=#16181d bg=#16181d
 r4 c0 fg=#16181d bg=#16181d
@@ -92,7 +92,7 @@ r5 c1 fg=#e8743b bg=#0f1115
 r5 c2-5 fg=#0f1115 bg=#0f1115
 r5 c6-9 fg=#d7dae0 bg=#0f1115
 r5 c10-31 fg=#0f1115 bg=#0f1115
-r5 c32-37 fg=#cccccc bg=#0f1115
+r5 c32-37 fg=#d7dae0 bg=#0f1115
 r5 c38 fg=#0f1115 bg=#0f1115
 r5 c39-45 fg=#d7dae0 bg=#0f1115
 r5 c46-57 fg=#0f1115 bg=#0f1115
@@ -108,7 +108,7 @@ r7 c1 fg=#e8743b bg=#0f1115
 r7 c2-5 fg=#0f1115 bg=#0f1115
 r7 c6-15 fg=#d7dae0 bg=#0f1115
 r7 c16-31 fg=#0f1115 bg=#0f1115
-r7 c32-37 fg=#0c0c0c bg=#0f1115
+r7 c32-37 fg=#16181d bg=#0f1115
 r7 c38 fg=#0f1115 bg=#0f1115
 r7 c39-45 fg=#d7dae0 bg=#0f1115
 r7 c46-57 fg=#0f1115 bg=#0f1115
@@ -124,7 +124,7 @@ r9 c1 fg=#e8743b bg=#0f1115
 r9 c2-5 fg=#0f1115 bg=#0f1115
 r9 c6-17 fg=#d7dae0 bg=#0f1115
 r9 c18-31 fg=#0f1115 bg=#0f1115
-r9 c32-37 fg=#ffffff bg=#0f1115
+r9 c32-37 fg=#e8743b bg=#0f1115
 r9 c38 fg=#0f1115 bg=#0f1115
 r9 c39-45 fg=#d7dae0 bg=#0f1115
 r9 c46-57 fg=#0f1115 bg=#0f1115
@@ -140,7 +140,7 @@ r11 c1 fg=#e8743b bg=#0f1115
 r11 c2-5 fg=#0f1115 bg=#0f1115
 r11 c6-20 fg=#d7dae0 bg=#0f1115
 r11 c21-31 fg=#0f1115 bg=#0f1115
-r11 c32-37 fg=#264f78 bg=#0f1115
+r11 c32-37 fg=#5f3828 bg=#0f1115
 r11 c38 fg=#0f1115 bg=#0f1115
 r11 c39-45 fg=#d7dae0 bg=#0f1115
 r11 c46-57 fg=#0f1115 bg=#0f1115

@@ -6,15 +6,15 @@ cursor 29,99 pending-wrap
   ▀▀▀  ▀  ▀  ▀▀▀  ▀▀   ▀▀    Settings
   ▀  ▀  ▀▀  ▀▀▀   ▀▀   ▀▀    ~/.config/rusty/rusty.conf
 
- ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/3 ─╮
+ ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/4 ─╮
  │                      │ │                                                                       │
  │  ◐ Theme & colors    │ │▌   Columns                            ━━●─────────────  120 cols      │
  │                      │ │                                                                       │
  │  ▦ ANSI palette      │ │    Rows                               ━●──────────────  30 rows       │
  │                      │ │                                                                       │
- │  A Font           ◆1 │ │    Padding                            ━●──────────────  4 px          │
+ │  A Font           ◆1 │ │    Padding                            ━●──────────────  8 px          │
  │                      │ │                                                                       │
- │  ▮ Cursor         ◆1 │ │                                                                       │
+ │  ▮ Cursor         ◆1 │ │    Icon                                Rusted iron   Forged iron      │
  │                      │ │                                                                       │
  │▌ ▢ Window            │ │                                                                       │
  │                      │ │                                                                       │
@@ -210,7 +210,13 @@ r13 c23 fg=#0f1115 bg=#0f1115
 r13 c24 fg=#2a2f38 bg=#0f1115
 r13 c25 fg=#16181d bg=#16181d
 r13 c26 fg=#e8743b bg=#0f1115
-r13 c27-97 fg=#0f1115 bg=#0f1115
+r13 c27-30 fg=#0f1115 bg=#0f1115
+r13 c31-34 fg=#d7dae0 bg=#0f1115
+r13 c35-65 fg=#0f1115 bg=#0f1115
+r13 c66-78 fg=#16181d bg=#e8743b bold
+r13 c79 fg=#0f1115 bg=#0f1115
+r13 c80-92 fg=#8b93a1 bg=#27292d
+r13 c93-97 fg=#0f1115 bg=#0f1115
 r13 c98 fg=#e8743b bg=#0f1115
 r13 c99 fg=#16181d bg=#16181d
 r14 c0 fg=#16181d bg=#16181d

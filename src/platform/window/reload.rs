@@ -1,0 +1,69 @@
+//! Live reload of the config file (a child module of `window`, so it shares the state).
+//!
+//! A watcher thread (`platform/watch.rs`) posts `WM_CONFIG` after the config directory has been
+//! quiet for a moment. The file is read again, compared with the text applied last (any other
+//! file in the directory also wakes the watcher), and handed to `config::reload`: a file with
+//! errors keeps the previous config and logs every diagnostic to stderr; a good one is
+//! applied at once: theme, chrome colours, font, padding, icon, cursor style, scrollback
+//! limit, key bindings and the mouse and clipboard settings (those are read from the config
+//! on use). The shell program is not restarted.
+
+use super::{default_cursor_sequence, frame, Outcome, State};
+use crate::core::config::{self, Config, ConfigError};
+
+impl State {
+    /// `WM_CONFIG`: the config directory changed.
+    pub(super) fn on_config_changed(&mut self) -> Outcome {
+        let Some(path) = self.config_path.clone() else {
+            return Outcome::handled();
+        };
+        // Unreadable now (an editor replacing the file): the next burst of changes retries.
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Outcome::handled();
+        };
+        if self.config_text.as_deref() == Some(text.as_str()) {
+            return Outcome::handled();
+        }
+        self.config_text = Some(text.clone());
+        let (config, diags) = config::reload(&self.config, &text);
+        for d in &diags {
+            eprintln!("rterm: {}: {d}", path.display());
+        }
+        if diags.iter().any(ConfigError::is_error) {
+            eprintln!("rterm: config not applied, keeping the previous one");
+            return Outcome::handled();
+        }
+        eprintln!("rterm: config reloaded");
+        self.apply_config(config)
+    }
+
+    /// Makes `new` the running config.
+    fn apply_config(&mut self, new: Config) -> Outcome {
+        let old = std::mem::replace(&mut self.config, new);
+        let cfg = &self.config;
+        self.renderer.set_config(cfg);
+        frame::apply_dwm(&self.dwm, self.hwnd, &cfg.colors);
+        if cfg.cursor != old.cursor {
+            self.session
+                .term
+                .feed(default_cursor_sequence(cfg).as_bytes());
+        }
+        if cfg.scrollback.lines != old.scrollback.lines {
+            let lines = cfg.scrollback.lines as usize;
+            self.session.term.grid.set_scrollback_limit(lines);
+        }
+        if cfg.window.icon != old.window.icon {
+            self.apply_icons();
+        }
+        // New cell size, padding or colours: the whole back buffer is laid out and drawn again.
+        self.relayout = true;
+        let (width, height) = self.renderer.surface_size();
+        self.on_size(width, height);
+        self.invalidate_strip();
+        self.mark_cursor_rows();
+        Outcome {
+            update: true,
+            ..Outcome::handled()
+        }
+    }
+}

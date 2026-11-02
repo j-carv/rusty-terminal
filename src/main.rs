@@ -46,6 +46,10 @@ struct Args {
     cmd: Option<String>,
     /// `--timeout-ms`: how long headless mode waits for the child to exit.
     timeout_ms: Option<u64>,
+    /// `--cwd`: directory the shell starts in (the Explorer context menu passes the folder).
+    cwd: Option<PathBuf>,
+    /// `--size COLSxROWS`: initial window size in cells, over `[window] cols/rows`.
+    size: Option<(u32, u32)>,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -54,6 +58,8 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
     let mut config = None;
     let mut cmd = None;
     let mut timeout_ms = None;
+    let mut cwd = None;
+    let mut size = None;
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--headless" => mode = Mode::Headless,
@@ -66,6 +72,11 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
                 config = Some(PathBuf::from(path));
             }
             "--cmd" => cmd = Some(it.next().ok_or("--cmd needs a command line")?),
+            "--cwd" => cwd = Some(PathBuf::from(it.next().ok_or("--cwd needs a directory")?)),
+            "--size" => {
+                let text = it.next().ok_or("--size needs COLSxROWS")?;
+                size = Some(parse_size(&text)?);
+            }
             "--timeout-ms" => {
                 let ms = it.next().ok_or("--timeout-ms needs a duration in ms")?;
                 timeout_ms = Some(ms.parse().map_err(|_| format!("invalid duration: {ms}"))?);
@@ -83,7 +94,25 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
         config,
         cmd,
         timeout_ms,
+        cwd,
+        size,
     })
+}
+
+/// `100x30` as columns and rows (10 to 1000 and 2 to 500, like `[window] cols/rows`).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+    let bad = || format!("invalid size: {text} (expected COLSxROWS, e.g. 100x30)");
+    let (cols, rows) = text.split_once(['x', 'X']).ok_or_else(bad)?;
+    let (cols, rows): (u32, u32) = (
+        cols.parse().map_err(|_| bad())?,
+        rows.parse().map_err(|_| bad())?,
+    );
+    if (10..=1000).contains(&cols) && (2..=500).contains(&rows) {
+        Ok((cols, rows))
+    } else {
+        Err(bad())
+    }
 }
 
 #[cfg(windows)]
@@ -95,7 +124,11 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let config = load_config(args.config.as_deref());
+    let config_path = args
+        .config
+        .clone()
+        .or_else(|| Some(rterm::core::settings::file::default_path()));
+    let config = load_config(args.config.as_deref(), config_path.as_deref());
     let cmd = args.cmd.clone().unwrap_or(config.shell.program.clone());
     match args.mode {
         Mode::Headless => {
@@ -103,8 +136,8 @@ fn main() {
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
             std::process::exit(headless(&cmd, timeout));
         }
-        Mode::Window => run_window(&config, cmd, None),
-        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms)),
+        Mode::Window => run_window(&config, launch(cmd, None, config_path, &args)),
+        Mode::MeasureRam(ms) => run_window(&config, launch(cmd, Some(ms), config_path, &args)),
         Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
@@ -116,29 +149,56 @@ fn main() {
     }
 }
 
-/// Reads `--config` (exits with status 2 on errors) or returns the defaults.
+/// What the window runs: the shell, where, how big, and which config file it follows (the
+/// default file, `rusty-config`'s, when `--config` is not given).
 #[cfg(windows)]
-fn load_config(path: Option<&std::path::Path>) -> Config {
-    let Some(path) = path else {
+fn launch(
+    cmd: String,
+    measure_ms: Option<u64>,
+    config_path: Option<PathBuf>,
+    args: &Args,
+) -> Options {
+    Options {
+        cmd,
+        measure_ms,
+        config_path,
+        cwd: args.cwd.clone(),
+        size: args.size,
+    }
+}
+
+/// Reads the config. A file named with `--config` (`explicit`) must exist and be valid, or the
+/// process exits with status 2; the default file is optional, and one with errors is logged
+/// and ignored so the window still opens (fixing the file reloads it).
+#[cfg(windows)]
+fn load_config(explicit: Option<&std::path::Path>, default: Option<&std::path::Path>) -> Config {
+    let Some(path) = explicit.or(default) else {
         return Config::default();
     };
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
-        eprintln!("rterm: cannot read {}: {e}", path.display());
-        std::process::exit(2);
-    });
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(_) if explicit.is_none() => return Config::default(),
+        Err(e) => {
+            eprintln!("rterm: cannot read {}: {e}", path.display());
+            std::process::exit(2);
+        }
+    };
     let (config, diags) = rterm::core::config::parse_report(&text);
     for d in &diags {
         eprintln!("rterm: {}: {d}", path.display());
     }
     if diags.iter().any(|d| d.is_error()) {
+        if explicit.is_none() {
+            return Config::default();
+        }
         std::process::exit(2);
     }
     config
 }
 
 #[cfg(windows)]
-fn run_window(config: &Config, cmd: String, measure_ms: Option<u64>) {
-    if let Err(e) = window::run(config, &Options { cmd, measure_ms }) {
+fn run_window(config: &Config, options: Options) {
+    if let Err(e) = window::run(config, &options) {
         eprintln!("rterm: {e}");
         std::process::exit(1);
     }
@@ -227,6 +287,21 @@ mod tests {
         assert_eq!(a.config, None);
         assert_eq!(a.cmd, None);
         assert_eq!(a.timeout_ms, None);
+        assert_eq!(a.cwd, None);
+        assert_eq!(a.size, None);
+    }
+
+    #[test]
+    fn parses_cwd_and_size() {
+        let a = parse(&["--cwd", r"C:\Users\dev\my project", "--size", "100x30"]).unwrap();
+        assert_eq!(a.cwd, Some(PathBuf::from(r"C:\Users\dev\my project")));
+        assert_eq!(a.size, Some((100, 30)));
+        assert_eq!(parse_size("10X2"), Ok((10, 2)));
+        for bad in [
+            "100", "100x", "x30", "9x30", "100x1", "1001x30", "100x501", "axb",
+        ] {
+            assert!(parse_size(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -256,5 +331,7 @@ mod tests {
         assert!(parse(&["--measure-ram", "abc"]).is_err());
         assert!(parse(&["--cmd"]).is_err());
         assert!(parse(&["--timeout-ms", "x"]).is_err());
+        assert!(parse(&["--cwd"]).is_err());
+        assert!(parse(&["--size", "wide"]).is_err());
     }
 }

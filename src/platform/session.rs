@@ -3,6 +3,7 @@
 use crate::core::vt::Terminal;
 use crate::platform::pty::{Notifier, Pty};
 use std::io;
+use std::path::Path;
 
 /// A running child on a pseudo console together with the screen state it produces.
 pub struct Session {
@@ -17,7 +18,18 @@ impl Session {
         rows: u16,
         notify: Option<Notifier>,
     ) -> io::Result<Session> {
-        let pty = Pty::spawn_with_notifier(cmdline, cols, rows, notify)?;
+        Self::spawn_in(cmdline, None, cols, rows, notify)
+    }
+
+    /// Like [`Session::spawn`], with the child starting in directory `cwd`.
+    pub fn spawn_in(
+        cmdline: &str,
+        cwd: Option<&Path>,
+        cols: u16,
+        rows: u16,
+        notify: Option<Notifier>,
+    ) -> io::Result<Session> {
+        let pty = Pty::spawn_in(cmdline, cwd, cols, rows, notify)?;
         Ok(Session {
             pty,
             term: Terminal::new(cols as usize, rows as usize),

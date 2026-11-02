@@ -21,6 +21,20 @@ pub type WndProc = unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam) -> Lresu
 // ----- window messages -----
 pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_SIZE: u32 = 0x0005;
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_GETICON: u32 = 0x007F;
+pub const WM_SETICON: u32 = 0x0080;
+pub const WM_NCCALCSIZE: u32 = 0x0083;
+pub const WM_NCHITTEST: u32 = 0x0084;
+pub const WM_NCACTIVATE: u32 = 0x0086;
+pub const WM_NCMOUSEMOVE: u32 = 0x00A0;
+pub const WM_NCLBUTTONDOWN: u32 = 0x00A1;
+pub const WM_NCLBUTTONUP: u32 = 0x00A2;
+pub const WM_NCLBUTTONDBLCLK: u32 = 0x00A3;
+pub const WM_NCRBUTTONUP: u32 = 0x00A5;
+pub const WM_SYSCOMMAND: u32 = 0x0112;
+pub const WM_MOUSELEAVE: u32 = 0x02A3;
+pub const WM_NCMOUSELEAVE: u32 = 0x02A2;
 pub const WM_SETFOCUS: u32 = 0x0007;
 pub const WM_KILLFOCUS: u32 = 0x0008;
 pub const WM_PAINT: u32 = 0x000F;
@@ -57,6 +71,48 @@ pub const WM_DPICHANGED: u32 = 0x02E0;
 pub const WM_APP: u32 = 0x8000;
 
 pub const SIZE_MINIMIZED: usize = 1;
+pub const SIZE_MAXIMIZED: usize = 2;
+
+// ----- hit-test codes (`WM_NCHITTEST` results) -----
+pub const HTCAPTION: isize = 2;
+pub const HTMAXBUTTON: isize = 9;
+pub const HTLEFT: isize = 10;
+pub const HTRIGHT: isize = 11;
+pub const HTTOP: isize = 12;
+pub const HTTOPLEFT: isize = 13;
+pub const HTTOPRIGHT: isize = 14;
+pub const HTBOTTOM: isize = 15;
+pub const HTBOTTOMLEFT: isize = 16;
+pub const HTBOTTOMRIGHT: isize = 17;
+
+// ----- system commands (`WM_SYSCOMMAND` wparam) -----
+pub const SC_MAXIMIZE: usize = 0xF030;
+pub const SC_RESTORE: usize = 0xF120;
+
+/// `WM_SETICON` sizes.
+pub const ICON_SMALL: usize = 0;
+pub const ICON_BIG: usize = 1;
+/// `LoadImageW` type and flags.
+pub const IMAGE_ICON: u32 = 1;
+/// `DrawIconEx` flag: draw the image and the mask.
+pub const DI_NORMAL: u32 = 3;
+/// `GetSystemMetrics` indexes for icon sizes and window frames.
+pub const SM_CXSMICON: i32 = 49;
+pub const SM_CYSMICON: i32 = 50;
+pub const SM_CXICON: i32 = 11;
+pub const SM_CYICON: i32 = 12;
+pub const SM_CXSIZEFRAME: i32 = 32;
+pub const SM_CYSIZEFRAME: i32 = 33;
+pub const SM_CXPADDEDBORDER: i32 = 92;
+
+/// `TrackMouseEvent` flags.
+pub const TME_LEAVE: u32 = 0x2;
+pub const TME_NONCLIENT: u32 = 0x10;
+/// `TrackPopupMenu` flags.
+pub const TPM_RIGHTBUTTON: u32 = 0x2;
+pub const TPM_RETURNCMD: u32 = 0x100;
+pub const SWP_NOSIZE: u32 = 0x0001;
+pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
 /// Clipboard format: NUL-terminated UTF-16 text.
 pub const CF_UNICODETEXT: u32 = 13;
@@ -112,6 +168,32 @@ impl Rect {
     pub fn height(&self) -> i32 {
         self.bottom - self.top
     }
+}
+
+/// `MINMAXINFO` (`WM_GETMINMAXINFO`).
+#[repr(C)]
+pub struct MinMaxInfo {
+    pub reserved: Point,
+    pub max_size: Point,
+    pub max_position: Point,
+    pub min_track_size: Point,
+    pub max_track_size: Point,
+}
+
+/// `NCCALCSIZE_PARAMS` (`WM_NCCALCSIZE` with `wparam` true): `rects[0]` is the proposed window
+/// rectangle on entry and the client rectangle on exit.
+#[repr(C)]
+pub struct NcCalcSizeParams {
+    pub rects: [Rect; 3],
+    pub pos: *mut c_void,
+}
+
+#[repr(C)]
+pub struct TrackMouseEventData {
+    pub size: u32,
+    pub flags: u32,
+    pub hwnd: Hwnd,
+    pub hover_time: u32,
 }
 
 #[repr(C)]
@@ -221,6 +303,7 @@ extern "system" {
     pub fn GetClipboardData(format: u32) -> Handle;
     pub fn IsClipboardFormatAvailable(format: u32) -> Bool;
     pub fn ScreenToClient(hwnd: Hwnd, point: *mut Point) -> Bool;
+    pub fn ClientToScreen(hwnd: Hwnd, point: *mut Point) -> Bool;
     pub fn SetCapture(hwnd: Hwnd) -> Hwnd;
     pub fn ReleaseCapture() -> Bool;
     pub fn GetDoubleClickTime() -> u32;
@@ -229,6 +312,39 @@ extern "system" {
     pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, win_ini: u32) -> Bool;
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+    pub fn TrackMouseEvent(track: *mut TrackMouseEventData) -> Bool;
+    pub fn IsZoomed(hwnd: Hwnd) -> Bool;
+    pub fn GetSystemMenu(hwnd: Hwnd, revert: Bool) -> Hmenu;
+    pub fn TrackPopupMenu(
+        menu: Hmenu,
+        flags: u32,
+        x: i32,
+        y: i32,
+        reserved: i32,
+        hwnd: Hwnd,
+        rect: *const Rect,
+    ) -> Bool;
+    pub fn LoadImageW(
+        instance: Hinstance,
+        name: *const u16,
+        kind: u32,
+        cx: i32,
+        cy: i32,
+        flags: u32,
+    ) -> Handle;
+    pub fn DestroyIcon(icon: Handle) -> Bool;
+    pub fn DrawIconEx(
+        dc: Hdc,
+        x: i32,
+        y: i32,
+        icon: Handle,
+        cx: i32,
+        cy: i32,
+        step: u32,
+        brush: Hbrush,
+        flags: u32,
+    ) -> Bool;
+    pub fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
 }
 
 /// `MAKEINTRESOURCE`: a small integer smuggled through a string pointer.
@@ -238,6 +354,7 @@ pub fn int_resource(id: usize) -> *const u16 {
 
 type SetDpiAwarenessContextFn = unsafe extern "system" fn(isize) -> Bool;
 type GetDpiForWindowFn = unsafe extern "system" fn(Hwnd) -> u32;
+type GetSystemMetricsForDpiFn = unsafe extern "system" fn(i32, u32) -> i32;
 type AdjustWindowRectExForDpiFn = unsafe extern "system" fn(*mut Rect, u32, Bool, u32, u32) -> Bool;
 
 /// Per-monitor DPI entry points of user32 (Windows 10 1607+), resolved at run time so the
@@ -247,6 +364,7 @@ pub struct DpiApi {
     set_context: Option<SetDpiAwarenessContextFn>,
     get_for_window: Option<GetDpiForWindowFn>,
     adjust_rect: Option<AdjustWindowRectExForDpiFn>,
+    metrics_for_dpi: Option<GetSystemMetricsForDpiFn>,
 }
 
 impl DpiApi {
@@ -268,7 +386,11 @@ impl DpiApi {
             let set = find(c"SetProcessDpiAwarenessContext");
             let get = find(c"GetDpiForWindow");
             let adj = find(c"AdjustWindowRectExForDpi");
+            let metrics = find(c"GetSystemMetricsForDpi");
             DpiApi {
+                metrics_for_dpi: (!metrics.is_null()).then(|| {
+                    std::mem::transmute::<*const c_void, GetSystemMetricsForDpiFn>(metrics)
+                }),
                 set_context: (!set.is_null())
                     .then(|| std::mem::transmute::<*const c_void, SetDpiAwarenessContextFn>(set)),
                 get_for_window: (!get.is_null())
@@ -296,6 +418,16 @@ impl DpiApi {
         // SAFETY: `hwnd` is a window handle; the function returns 0 on failure.
         let dpi = unsafe { self.get_for_window?(hwnd) };
         (dpi != 0).then_some(dpi)
+    }
+
+    /// `GetSystemMetrics(index)` as it is at `dpi` (the plain call where the API is missing).
+    pub fn system_metric(&self, index: i32, dpi: u32) -> i32 {
+        match self.metrics_for_dpi {
+            // SAFETY: plain call with two integers.
+            Some(f) => unsafe { f(index, dpi) },
+            // SAFETY: plain call with one integer.
+            None => unsafe { GetSystemMetrics(index) },
+        }
     }
 
     /// Converts a client rectangle into the outer window rectangle for `dpi`.
@@ -326,6 +458,12 @@ mod tests {
         assert_eq!(size_of::<Msg>(), 48);
         assert_eq!(offset_of!(Msg, wparam), 16);
         assert_eq!(offset_of!(Msg, time), 32);
+        assert_eq!(size_of::<MinMaxInfo>(), 40);
+        assert_eq!(offset_of!(MinMaxInfo, min_track_size), 24);
+        assert_eq!(size_of::<NcCalcSizeParams>(), 56);
+        assert_eq!(offset_of!(NcCalcSizeParams, pos), 48);
+        assert_eq!(size_of::<TrackMouseEventData>(), 24);
+        assert_eq!(offset_of!(TrackMouseEventData, hwnd), 8);
         assert_eq!(size_of::<PaintStruct>(), 72);
         assert_eq!(offset_of!(PaintStruct, paint), 12);
         assert_eq!(align_of::<PaintStruct>(), 8);

@@ -6,7 +6,7 @@ cursor 29,99 pending-wrap
   ▀▀▀  ▀  ▀  ▀▀▀  ▀▀   ▀▀    Settings
   ▀  ▀  ▀▀  ▀▀▀   ▀▀   ▀▀    ~/.config/rusty/rusty.conf
 
- ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/27 ─╮
+ ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/28 ─╮
  │                      │ │                                                                       │
  │  ◐ Theme & colors    │ │▌ ◆ New tab                             Ctrl   T                       ┃
  │                      │ │    Close tab                          unbound                         ┃
@@ -20,7 +20,7 @@ cursor 29,99 pending-wrap
  │                      │           Enter replaces · Esc cancels           │                      ┃
  │  ↕ Scrolling         │                                                  │                      ┃
  │                      ╰──────────────────────────────────────────────────╯                      ┃
- │  ↗ Mouse & selection │ │    Focus down                          Alt   ↓                        ┃
+ │  ↗ Mouse & selection │ │    Focus down                          Alt   ↓                        │
  │                      │ │    Resize left                         Alt   Shift   ←                │
  │  ▣ Clipboard         │ │    Resize right                        Alt   Shift   →                │
  │                      │ │    Resize up                           Alt   Shift   ↑                │
@@ -297,7 +297,7 @@ r19 c66-70 fg=#727377 bg=#151618
 r19 c71 fg=#08090b bg=#08090b
 r19 c72-74 fg=#727377 bg=#151618
 r19 c75-97 fg=#08090b bg=#08090b
-r19 c98 fg=#4a4e55 bg=#08090b
+r19 c98 fg=#16191e bg=#08090b
 r19 c99 fg=#0c0d0f bg=#0c0d0f
 r20 c0 fg=#0c0d0f bg=#0c0d0f
 r20 c1 fg=#16191e bg=#08090b

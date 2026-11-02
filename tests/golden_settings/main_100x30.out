@@ -8,15 +8,15 @@ cursor 29,99 pending-wrap
 
  ╭──────────────────────╮ ╭─ Theme & colors ──────────────────────────────────────────────── 1/5 ─╮
  │                      │ │                                                                       │
- │▌ ◐ Theme & colors    │ │▌   Theme                              Campbell  ████████              │
+ │▌ ◐ Theme & colors    │ │▌   Theme                              Rusty Dark  ████████            │
  │                      │ │                                                                       │
- │  ▦ ANSI palette      │ │    Text                               ▐████▌ #cccccc                  │
+ │  ▦ ANSI palette      │ │    Text                               ▐████▌ #d7dae0                  │
  │                      │ │                                                                       │
- │  A Font           ◆1 │ │    Background                         ▐████▌ #0c0c0c                  │
+ │  A Font           ◆1 │ │    Background                         ▐████▌ #16181d                  │
  │                      │ │                                                                       │
- │  ▮ Cursor         ◆1 │ │    Cursor color                       ▐████▌ #ffffff                  │
+ │  ▮ Cursor         ◆1 │ │    Cursor color                       ▐████▌ #e8743b                  │
  │                      │ │                                                                       │
- │  ▢ Window            │ │    Selection color                    ▐████▌ #264f78                  │
+ │  ▢ Window            │ │    Selection color                    ▐████▌ #5f3828                  │
  │                      │ │                                                                       │
  │  ↕ Scrolling         │ │                                                                       │
  │                      │ │                                                                       │
@@ -120,17 +120,17 @@ r7 c27 fg=#e8743b bg=#5f3828
 r7 c28-30 fg=#0f1115 bg=#5f3828
 r7 c31-35 fg=#d7dae0 bg=#5f3828 bold
 r7 c36-65 fg=#0f1115 bg=#5f3828
-r7 c66-73 fg=#d7dae0 bg=#5f3828
-r7 c74-75 fg=#0f1115 bg=#5f3828
-r7 c76 fg=#0c0c0c bg=#5f3828
-r7 c77 fg=#cccccc bg=#5f3828
-r7 c78 fg=#c50f1f bg=#5f3828
-r7 c79 fg=#13a10e bg=#5f3828
-r7 c80 fg=#c19c00 bg=#5f3828
-r7 c81 fg=#0037da bg=#5f3828
-r7 c82 fg=#881798 bg=#5f3828
-r7 c83 fg=#3a96dd bg=#5f3828
-r7 c84-97 fg=#0f1115 bg=#5f3828
+r7 c66-75 fg=#d7dae0 bg=#5f3828
+r7 c76-77 fg=#0f1115 bg=#5f3828
+r7 c78 fg=#16181d bg=#5f3828
+r7 c79 fg=#d7dae0 bg=#5f3828
+r7 c80 fg=#e5646e bg=#5f3828
+r7 c81 fg=#7fc26b bg=#5f3828
+r7 c82 fg=#e0b15a bg=#5f3828
+r7 c83 fg=#5b9ee8 bg=#5f3828
+r7 c84 fg=#b887e0 bg=#5f3828
+r7 c85 fg=#4fbfc7 bg=#5f3828
+r7 c86-97 fg=#0f1115 bg=#5f3828
 r7 c98 fg=#e8743b bg=#0f1115
 r7 c99 fg=#16181d bg=#16181d
 r8 c0 fg=#16181d bg=#16181d
@@ -155,7 +155,7 @@ r9 c26 fg=#e8743b bg=#0f1115
 r9 c27-30 fg=#0f1115 bg=#0f1115
 r9 c31-34 fg=#d7dae0 bg=#0f1115
 r9 c35-65 fg=#0f1115 bg=#0f1115
-r9 c66-71 fg=#cccccc bg=#0f1115
+r9 c66-71 fg=#d7dae0 bg=#0f1115
 r9 c72 fg=#0f1115 bg=#0f1115
 r9 c73-79 fg=#d7dae0 bg=#0f1115
 r9 c80-97 fg=#0f1115 bg=#0f1115
@@ -185,7 +185,7 @@ r11 c26 fg=#e8743b bg=#0f1115
 r11 c27-30 fg=#0f1115 bg=#0f1115
 r11 c31-40 fg=#d7dae0 bg=#0f1115
 r11 c41-65 fg=#0f1115 bg=#0f1115
-r11 c66-71 fg=#0c0c0c bg=#0f1115
+r11 c66-71 fg=#16181d bg=#0f1115
 r11 c72 fg=#0f1115 bg=#0f1115
 r11 c73-79 fg=#d7dae0 bg=#0f1115
 r11 c80-97 fg=#0f1115 bg=#0f1115
@@ -215,7 +215,7 @@ r13 c26 fg=#e8743b bg=#0f1115
 r13 c27-30 fg=#0f1115 bg=#0f1115
 r13 c31-42 fg=#d7dae0 bg=#0f1115
 r13 c43-65 fg=#0f1115 bg=#0f1115
-r13 c66-71 fg=#ffffff bg=#0f1115
+r13 c66-71 fg=#e8743b bg=#0f1115
 r13 c72 fg=#0f1115 bg=#0f1115
 r13 c73-79 fg=#d7dae0 bg=#0f1115
 r13 c80-97 fg=#0f1115 bg=#0f1115
@@ -243,7 +243,7 @@ r15 c26 fg=#e8743b bg=#0f1115
 r15 c27-30 fg=#0f1115 bg=#0f1115
 r15 c31-45 fg=#d7dae0 bg=#0f1115
 r15 c46-65 fg=#0f1115 bg=#0f1115
-r15 c66-71 fg=#264f78 bg=#0f1115
+r15 c66-71 fg=#5f3828 bg=#0f1115
 r15 c72 fg=#0f1115 bg=#0f1115
 r15 c73-79 fg=#d7dae0 bg=#0f1115
 r15 c80-97 fg=#0f1115 bg=#0f1115
