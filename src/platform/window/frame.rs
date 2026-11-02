@@ -427,6 +427,7 @@ impl State {
     /// `WM_MOUSELEAVE`: the pointer left the client area.
     pub(super) fn on_mouse_leave(&mut self) -> Outcome {
         self.chrome.mouse_tracking = false;
+        self.links_leave();
         let changed = self.set_hover(Hit::None);
         self.search_pointer_left();
         let sb = self.set_scrollbar_hover(false);

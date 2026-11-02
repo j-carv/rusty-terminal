@@ -31,6 +31,7 @@
 use crate::core::grid::{fix_wide, Cell, Grid};
 use crate::core::scrollback::LineBuf;
 use crate::core::search::{line, Pos};
+use crate::core::shellui::{is_path_char, parse_path_loc};
 
 /// Default word delimiters (box-drawing characters U+2500..=U+257F always delimit too).
 pub const DEFAULT_WORD_SEPARATORS: &str = " \t'\"()[]{}<>|,;:";
@@ -296,26 +297,13 @@ fn url_end(s: &[char], i: usize) -> Option<usize> {
 /// first cell, last cell (inclusive) and the text. `www.` URLs are returned as written;
 /// the caller adds a scheme before opening them.
 pub fn url_at(grid: &Grid, pos: Pos) -> Option<(Pos, Pos, String)> {
-    let pos = clamp_pos(grid, pos);
-    let lg = Logical::load(grid, pos.line)?;
-    let units = lg.units();
-    let at = lg.unit_slot(&units, lg.index(pos)?);
-    let (mut chars, mut slot_of) = (Vec::new(), Vec::new());
-    let mut text = String::new();
-    for (k, &u) in units.iter().enumerate() {
-        text.clear();
-        grid.push_cell_text(lg.cells[u], &mut text);
-        for c in text.chars() {
-            chars.push(c);
-            slot_of.push(k);
-        }
-    }
+    let c = Chars::at(grid, pos)?;
+    let (chars, slot_of, at) = (&c.chars, &c.slot_of, c.at);
     let mut i = 0;
     while i < chars.len() {
-        match url_end(&chars, i) {
+        match url_end(chars, i) {
             Some(end) if slot_of[i] <= at && at <= slot_of[end - 1] => {
-                let first = lg.pos(units[slot_of[i]]);
-                let last = lg.pos(lg.last_cell(units[slot_of[end - 1]]));
+                let (first, last) = c.span(i, end);
                 return Some((first, last, chars[i..end].iter().collect()));
             }
             Some(_) if slot_of[i] > at => return None,
@@ -324,6 +312,83 @@ pub fn url_at(grid: &Grid, pos: Pos) -> Option<(Pos, Pos, String)> {
         }
     }
     None
+}
+
+/// The characters of the logical line around a cell, and where each one lives.
+struct Chars {
+    lg: Logical,
+    units: Vec<usize>,
+    chars: Vec<char>,
+    /// For each character, the index of the unit (cell) it belongs to.
+    slot_of: Vec<usize>,
+    /// The unit under the cell.
+    at: usize,
+}
+
+impl Chars {
+    fn at(grid: &Grid, pos: Pos) -> Option<Chars> {
+        let pos = clamp_pos(grid, pos);
+        let lg = Logical::load(grid, pos.line)?;
+        let units = lg.units();
+        let at = lg.unit_slot(&units, lg.index(pos)?);
+        let (mut chars, mut slot_of) = (Vec::new(), Vec::new());
+        let mut text = String::new();
+        for (k, &u) in units.iter().enumerate() {
+            text.clear();
+            grid.push_cell_text(lg.cells[u], &mut text);
+            for c in text.chars() {
+                chars.push(c);
+                slot_of.push(k);
+            }
+        }
+        Some(Chars {
+            lg,
+            units,
+            chars,
+            slot_of,
+            at,
+        })
+    }
+
+    /// First and last cell of the characters `i..end`.
+    fn span(&self, i: usize, end: usize) -> (Pos, Pos) {
+        let first = self.lg.pos(self.units[self.slot_of[i]]);
+        let last = self
+            .lg
+            .pos(self.lg.last_cell(self.units[self.slot_of[end - 1]]));
+        (first, last)
+    }
+}
+
+/// The `path:line` or `path:line:col` token under `pos` (see `shellui::parse_path_loc`),
+/// following soft wraps: first cell, last cell (inclusive) and the text.
+pub fn path_at(grid: &Grid, pos: Pos) -> Option<(Pos, Pos, String)> {
+    let c = Chars::at(grid, pos)?;
+    let i = c.slot_of.iter().position(|&s| s == c.at)?;
+    if !is_path_char(c.chars[i]) {
+        return None;
+    }
+    let (mut lo, mut hi) = (i, i + 1);
+    while lo > 0 && is_path_char(c.chars[lo - 1]) {
+        lo -= 1;
+    }
+    while hi < c.chars.len() && is_path_char(c.chars[hi]) {
+        hi += 1;
+    }
+    // Brackets that wrap the token and the punctuation after it are not part of it.
+    while lo < hi && "([{=".contains(c.chars[lo]) {
+        lo += 1;
+    }
+    while hi > lo && ".,;:)]}".contains(c.chars[hi - 1]) {
+        hi -= 1;
+    }
+    let text: String = c.chars.get(lo..hi)?.iter().collect();
+    parse_path_loc(&text)?;
+    if i < lo || i >= hi {
+        return None;
+    }
+    let (first, last) = c.span(lo, hi);
+    Some((first, last, text))
 }
 
 fn cell_at(grid: &Grid, pos: Pos) -> Option<Cell> {

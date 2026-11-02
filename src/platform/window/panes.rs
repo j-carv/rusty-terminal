@@ -232,12 +232,14 @@ impl State {
         if id == self.cur {
             self.drawn_sel.clear();
             self.search.forget_drawn();
+            self.links.forget_drawn();
             self.drawn_cursor = None;
             self.sb.drawn = None;
             self.session.term.grid.mark_all_dirty();
         } else if let Some(p) = self.parked.get_mut(&id) {
             p.drawn_sel.clear();
             p.search.forget_drawn();
+            p.links.forget_drawn();
             p.drawn_cursor = None;
             p.sb.drawn = None;
             p.session.term.grid.mark_all_dirty();

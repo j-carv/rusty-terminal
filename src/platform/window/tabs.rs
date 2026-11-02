@@ -51,6 +51,7 @@ pub(super) struct Parked {
     pub drawn_sel: Vec<Option<(usize, usize)>>,
     pub drawn_cursor: Option<CursorView>,
     pub sb: ScrollbarState,
+    pub links: super::links::LinkState,
     pub wake: Arc<AtomicBool>,
     /// `grid.bell_count` when the pane was last looked at (a background pane compares it).
     pub bells_seen: u32,
@@ -140,6 +141,7 @@ pub(super) fn spawn_tab(
         drawn_sel: Vec::new(),
         drawn_cursor: None,
         sb: ScrollbarState::default(),
+        links: super::links::LinkState::default(),
         wake,
         bells_seen: 0,
     })
@@ -397,6 +399,7 @@ impl State {
             drawn_sel: replace(&mut self.drawn_sel, incoming.drawn_sel),
             drawn_cursor: replace(&mut self.drawn_cursor, incoming.drawn_cursor),
             sb: replace(&mut self.sb, incoming.sb),
+            links: replace(&mut self.links, incoming.links),
             wake: replace(&mut self.wake, incoming.wake),
         }
     }
@@ -404,6 +407,7 @@ impl State {
     /// Before the focused pane's data is swapped out (another tab or pane takes over): the
     /// program learns it lost the focus and a drag in progress ends.
     pub(super) fn leave_tab(&mut self) {
+        self.links_leave();
         if self.focused {
             let mut bytes = Vec::new();
             input::encode_focus(false, &self.input_modes(), &mut bytes);

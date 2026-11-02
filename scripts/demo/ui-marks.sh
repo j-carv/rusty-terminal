@@ -159,7 +159,7 @@ ${E}[1;34m412 |${RESET}     let gap = metrics.gap;
    ${E}[1;34m|${RESET}         ${E}[1;33m^^^${RESET} help: if this is intentional, prefix it with an underscore: \`_gap\`
    ${E}[1;34m|${RESET}
    ${E}[1;34m= ${RESET}${BOLD}note${RESET}: \`#[warn(unused_variables)]\` on by default
-   ${E}[1;34m= ${RESET}${BOLD}note${RESET}: for more information, see https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html
+   ${E}[1;34m= ${RESET}${BOLD}note${RESET}: for more information, see https://doc.rust-lang.org/rustc/lints/groups.html
 
 ${GREEN}${BOLD}    Finished${RESET} \`dev\` profile [unoptimized + debuginfo] target(s) in 1.40s
 EOF
@@ -202,6 +202,6 @@ shot() { # name session-file keys
 
 # F2 twice: the view lands on the prompt of the failed clippy run.
 shot ui-marks marks-session.txt "key 113;wait 300;key 113;wait 300;key 113"
-# Ctrl over the URL of the second `note:` line (the row and column depend on the font; the demo
+# Ctrl over the URL of the last `note:` line (the position depends on the font; the demo
 # config pins both).
-shot ui-link-hover marks-links.txt "wait 200;cmove 300 -40"
+shot ui-link-hover marks-links.txt "wait 200;cmove 480 283"

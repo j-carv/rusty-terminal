@@ -78,7 +78,7 @@ impl State {
     /// Input modes including the mouse ones. `input_modes` (keyboard) stays as it is; the grid
     /// has its own tracking enum, mapped here (the encoding, including SGR-pixels and urxvt,
     /// comes from the grid as the encoder wants it).
-    fn mouse_input_modes(&self) -> InputModes {
+    pub(super) fn mouse_input_modes(&self) -> InputModes {
         let m = &self.session.term.grid.modes;
         InputModes {
             mouse_tracking: tracking_from_grid(m.mouse),
@@ -214,6 +214,12 @@ impl State {
         self.mouse.last_pos = at;
         let mods = self.pointer_mods(wparam);
         let program = input::should_app_receive_mouse(&self.mouse_input_modes(), mods.shift);
+        // Ctrl+click on a link opens it (only where the terminal has the mouse).
+        if down && button == Button::Left && mods.ctrl && !program {
+            if let Some(outcome) = self.link_click(at, mods.shift) {
+                return outcome;
+            }
+        }
         if down && program {
             self.mouse.held |= button_bit(button);
             self.capture();
@@ -241,6 +247,7 @@ impl State {
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
+        self.links_pointer(wparam, at);
         if let Some(drag) = self.divider_motion(at) {
             return drag;
         }
@@ -413,7 +420,7 @@ impl State {
 
 impl State {
     /// Absolute position of the cell under the client pixel `(x, y)`.
-    fn view_pos(&self, (x, y): (i32, i32)) -> Pos {
+    pub(super) fn view_pos(&self, (x, y): (i32, i32)) -> Pos {
         let (col, row) = self.geometry().cell_at(x, y);
         let grid = &self.session.term.grid;
         let top = grid

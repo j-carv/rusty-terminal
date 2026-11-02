@@ -873,6 +873,16 @@ impl Renderer {
         }
     }
 
+    /// Underlines cells `c0..=c1` of viewport row `row` in the accent colour (a hovered link),
+    /// over the row as it was painted.
+    pub fn underline_cells(&mut self, row: usize, c0: usize, c1: usize) {
+        let (x, y) = self.origin(row, c0);
+        let (cw, ch) = self.cell_size();
+        let t = self.thick.max(1);
+        let color = self.palette.accent;
+        self.fill_px((x, y + ch - t - 1, (c1 + 1 - c0) as i32 * cw, t), color);
+    }
+
     /// Paints the background over `r` (where a scrollbar used to be; the caller redraws the
     /// grid rows on top).
     pub fn clear_area(&mut self, r: PxRect) {

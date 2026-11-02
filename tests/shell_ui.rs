@@ -9,6 +9,7 @@
 //! window is started with `RTERM_OPEN_LOG=1`, which logs what would be opened instead.
 #![cfg(windows)]
 
+use rterm::core::chrome::ChromeMetrics;
 use rterm::platform::clipboard;
 use rterm::sys::{to_wide, user32};
 use std::io::{BufRead, BufReader};
@@ -223,6 +224,12 @@ impl Window {
         };
     }
 
+    /// A mouse message at client `(x, y)` (`flags` are the `MK_` bits of its `wParam`).
+    fn mouse(&self, msg: u32, flags: usize, (x, y): (i32, i32)) {
+        let at = ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize;
+        self.post(msg, flags, at);
+    }
+
     fn key(&self, vk: usize) {
         self.post(user32::WM_KEYDOWN, vk, 1);
         self.post(user32::WM_KEYUP, vk, 1 | 3 << 30);
@@ -419,4 +426,141 @@ fn alerts_can_be_turned_off() {
     run_in_tab_2(&w, 1.3, 1);
     assert!(w.quiet("rterm: tab alert", 1000), "{:?}", w.seen);
     assert!(w.quiet("rterm: flash", 100), "{:?}", w.seen);
+}
+
+const MK_LBUTTON: usize = 1;
+const MK_CONTROL: usize = 8;
+
+const LINK_CONFIG: &str = "[window]\ncols = 80\nrows = 20\npadding = 8\n[cursor]\nblink = false\n\
+    [shell_integration]\neditor = \"code -g {path}:{line}:{col}\"\n";
+
+/// The pointer over the first cell of the first row, and over the empty right side of it.
+fn first_cell() -> (i32, i32) {
+    let m = ChromeMetrics::default().scaled(96);
+    (
+        m.padding as i32 + 6,
+        m.strip_h as i32 + m.padding as i32 + 6,
+    )
+}
+
+fn blank_spot() -> (i32, i32) {
+    (first_cell().0 + 500, first_cell().1)
+}
+
+/// What a Ctrl hover and a Ctrl+click on the first cell of a screen that holds only `text` do:
+/// the `rterm: link hover:` kind and what was opened (`None` if nothing).
+fn probe(w: &mut Window, text: &str) -> (String, Option<String>) {
+    w.feed(0, format!("\x1b[2J\x1b[H{text}").as_bytes());
+    w.mouse(user32::WM_MOUSEMOVE, 0, blank_spot());
+    w.drain();
+    w.mouse(user32::WM_MOUSEMOVE, MK_CONTROL, first_cell());
+    let hover = if w.quiet("rterm: link hover: ", 600) {
+        "none".to_string()
+    } else {
+        w.seen.last().cloned().unwrap_or_default()
+    };
+    w.mouse(
+        user32::WM_LBUTTONDOWN,
+        MK_LBUTTON | MK_CONTROL,
+        first_cell(),
+    );
+    w.mouse(user32::WM_LBUTTONUP, MK_CONTROL, first_cell());
+    let opened = if w.quiet("rterm: open ", 600) {
+        None
+    } else {
+        w.seen.last().cloned()
+    };
+    (hover.replace("rterm: link hover: ", ""), opened)
+}
+
+#[test]
+fn ctrl_hover_and_ctrl_click_open_links_and_nothing_else() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    let mut w = Window::start(LINK_CONFIG, 0);
+    w.drain();
+    let url = "https://example.com/docs";
+    let (hover, opened) = probe(&mut w, url);
+    assert_eq!(hover, "url");
+    assert_eq!(
+        opened.as_deref(),
+        Some("rterm: open url: https://example.com/docs ")
+    );
+    // The pointer is a hand over it and an arrow again away from it.
+    assert!(w.seen.iter().any(|l| l == "rterm: link cursor: hand"));
+    // `www.` gets a scheme.
+    let (_, opened) = probe(&mut w, "www.example.com/x");
+    assert_eq!(
+        opened.as_deref(),
+        Some("rterm: open url: https://www.example.com/x ")
+    );
+    // An OSC 8 hyperlink opens its target, not its text.
+    let osc8 = "\x1b]8;;https://rust-lang.org/\x07Rust\x1b]8;;\x07";
+    let (hover, opened) = probe(&mut w, osc8);
+    assert_eq!(hover, "url");
+    assert_eq!(
+        opened.as_deref(),
+        Some("rterm: open url: https://rust-lang.org/ ")
+    );
+    // A folder or file URL opens by its path when it exists; a program never does.
+    let (hover, opened) = probe(&mut w, "file:///C:/windows/win.ini");
+    assert_eq!(hover, "path");
+    assert_eq!(
+        opened.as_deref(),
+        Some("rterm: open path: C:\\windows\\win.ini ")
+    );
+    assert_eq!(
+        probe(&mut w, "file:///C:/windows/notepad.exe"),
+        ("none".into(), None)
+    );
+    assert_eq!(
+        probe(&mut w, "file:///C:/no/such/file.txt"),
+        ("none".into(), None)
+    );
+    // Other schemes are text, from the screen and from OSC 8 alike.
+    assert_eq!(probe(&mut w, "ssh://host/x"), ("none".into(), None));
+    let evil = "\x1b]8;;javascript:alert(1)\x07Click\x1b]8;;\x07";
+    assert_eq!(probe(&mut w, evil), ("none".into(), None));
+    let evil = "\x1b]8;;file:///C:/windows/system32/cmd.exe\x07Run\x1b]8;;\x07";
+    assert_eq!(probe(&mut w, evil), ("none".into(), None));
+    // A source position opens the editor when one is set and the file exists.
+    let (hover, opened) = probe(&mut w, "C:\\windows\\win.ini:3:5: note");
+    assert_eq!(hover, "editor");
+    assert_eq!(
+        opened.as_deref(),
+        Some("rterm: open editor: code -g C:\\windows\\win.ini:3:5")
+    );
+    assert_eq!(probe(&mut w, "C:\\no\\such.rs:3:5"), ("none".into(), None));
+}
+
+#[test]
+fn without_ctrl_a_click_is_a_normal_click_and_the_editor_is_off_by_default() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    let mut w = Window::start(CONFIG, 0);
+    w.drain();
+    w.feed(0, b"\x1b[2J\x1b[Hhttps://example.com/docs");
+    w.mouse(user32::WM_MOUSEMOVE, 0, first_cell());
+    w.mouse(user32::WM_LBUTTONDOWN, MK_LBUTTON, first_cell());
+    w.mouse(user32::WM_LBUTTONUP, 0, first_cell());
+    assert!(w.quiet("rterm: link", 800), "{:?}", w.seen);
+    assert!(w.quiet("rterm: open", 100), "{:?}", w.seen);
+    // Ctrl opens it, but a source position is plain text without `[shell_integration] editor`.
+    w.feed(0, b"\x1b[2J\x1b[HC:\\windows\\win.ini:3:5");
+    w.mouse(user32::WM_MOUSEMOVE, MK_CONTROL, first_cell());
+    assert!(w.quiet("rterm: link hover", 800), "{:?}", w.seen);
+    // Letting go of Ctrl (a mouse message without it) takes the underline away.
+    w.feed(0, b"\x1b[2J\x1b[Hhttps://example.com/docs");
+    w.mouse(user32::WM_MOUSEMOVE, MK_CONTROL, first_cell());
+    assert_eq!(w.expect("rterm: link hover: "), "url");
+    w.mouse(user32::WM_MOUSEMOVE, 0, first_cell());
+    assert_eq!(w.expect("rterm: link hover: "), "none");
 }
