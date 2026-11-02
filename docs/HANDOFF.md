@@ -90,6 +90,8 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **Glifos nativos** (`core/glyphs.rs` + `platform/glyphs_gdi.rs`): 587 caracteres desenhados pelo Rusty (caixa U+2500–257F,
+  blocos, sombras, Powerline U+E0B0–E0BF, Braille, sextantes), `[font] builtin_glyphs = true`; print `ui-glyphs.png`.
 - **UI.2 (janela moderna)**: tema Rusty Dark padrão (+ Light, campbell), moldura própria (WM_NCCALCSIZE/NCHITTEST, botões
   desenhados, HTMAXBUTTON p/ Snap Layouts, DWM dinâmico), aba única com ícone + "+", padding 8, scrollbar sobreposta,
   `[window] icon = rusted|forged`, hot reload (thread com notificação de diretório), `Ctrl+,` abre o `rusty-config`, flags
@@ -130,8 +132,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M7 abas** (Sonnet `high`, retomado do WIP local `wip-m7-tabs`): sessões múltiplas, barra enxuta (ícone + título,
   × só no hover, ponto de atividade discreto), arrastar/fechar/overflow, atalhos, pwsh→powershell→cmd, perfis, nova aba
   no cwd, `bin\` dos utilitários no PATH + `rusty-unix.ps1`, `/config`/`rconfig`; prints `ui-tabs*.png`. Display 106/116.
-- **Glifos nativos** (Sonnet `medium`, retomado do WIP local `wip-glyphs`): caixa, blocos, sextantes, Powerline desenhados
-  pelo Rusty; print `ui-glyphs.png`. Display 107/117.
 (As branches locais `wip-*` só existem neste container; o trabalho final chega pela branch de integração.)
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
