@@ -8,6 +8,8 @@
 //! reader) therefore hangs. `Drop` avoids this: the reader thread keeps draining the pipe the
 //! whole time, and the order is
 //!
+//! 0. discard the output queue (`Receiver::discard`): the reader may be waiting for room in the
+//!    bounded queue, and from here on it only drains the pipe and throws the data away;
 //! 1. close the Job Object: `KILL_ON_JOB_CLOSE` kills the child and its descendants;
 //! 2. `ClosePseudoConsole` while the reader is still draining (and discarding) output;
 //! 3. wait for the reader to see EOF (conhost closed its pipe end) and join it, bounded by
@@ -57,6 +59,9 @@ const READER_JOIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Upper bound on waiting for the writer thread at shutdown (it is freed by the pipe breaking).
 const WRITER_JOIN_TIMEOUT: Duration = Duration::from_secs(1);
 const READ_CHUNK: usize = 16 * 1024;
+/// Chunks the reader may have queued before it waits for the UI thread (backpressure): the
+/// pipe then fills, conhost blocks and so does the child. 64 chunks hold at most 1 MiB.
+const OUTPUT_QUEUE_CHUNKS: usize = 64;
 
 /// What to start in a pseudo console.
 #[derive(Debug, Clone, Copy)]
@@ -477,7 +482,7 @@ impl Pty {
         drop(out_write);
 
         let notifier: Option<SharedNotifier> = notify.map(|n| Arc::new(Mutex::new(n)));
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::bounded(OUTPUT_QUEUE_CHUNKS);
         let pipe_handle = out_read.as_raw() as usize;
         let reader_notifier = notifier.clone();
         let reader = std::thread::Builder::new()
@@ -587,6 +592,10 @@ impl Pty {
 
 impl Drop for Pty {
     fn drop(&mut self) {
+        // 0. Output is thrown away from here on: the reader may be waiting for room in the queue
+        // (backpressure), and the pseudo console cannot close until the reader has drained the
+        // pipe (see the module docs).
+        self.rx.discard();
         // 1. Kills the child tree (and nothing else is needed to stop it).
         drop(self.job.take());
         // The exit waiter wakes up as soon as the child is dead; if it somehow does not, it

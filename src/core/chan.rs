@@ -25,6 +25,10 @@ struct State<T> {
 struct Shared<T> {
     state: Mutex<State<T>>,
     ready: Condvar,
+    /// Signalled when a value leaves a bounded queue (or the receiver goes away).
+    space: Condvar,
+    /// Most values the queue holds before `send` waits (`usize::MAX`: unbounded).
+    capacity: usize,
 }
 
 impl<T> Shared<T> {
@@ -37,6 +41,12 @@ impl<T> Shared<T> {
 
 /// Creates an unbounded channel.
 pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
+    bounded(usize::MAX)
+}
+
+/// Creates a channel that holds at most `capacity` values (at least one): `send` waits for room,
+/// which is how a fast producer is slowed down to the pace of its consumer.
+pub fn bounded<T>(capacity: usize) -> (Sender<T>, Receiver<T>) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
             queue: VecDeque::new(),
@@ -44,6 +54,8 @@ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
             receiver_alive: true,
         }),
         ready: Condvar::new(),
+        space: Condvar::new(),
+        capacity: capacity.max(1),
     });
     (Sender(Arc::clone(&shared)), Receiver(shared))
 }
@@ -57,8 +69,14 @@ pub struct Receiver<T>(Arc<Shared<T>>);
 impl<T> Sender<T> {
     pub fn send(&self, value: T) -> Result<(), SendError<T>> {
         let mut state = self.0.lock();
-        if !state.receiver_alive {
-            return Err(SendError(value));
+        loop {
+            if !state.receiver_alive {
+                return Err(SendError(value));
+            }
+            if state.queue.len() < self.0.capacity {
+                break;
+            }
+            state = self.0.space.wait(state).unwrap_or_else(|e| e.into_inner());
         }
         state.queue.push_back(value);
         drop(state);
@@ -87,10 +105,33 @@ impl<T> Drop for Sender<T> {
 }
 
 impl<T> Receiver<T> {
+    /// A value was taken: wakes a sender waiting for room (only bounded queues ever wait).
+    fn room(&self, _held: &State<T>) {
+        if self.0.capacity != usize::MAX {
+            self.0.space.notify_one();
+        }
+    }
+
+    /// Stops taking values: what is queued is dropped and every later `send` fails at once
+    /// instead of waiting for room, while the receiver can still wait for the senders to go
+    /// (`recv_timeout` then ends with `Disconnected`).
+    pub fn discard(&self) {
+        let queue = {
+            let mut state = self.0.lock();
+            state.receiver_alive = false;
+            std::mem::take(&mut state.queue)
+        };
+        self.0.space.notify_all();
+        drop(queue);
+    }
+
     pub fn try_recv(&self) -> Result<T, TryRecvError> {
         let mut state = self.0.lock();
         match state.queue.pop_front() {
-            Some(value) => Ok(value),
+            Some(value) => {
+                self.room(&state);
+                Ok(value)
+            }
             None if state.senders == 0 => Err(TryRecvError::Disconnected),
             None => Err(TryRecvError::Empty),
         }
@@ -101,6 +142,7 @@ impl<T> Receiver<T> {
         let mut state = self.0.lock();
         loop {
             if let Some(value) = state.queue.pop_front() {
+                self.room(&state);
                 return Ok(value);
             }
             if state.senders == 0 {
@@ -115,6 +157,7 @@ impl<T> Receiver<T> {
         let mut state = self.0.lock();
         loop {
             if let Some(value) = state.queue.pop_front() {
+                self.room(&state);
                 return Ok(value);
             }
             if state.senders == 0 {
@@ -145,6 +188,7 @@ impl<T> Drop for Receiver<T> {
             state.receiver_alive = false;
             std::mem::take(&mut state.queue)
         };
+        self.0.space.notify_all();
         drop(queue);
     }
 }
@@ -287,5 +331,61 @@ mod tests {
         for w in workers {
             w.join().unwrap();
         }
+    }
+
+    #[test]
+    fn a_bounded_sender_waits_for_room_and_keeps_the_order() {
+        let (tx, rx) = bounded(2);
+        let producer = thread::spawn(move || {
+            for i in 0..1000u32 {
+                tx.send(i).unwrap();
+            }
+        });
+        // The producer cannot be ahead by more than the capacity.
+        thread::sleep(Duration::from_millis(30));
+        assert!(rx.0.lock().queue.len() <= 2);
+        for i in 0..1000u32 {
+            assert_eq!(rx.recv(), Ok(i));
+        }
+        producer.join().unwrap();
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Disconnected));
+    }
+
+    #[test]
+    fn a_bounded_sender_waiting_for_room_is_freed_when_the_receiver_goes_away() {
+        let (tx, rx) = bounded(1);
+        tx.send(1u8).unwrap();
+        let blocked = thread::spawn(move || tx.send(2));
+        thread::sleep(Duration::from_millis(30));
+        drop(rx);
+        assert_eq!(blocked.join().unwrap(), Err(SendError(2)));
+    }
+
+    #[test]
+    fn a_bounded_queue_of_capacity_zero_still_holds_one_value() {
+        let (tx, rx) = bounded(0);
+        tx.send(7u8).unwrap();
+        assert_eq!(rx.try_recv(), Ok(7));
+    }
+
+    #[test]
+    fn a_discarded_receiver_frees_the_sender_and_still_sees_it_end() {
+        let (tx, rx) = bounded(1);
+        tx.send(1u8).unwrap();
+        let blocked = thread::spawn(move || (tx.send(2), tx));
+        thread::sleep(Duration::from_millis(30));
+        rx.discard();
+        let (result, tx) = blocked.join().unwrap();
+        assert_eq!(result, Err(SendError(2)));
+        assert_eq!(tx.send(3), Err(SendError(3)));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(20)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        drop(tx);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected)
+        );
     }
 }
