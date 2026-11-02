@@ -1,0 +1,41 @@
+# Cases for the key event run (DECSET ?9001, "win32-input-mode"): keyecho switches the mode on
+# (RTERM_KEYECHO_WIN32=1) and the check compares only what rterm wrote to the PTY, as the exact
+# bytes of each case (modifier and key releases included). Format as keys.txt; the expected
+# sequences are `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _` (docs/KEYS.md). Layout of the test X server: US.
+# --- text ---
+a | a
+shift-a | shift+a
+digit-1 | 1
+space | space
+e-acute | text:é
+# --- keys PSReadLine tells apart ---
+enter | enter
+shift-enter | shift+enter
+ctrl-enter | ctrl+enter
+backspace | bs
+ctrl-backspace | ctrl+bs
+tab | tab
+shift-tab | shift+tab
+escape | esc
+ctrl-c | ctrl+c
+ctrl-break | ctrl+break
+ctrl-space | ctrl+space
+ctrl-d | ctrl+d
+ctrl-r | ctrl+r
+alt-b | alt+b
+alt-left | alt+left
+alt-right | alt+right
+ctrl-left | ctrl+left
+ctrl-shift-right | ctrl+shift+right
+# --- navigation and function keys ---
+up | up
+down | down
+home | home
+end | end
+delete | del
+pageup | pgup
+f1 | f1
+f12 | f12
+kp-enter | kpenter
+# --- auto-repeat: three key-down messages, then the release ---
+held-a | !a !a !a ^a

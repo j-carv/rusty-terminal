@@ -196,6 +196,117 @@ fn latency_log_reports_the_echo_of_a_key_when_asked() {
     assert!(micros[0] < 3_000_000, "implausible latency: {micros:?}");
 }
 
+/// The input log lines (`rterm: input HH HH`) of a run, as text with `ESC` shown as `^[`.
+fn logged_input(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("rterm: input "))
+        .map(|hex| {
+            let bytes: Vec<u8> = hex
+                .split_whitespace()
+                .map(|b| u8::from_str_radix(b, 16).unwrap())
+                .collect();
+            String::from_utf8_lossy(&bytes).replace('\x1b', "^[")
+        })
+        .collect()
+}
+
+#[test]
+fn mode_9001_reports_key_events_and_turning_it_off_restores_the_plain_bytes() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let child = Command::new(EXE)
+        .env_remove("RTERM_LATENCY_LOG")
+        .env("RTERM_FEED", "1")
+        .env("RTERM_INPUT_LOG", "1")
+        .args(["--measure-ram", "3500", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(700));
+    let feed = |bytes: &[u8]| {
+        let data = user32::CopyDataStruct {
+            data: 0,
+            len: bytes.len() as u32,
+            ptr: bytes.as_ptr().cast(),
+        };
+        // SAFETY: valid window handle; the message is synchronous, so `data` and `bytes` outlive
+        // the call.
+        unsafe { user32::SendMessageW(hwnd, user32::WM_COPYDATA, 0, &data as *const _ as isize) };
+    };
+    let key = |vk: usize, scan: u32, extended: bool| {
+        let ext = if extended { 1 << 24 } else { 0 };
+        post(hwnd, user32::WM_KEYDOWN, vk, key_lparam(scan, false) | ext);
+        post(hwnd, user32::WM_KEYUP, vk, key_lparam(scan, true) | ext);
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // Plain bytes first, then key events (Left is an enhanced key), then plain bytes again.
+    key(0x41, 0x1E, false);
+    feed(b"\x1b[?9001h");
+    key(0x41, 0x1E, false);
+    key(0x25, 0x4B, true);
+    post(hwnd, user32::WM_CHAR, 0x00E9, key_lparam(0, false));
+    post(hwnd, user32::WM_CHAR, 0xD83D, key_lparam(0, false));
+    post(hwnd, user32::WM_CHAR, 0xDE00, key_lparam(0, false));
+    std::thread::sleep(Duration::from_millis(200));
+    feed(b"\x1b[?9001l");
+    key(0x41, 0x1E, false);
+
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // The lock-key bits (0xE0) depend on the keyboard state of the machine.
+    let masked: Vec<String> = logged_input(&stderr)
+        .iter()
+        .map(|l| {
+            let mut fields: Vec<String> = Vec::new();
+            for seq in l.split("^[[").skip(1) {
+                let mut f: Vec<u32> = seq
+                    .trim_end_matches('_')
+                    .split(';')
+                    .map(|n| n.parse().unwrap_or(0))
+                    .collect();
+                if f.len() == 6 {
+                    f[4] &= !0xE0;
+                }
+                fields.push(f.iter().map(u32::to_string).collect::<Vec<_>>().join(";"));
+            }
+            if fields.is_empty() {
+                l.clone()
+            } else {
+                fields.join(" | ")
+            }
+        })
+        .collect();
+    assert_eq!(
+        masked,
+        [
+            "a",
+            "65;30;97;1;0;1",
+            "65;30;97;0;0;1",
+            "37;75;0;1;256;1",
+            "37;75;0;0;256;1",
+            "0;0;233;1;0;1 | 0;0;233;0;0;1",
+            "0;0;55357;1;0;1 | 0;0;55357;0;0;1 | 0;0;56832;1;0;1 | 0;0;56832;0;0;1",
+            "a",
+        ],
+        "stderr: {stderr}"
+    );
+}
+
 // ------------------------------------------------------------------------------- mouse ---
 
 /// `lParam` of a mouse message: client x in the low word, y in the high word (signed).

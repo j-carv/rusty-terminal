@@ -4,6 +4,7 @@
 //! answers them with `ToUnicodeEx` and `GetKeyState`. Both only make sense while a key message
 //! is being processed, because they report the keyboard state as of that message.
 
+use crate::core::input::win32_input::KeyState;
 use crate::core::input::Mods;
 use crate::platform::keyboard::{vk, Layout, Produced};
 use crate::sys::user32 as u32api;
@@ -23,6 +24,29 @@ pub fn current_mods() -> Mods {
         ctrl: down(vk::CONTROL),
         alt: down(vk::MENU),
         meta: down(vk::LWIN) || down(vk::RWIN),
+    }
+}
+
+/// The full keyboard state for a key event: each side of Ctrl and Alt (AltGr is Left Ctrl plus
+/// Right Alt, as `GetKeyState` reports it) and the lock keys (the toggle bit). `enhanced` is
+/// left for the key message to fill in.
+pub fn key_state() -> KeyState {
+    let (down, on) = (
+        // SAFETY: GetKeyState has no preconditions.
+        |vk: u32| unsafe { u32api::GetKeyState(vk as i32) < 0 },
+        // SAFETY: as above.
+        |vk: u32| unsafe { u32api::GetKeyState(vk as i32) & 1 != 0 },
+    );
+    KeyState {
+        left_alt: down(vk::LMENU),
+        right_alt: down(vk::RMENU),
+        left_ctrl: down(vk::LCONTROL),
+        right_ctrl: down(vk::RCONTROL),
+        shift: down(vk::SHIFT),
+        num_lock: on(vk::NUMLOCK),
+        scroll_lock: on(vk::SCROLL),
+        caps_lock: on(vk::CAPITAL),
+        enhanced: false,
     }
 }
 
@@ -91,6 +115,13 @@ mod tests {
     #[test]
     fn no_modifier_is_down_when_nobody_presses_keys() {
         assert_eq!(current_mods(), Mods::NONE);
+    }
+
+    #[test]
+    fn key_state_has_no_key_down_when_nobody_presses_keys() {
+        let s = key_state();
+        assert!(!(s.left_alt || s.right_alt || s.left_ctrl || s.right_ctrl || s.shift));
+        assert!(!s.enhanced);
     }
 
     #[test]

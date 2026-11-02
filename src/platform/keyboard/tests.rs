@@ -1070,3 +1070,207 @@ fn utf16_assembler_replaces_lone_surrogates() {
     assert_eq!(feed(&mut asm, &[0xD800]), "");
     assert!(asm.pending());
 }
+
+// ------------------------------------------------------------- key events (?9001) ---
+
+fn route_win32(ev: &KeyEvent, cfg: &Config, layout: &Us) -> Win32Route {
+    process_key_win32(ev, cfg, layout)
+}
+
+#[test]
+fn win32_mode_reports_every_key_the_legacy_path_would_drop_or_merge() {
+    let cfg = no_keys();
+    let none = Us::new(Mods::NONE);
+    let ctrl = Us::new(Mods::CTRL);
+    let shift = Us::new(Mods::SHIFT);
+    let alt = Us::new(Mods::ALT);
+    let both = Us::new(ctrl_alt());
+    for (what, ev, layout) in [
+        ("plain text", press(b'A' as u32, Mods::NONE), &none),
+        (
+            "release of text",
+            release(press(b'A' as u32, Mods::NONE)),
+            &none,
+        ),
+        ("lone shift", press(vk::SHIFT, Mods::SHIFT), &shift),
+        ("lone ctrl", press(vk::CONTROL, Mods::CTRL), &ctrl),
+        ("caps lock", press(vk::CAPITAL, Mods::NONE), &none),
+        ("ctrl+c", press(b'C' as u32, Mods::CTRL), &ctrl),
+        ("ctrl+break", press(0x03, Mods::CTRL), &ctrl),
+        ("pause", press(vk::PAUSE, Mods::NONE), &none),
+        ("ctrl+space", press(vk::SPACE, Mods::CTRL), &ctrl),
+        ("shift+enter", press(vk::RETURN, Mods::SHIFT), &shift),
+        ("ctrl+backspace", press(vk::BACK, Mods::CTRL), &ctrl),
+        ("alt+left", press(vk::LEFT, Mods::ALT), &alt),
+        ("alt+letter", press(b'B' as u32, Mods::ALT), &alt),
+        ("f10", press(vk::F1 + 9, Mods::NONE), &none),
+        ("numpad digit", press(vk::NUMPAD0, Mods::NONE), &none),
+        ("ctrl+alt+numpad", press(vk::NUMPAD0, ctrl_alt()), &both),
+        ("text packet", press(vk::PACKET, Mods::NONE), &none),
+    ] {
+        assert_eq!(route_win32(&ev, &cfg, layout), Win32Route::Event, "{what}");
+    }
+}
+
+#[test]
+fn win32_mode_leaves_the_system_keys_to_the_system() {
+    let cfg = no_keys();
+    for (what, ev, mods) in [
+        ("left win", press(vk::LWIN, Mods::META), Mods::META),
+        ("apps key", press(vk::APPS, Mods::NONE), Mods::NONE),
+        (
+            "ime process key",
+            press(vk::PROCESSKEY, Mods::NONE),
+            Mods::NONE,
+        ),
+        ("alt+f4", press(vk::F1 + 3, Mods::ALT), Mods::ALT),
+        ("alt+space", press(vk::SPACE, Mods::ALT), Mods::ALT),
+        (
+            "alt code digit",
+            press(vk::NUMPAD0 + 5, Mods::ALT),
+            Mods::ALT,
+        ),
+    ] {
+        assert_eq!(
+            route_win32(&ev, &cfg, &Us::new(mods)),
+            Win32Route::Default,
+            "{what}"
+        );
+    }
+    // Ctrl+Alt+Space is not the window menu.
+    assert_eq!(
+        route_win32(&press(vk::SPACE, ctrl_alt()), &cfg, &Us::new(ctrl_alt())),
+        Win32Route::Event
+    );
+}
+
+#[test]
+fn win32_mode_keeps_key_bindings_first() {
+    let cfg = Config::default();
+    let ev = press(b'C' as u32, ctrl_shift());
+    let layout = Us::new(ctrl_shift());
+    assert_eq!(
+        route_win32(&ev, &cfg, &layout),
+        Win32Route::Action(Action::Copy)
+    );
+    // The release of a bound key is swallowed, not reported.
+    assert_eq!(route_win32(&release(ev), &cfg, &layout), Win32Route::Ignore);
+    // Without the binding the same key is an event.
+    assert_eq!(route_win32(&ev, &no_keys(), &layout), Win32Route::Event);
+}
+
+#[test]
+fn win32_mode_altgr_text_is_not_a_ctrl_alt_binding() {
+    let mut cfg = no_keys();
+    cfg.keys.insert(
+        KeyChord {
+            ctrl: true,
+            alt: true,
+            shift: false,
+            key: KeyName::Char('q'),
+        },
+        Action::NewTab,
+    );
+    let ev = press(b'Q' as u32, ctrl_alt());
+    assert_eq!(
+        route_win32(&ev, &cfg, &Us::new(ctrl_alt()).with_altgr()),
+        Win32Route::Event
+    );
+    assert_eq!(
+        route_win32(&ev, &cfg, &Us::new(ctrl_alt())),
+        Win32Route::Action(Action::NewTab)
+    );
+}
+
+/// `lParam` of a key message: repeat count, scan code, extended, previous state, transition.
+fn lparam(repeat: u32, scan: u32, extended: bool, was_down: bool, released: bool) -> isize {
+    (repeat
+        | scan << 16
+        | u32::from(extended) << 24
+        | u32::from(was_down) << 30
+        | u32::from(released) << 31) as i32 as isize
+}
+
+#[test]
+fn win32_event_reads_the_fields_of_the_message() {
+    let up_arrow = win32_event(
+        0x26,
+        lparam(1, 0x48, true, false, false),
+        KeyState::default(),
+        false,
+    );
+    assert_eq!(
+        up_arrow,
+        win32_input::KeyEvent {
+            vk: 0x26,
+            scan: 0x48,
+            unit: 0,
+            down: true,
+            state: win32_input::ENHANCED_KEY,
+            repeat: 1,
+        }
+    );
+    // Auto-repeat: the count is the message's, and the previous-state bit changes nothing.
+    let held = win32_event(
+        b'A' as usize,
+        lparam(3, 0x1E, false, true, false),
+        KeyState {
+            shift: true,
+            ..KeyState::default()
+        },
+        false,
+    );
+    assert_eq!((held.repeat, held.state, held.down), (3, 0x10, true));
+    // A release is a key-up; the extended bit of the message wins over the state's.
+    let up = win32_event(
+        0x0D,
+        lparam(1, 0x1C, false, true, true),
+        KeyState {
+            enhanced: true,
+            ..KeyState::default()
+        },
+        true,
+    );
+    assert_eq!((up.down, up.state, up.scan), (false, 0, 0x1C));
+}
+
+#[test]
+fn win32_event_takes_the_character_of_a_text_packet_from_wparam() {
+    // VK_PACKET: the low word is the pseudo key, the high word the UTF-16 unit.
+    let wparam = (0x00E9usize << 16) | vk::PACKET as usize;
+    // The scan code field of such a message holds the character's low byte; it is not a scan code.
+    let ev = win32_event(
+        wparam,
+        lparam(1, 0xE9, false, false, false),
+        KeyState::default(),
+        false,
+    );
+    assert_eq!((ev.vk, ev.scan, ev.unit), (0xE7, 0, 0xE9));
+    // Any other key leaves the unit for the window to fill from the character message.
+    let other = win32_event(
+        (0x1234usize << 16) | 0x41,
+        lparam(1, 0x1E, false, false, false),
+        KeyState::default(),
+        false,
+    );
+    assert_eq!((other.vk, other.unit), (0x41, 0));
+}
+
+#[test]
+fn pressed_units_give_a_release_the_character_of_its_press() {
+    let mut units = PressedUnits::default();
+    assert!(!units.is_down(0x41));
+    assert_eq!(units.released(0x41), 0);
+    units.pressed(0x41, 'A' as u16);
+    units.pressed(0x26, 0);
+    assert!(units.is_down(0x41) && units.is_down(0x26));
+    assert_eq!(units.released(0x41), 'A' as u16);
+    assert_eq!(units.released(0x26), 0);
+    // A release ends the press: a second one finds nothing.
+    assert!(!units.is_down(0x41));
+    assert_eq!(units.released(0x41), 0);
+    // The next press replaces it, also with "no character".
+    units.pressed(0x41, 'A' as u16);
+    units.pressed(0x41, 0);
+    assert_eq!(units.released(0x41), 0);
+}

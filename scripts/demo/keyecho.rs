@@ -13,6 +13,10 @@
 //   0x1E (Ctrl+^)   toggles application keypad mode (DECKPAM / DECKPNM, ESC = / ESC >)
 //   0x1F (Ctrl+_)   toggles the kitty keyboard protocol, flags 1 (disambiguate): ESC [ > 1 u / ESC [ < u
 // `q` typed three times in a row ends the program; so does the timeout.
+// With RTERM_KEYECHO_WIN32=1 it also writes ESC [ ? 9001 h before it is READY, so the terminal
+// reports keys as key events (win32-input-mode). The console host of Wine does not understand
+// that input, so the run reads nothing useful here: the check is the bytes the terminal
+// wrote (RTERM_INPUT_LOG), see check-keys.sh.
 //
 // Usage: keyecho.exe <report-file> [timeout_s]    (built by the demo scripts with rustc)
 //   Report file: one hex byte per line (`1B`), appended and flushed as the bytes arrive.
@@ -219,6 +223,11 @@ fn main() {
         )
         .as_bytes(),
     );
+    if std::env::var_os("RTERM_KEYECHO_WIN32").is_some_and(|v| v == "1") {
+        console_write(output, b"\x1b[?9001h");
+        // Let the terminal read it before the injector starts.
+        std::thread::sleep(Duration::from_millis(300));
+    }
     line(format!("READY mode={mode:#x}"));
 
     let started = Instant::now();

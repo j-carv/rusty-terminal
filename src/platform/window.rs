@@ -19,7 +19,9 @@
 //! `Alt+F4`, `Alt+Space` and the IME keys are translated and dispatched for the system.
 //! Typing scrolls the view back to the live screen and hides the mouse pointer until it moves
 //! (`WM_SETCURSOR` keeps it hidden over the client area). IME text comes from
-//! `WM_IME_COMPOSITION` only (see `ime.rs`).
+//! `WM_IME_COMPOSITION` only (see `ime.rs`). When the program turned on DECSET `?9001` the
+//! loop instead translates the key-down itself, takes the character messages it produced out of
+//! the queue and reports the key as an event (`report_key`, `docs/KEYS.md`).
 //!
 //! # Mouse
 //!
@@ -69,12 +71,15 @@ mod tabs;
 
 use crate::core::config::{Action, Config};
 use crate::core::grid::Grid;
+use crate::core::input::win32_input;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::layout::{self, Dir, Tabs};
 use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
-use crate::platform::keyboard::{self, KeyEvent, KeyFlags, KeyResult, Utf16Assembler};
-use crate::platform::keylayout::{current_mods, SystemLayout};
+use crate::platform::keyboard::{
+    self, KeyEvent, KeyFlags, KeyResult, PressedUnits, Utf16Assembler, VkClass, Win32Route,
+};
+use crate::platform::keylayout::{current_mods, key_state, SystemLayout};
 use crate::platform::latency::{self, Latency};
 use crate::platform::perf;
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
@@ -211,6 +216,14 @@ enum KeyRoute {
     Consumed(Outcome),
     /// Translate and dispatch: text keys, and the keys that belong to the system.
     Translate,
+    /// Mode `?9001`: report this key event. The loop translates the message itself to learn
+    /// the character, then calls `State::send_key_event` (see [`key_event_route`]).
+    KeyEvent {
+        event: win32_input::KeyEvent,
+        /// A real key press: typing (clears the selection, returns to the live screen). A
+        /// release or a modifier is not.
+        typing: bool,
+    },
 }
 
 struct State {
@@ -257,6 +270,8 @@ struct State {
     relayout: bool,
     /// Joins the two `WM_CHAR` messages of a surrogate pair.
     chars: Utf16Assembler,
+    /// The character of the last press of each key, for the key-up events of mode `?9001`.
+    pressed: PressedUnits,
     /// The last text key was an Alt-context one (AltGr): its `WM_SYSCHAR` is text, not a
     /// system command such as the `Alt+Space` window menu.
     sys_char_is_text: bool,
@@ -358,6 +373,7 @@ impl State {
             bracketed_paste: m.bracketed_paste,
             focus_events: m.focus_events,
             newline_mode: m.newline,
+            win32_input: m.win32_input,
             kitty_flags: self.session.term.grid.kitty_flags(),
             ..InputModes::default()
         }
@@ -380,11 +396,59 @@ impl State {
         if grid.display_offset() > 0 {
             grid.scroll_to_bottom();
         }
+        self.send_logged(bytes);
+    }
+
+    /// Sends user input without the side effects of typing (see `send_user_input`).
+    fn send_logged(&mut self, bytes: &[u8]) {
         if self.input_log {
             let hex: Vec<String> = bytes.iter().map(|b| format!("{b:02X}")).collect();
             eprintln!("rterm: input {}", hex.join(" "));
         }
         self.send(bytes);
+    }
+
+    /// Sends text that is not a key (`WM_CHAR` without a key message, an IME result): as UTF-8,
+    /// or in mode `?9001` as key events without a key.
+    fn send_text(&mut self, text: &str) {
+        if self.input_modes().win32_input {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let mut bytes = Vec::new();
+            win32_input::encode_text(&units, &mut bytes);
+            self.send_user_input(&bytes);
+        } else {
+            self.send_user_input(text.as_bytes());
+        }
+    }
+
+    /// Mode `?9001`: sends a key event with the character the key produced. `chars` are the
+    /// text messages of the press (none for a release or a key without text, a dead key
+    /// included); the first goes into the event, any other as a pair of events without a key.
+    fn send_key_event(
+        &mut self,
+        mut event: win32_input::KeyEvent,
+        chars: &[u16],
+        typing: bool,
+    ) -> Outcome {
+        if event.down {
+            event.unit = chars.first().copied().unwrap_or(event.unit);
+            self.pressed.pressed(event.vk, event.unit);
+        } else {
+            let pressed = self.pressed.released(event.vk);
+            event.unit = if event.unit == 0 { pressed } else { event.unit };
+        }
+        let mut bytes = Vec::new();
+        event.encode(&mut bytes);
+        if let Some(rest) = chars.get(1..) {
+            win32_input::encode_text(rest, &mut bytes);
+        }
+        if typing {
+            self.send_user_input(&bytes);
+            self.typed()
+        } else {
+            self.send_logged(&bytes);
+            Outcome::handled()
+        }
     }
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
@@ -967,6 +1031,9 @@ impl State {
         }
         let modes = self.input_modes();
         let layout = SystemLayout;
+        if modes.win32_input {
+            return self.key_event_route(&ev, msg);
+        }
         let mut result = keyboard::process_key(&ev, &modes, &self.config, &layout);
         if let KeyResult::Action(action) = result {
             match self.run_action(action) {
@@ -986,6 +1053,34 @@ impl State {
                 KeyRoute::Consumed(self.typed())
             }
             KeyResult::Ignore | KeyResult::Action(_) => KeyRoute::Consumed(Outcome::handled()),
+        }
+    }
+
+    /// `route_key` in mode `?9001`: bindings first, the system's keys to the system, the rest
+    /// as key events.
+    fn key_event_route(&mut self, ev: &KeyEvent, msg: &u32api::Msg) -> KeyRoute {
+        match keyboard::process_key_win32(ev, &self.config, &SystemLayout) {
+            Win32Route::Action(action) => {
+                if let Some(outcome) = self.run_action(action) {
+                    return KeyRoute::Consumed(outcome);
+                }
+            }
+            // The release of a bound key; unless its press was reported (the action did not run
+            // and the program got the key), then the program gets the release too.
+            Win32Route::Ignore if !self.pressed.is_down(ev.vk) => {
+                return KeyRoute::Consumed(Outcome::handled())
+            }
+            Win32Route::Ignore => {}
+            Win32Route::Default => return KeyRoute::Translate,
+            Win32Route::Event => {}
+        }
+        // The message says which transition it is; bit 31 of `lParam` is not set for every
+        // injected key (text packets under Wine).
+        let released = matches!(msg.message, u32api::WM_KEYUP | u32api::WM_SYSKEYUP);
+        let modifier = keyboard::classify(ev.vk, ev.flags.extended) == VkClass::Modifier;
+        KeyRoute::KeyEvent {
+            event: keyboard::win32_event(msg.wparam, msg.lparam, key_state(), released),
+            typing: !released && !modifier,
         }
     }
 
@@ -1140,7 +1235,7 @@ impl State {
         let mut outcome = match self.ime.result_text(self.hwnd, lparam) {
             Some(text) if self.search.open && self.search.focus => self.search_text(&text),
             Some(text) => {
-                self.send_user_input(text.as_bytes());
+                self.send_text(&text);
                 self.typed()
             }
             None => Outcome::default(),
@@ -1178,7 +1273,7 @@ impl State {
         if self.search.open && self.search.focus {
             return self.search_text(&text);
         }
-        self.send_user_input(text.as_bytes());
+        self.send_text(&text);
         self.typed()
     }
 
@@ -1558,6 +1653,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         drawn_cursor,
         relayout: false,
         chars: Utf16Assembler::default(),
+        pressed: PressedUnits::default(),
         sys_char_is_text: false,
         ime: Ime::load(),
         latency: Latency::from_env(),
@@ -1759,6 +1855,43 @@ fn route_key(msg: &u32api::Msg) -> KeyRoute {
     route.unwrap_or(KeyRoute::Translate)
 }
 
+/// Mode `?9001`: translates a key-down to learn the character it produces, takes that
+/// character's messages out of the queue (so they are not dispatched, and not sent twice) and
+/// reports the event. Dead keys produce no character. The messages are looked for outside the
+/// state borrow because `PeekMessageW` may run the window procedure for sent messages.
+fn report_key(msg: &u32api::Msg, event: win32_input::KeyEvent, typing: bool) -> Outcome {
+    let mut chars = [0u16; 4];
+    let mut n = 0;
+    if event.down {
+        // The character messages of a `WM_SYSKEYDOWN` are the `SYS` ones.
+        let (first, dead) = if msg.message == u32api::WM_SYSKEYDOWN {
+            (u32api::WM_SYSCHAR, u32api::WM_SYSDEADCHAR)
+        } else {
+            (u32api::WM_CHAR, u32api::WM_DEADCHAR)
+        };
+        // SAFETY: `msg` was filled in by GetMessageW.
+        unsafe { u32api::TranslateMessage(msg) };
+        // SAFETY: all-zero is a valid MSG.
+        let mut ch: u32api::Msg = unsafe { std::mem::zeroed() };
+        // SAFETY: `ch` is a live MSG; PeekMessageW with a range and PM_REMOVE never blocks.
+        while unsafe { u32api::PeekMessageW(&mut ch, msg.hwnd, first, dead, u32api::PM_REMOVE) }
+            != 0
+        {
+            if ch.message == first && n < chars.len() {
+                chars[n] = ch.wparam as u16;
+                n += 1;
+            }
+        }
+    }
+    STATE
+        .with(|cell| {
+            let mut guard = cell.try_borrow_mut().ok()?;
+            let state = guard.as_mut().filter(|state| state.hwnd == msg.hwnd)?;
+            Some(state.send_key_event(event, &chars[..n], typing))
+        })
+        .unwrap_or_else(Outcome::handled)
+}
+
 /// The length of the run of `WM_PTY` turns after one that came `gap` after the previous turn.
 fn stream_run(run: u32, gap: Duration) -> u32 {
     if gap < STREAM_GAP {
@@ -1809,9 +1942,17 @@ fn message_loop() {
         }
         perf::message(msg.message, msg.time);
         if is_key_message(msg.message) {
-            if let KeyRoute::Consumed(outcome) = route_key(&msg) {
-                run_deferred(msg.hwnd, &outcome);
-                continue;
+            match route_key(&msg) {
+                KeyRoute::Consumed(outcome) => {
+                    run_deferred(msg.hwnd, &outcome);
+                    continue;
+                }
+                KeyRoute::KeyEvent { event, typing } => {
+                    let outcome = report_key(&msg, event, typing);
+                    run_deferred(msg.hwnd, &outcome);
+                    continue;
+                }
+                KeyRoute::Translate => {}
             }
         }
         // SAFETY: `msg` was filled in by GetMessageW.

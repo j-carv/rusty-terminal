@@ -35,6 +35,14 @@
 //! Ctrl+Alt combination is sent. Ctrl+Alt without a character (or on a layout without AltGr)
 //! is the Ctrl+Alt chord.
 //!
+//! # Key event mode (`?9001`)
+//!
+//! When the program turned that mode on, [`process_key_win32`] replaces [`process_key`]: bindings
+//! still win, a few keys still belong to the system, and every other key message (modifiers,
+//! releases and keys without text included) becomes a [`win32_input`] event built by
+//! [`win32_event`]. The text of the key is not decided here: the window translates the message
+//! and puts the resulting character into the event. `docs/KEYS.md` has the whole picture.
+//!
 //! # Other decisions
 //!
 //! * Numpad keys are text (the layout decides, e.g. the decimal comma of pt-BR) unless the
@@ -50,6 +58,7 @@
 //!   scroll key on the alternate screen) falls back to [`decide`], i.e. goes to the program.
 
 use crate::core::config::{Action, Config, KeyChord, KeyName};
+use crate::core::input::win32_input::{self, KeyState};
 use crate::core::input::{self, InputModes, Key, KeyEventKind, Mods};
 
 /// Virtual-key codes (winuser.h). Only the ones the keyboard layer names.
@@ -331,21 +340,25 @@ pub fn process_key(
     config: &Config,
     layout: &dyn Layout,
 ) -> KeyResult {
+    bound(ev, config, layout).unwrap_or_else(|| decide(ev, modes, layout))
+}
+
+/// The result of a key that has a binding: the action, or `Ignore` for its release.
+fn bound(ev: &KeyEvent, config: &Config, layout: &dyn Layout) -> Option<KeyResult> {
     // AltGr text must never be taken for a Ctrl+Alt chord.
     let altgr_text = ev.mods.ctrl
         && ev.mods.alt
         && matches!(layout.produced(ev.vk, ev.flags.scancode), Produced::Text(_));
-    if !altgr_text {
-        if let Some(action) = binding_for(config, ev.vk, ev.mods) {
-            // A bound key is consumed on release too, or the program would see a lone release.
-            return if ev.flags.released {
-                KeyResult::Ignore
-            } else {
-                KeyResult::Action(action)
-            };
-        }
+    if altgr_text {
+        return None;
     }
-    decide(ev, modes, layout)
+    let action = binding_for(config, ev.vk, ev.mods)?;
+    // A bound key is consumed on release too, or the program would see a lone release.
+    Some(if ev.flags.released {
+        KeyResult::Ignore
+    } else {
+        KeyResult::Action(action)
+    })
 }
 
 fn send(
@@ -461,6 +474,104 @@ fn vk_fallback(vk: u32) -> Option<char> {
         0x30..=0x39 => Some(vk as u8 as char),
         vk::SPACE => Some(' '),
         _ => None,
+    }
+}
+
+// ------------------------------------------------------------- key events (?9001) ---
+
+/// What to do with a key message while the program wants key events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Win32Route {
+    /// A key binding matched (as [`KeyResult::Action`]).
+    Action(Action),
+    /// Consumed: the release of a bound key.
+    Ignore,
+    /// Not ours: translate and dispatch for the system (Alt+F4, Alt+Space, Alt codes, the
+    /// Windows and IME keys).
+    Default,
+    /// Report it: [`win32_event`] plus the character the key produced.
+    Event,
+}
+
+/// Decides a key message in key event mode. Precedence: key bindings, then the keys that
+/// belong to the system, then the event. The kitty flags and the legacy encodings are not
+/// consulted at all.
+pub fn process_key_win32(ev: &KeyEvent, config: &Config, layout: &dyn Layout) -> Win32Route {
+    match bound(ev, config, layout) {
+        Some(KeyResult::Action(action)) => return Win32Route::Action(action),
+        Some(_) => return Win32Route::Ignore,
+        None => {}
+    }
+    let mods = ev.mods;
+    let digit = (vk::NUMPAD0..=vk::NUMPAD9).contains(&ev.vk);
+    let system = classify(ev.vk, ev.flags.extended) == VkClass::System
+        || (ev.sys && mods.alt && ev.vk == vk::F4)
+        || (ev.sys && mods.alt && !mods.ctrl && ev.vk == vk::SPACE)
+        // Alt + numpad digits is the "Alt code" entry; the system assembles the character.
+        || (digit && mods.alt && !mods.ctrl);
+    if system {
+        Win32Route::Default
+    } else {
+        Win32Route::Event
+    }
+}
+
+/// The repeat count of a key message (`lParam` bits 0 to 15).
+pub fn repeat_count(lparam: isize) -> u16 {
+    lparam as u16
+}
+
+/// The event of a key message, without its character (`unit` is 0): `wparam` and `lparam`
+/// are the message's, `state` the keyboard state, `released` the transition. For `VK_PACKET`
+/// (text injected by an IME or a touch keyboard) the character is in the high word of `wparam`
+/// and there is no scan code.
+pub fn win32_event(
+    wparam: usize,
+    lparam: isize,
+    mut state: KeyState,
+    released: bool,
+) -> win32_input::KeyEvent {
+    let flags = KeyFlags::from_lparam(lparam);
+    let code = wparam as u16;
+    let packet = u32::from(code) == vk::PACKET;
+    state.enhanced = flags.extended;
+    win32_input::KeyEvent {
+        vk: code,
+        // A text packet has no key: the scan code field of its message holds the character.
+        scan: if packet { 0 } else { flags.scancode as u16 },
+        unit: if packet { (wparam >> 16) as u16 } else { 0 },
+        down: !released,
+        state: state.bits(),
+        repeat: repeat_count(lparam),
+    }
+}
+
+/// The keys whose press was reported and not released yet, with the character of the press. A
+/// release carries the character its press produced (as a console key record does), but the
+/// message for it has none; and the release of a key that was reported must be reported too,
+/// even if the key has a binding that did not run.
+pub struct PressedUnits([Option<u16>; 256]);
+
+impl Default for PressedUnits {
+    fn default() -> Self {
+        PressedUnits([None; 256])
+    }
+}
+
+impl PressedUnits {
+    /// Remembers a reported press (`unit` is 0 for a key without a character).
+    pub fn pressed(&mut self, vk: u16, unit: u16) {
+        self.0[usize::from(vk & 0xFF)] = Some(unit);
+    }
+
+    /// The character of the press being released (0 when it was not reported).
+    pub fn released(&mut self, vk: u16) -> u16 {
+        self.0[usize::from(vk & 0xFF)].take().unwrap_or(0)
+    }
+
+    /// Whether the press of `vk` was reported and the key not released since.
+    pub fn is_down(&self, vk: u32) -> bool {
+        self.0[(vk & 0xFF) as usize].is_some()
     }
 }
 

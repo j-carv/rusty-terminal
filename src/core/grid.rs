@@ -193,6 +193,10 @@ pub struct Modes {
     /// `?1016`: the reports use pixel coordinates (`mouse_encoding` is then `Sgr`).
     pub mouse_pixels: bool,
     pub bracketed_paste: bool,
+    /// `?9001`: keys are reported as key events with virtual key, scan code and control-key
+    /// state (`core::input::win32_input`). One mode for both screens; DECSTR leaves it alone
+    /// (the console host asks for it once, at start-up).
+    pub win32_input: bool,
     /// Synchronized output (`?2026`).
     pub sync_output: bool,
     pub focus_events: bool,
@@ -232,6 +236,7 @@ impl Default for Modes {
             mouse_encoding: MouseEncoding::X10,
             mouse_pixels: false,
             bracketed_paste: false,
+            win32_input: false,
             sync_output: false,
             focus_events: false,
             reverse_video: false,
