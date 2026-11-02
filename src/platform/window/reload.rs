@@ -43,16 +43,18 @@ impl State {
         let cfg = &self.config;
         self.renderer.set_config(cfg);
         frame::apply_dwm(&self.dwm, self.hwnd, &cfg.colors);
-        if cfg.cursor != old.cursor {
-            self.session
-                .term
-                .feed(default_cursor_sequence(cfg).as_bytes());
+        let style = (cfg.cursor != old.cursor).then(|| default_cursor_sequence(cfg));
+        let lines =
+            (cfg.scrollback.lines != old.scrollback.lines).then_some(cfg.scrollback.lines as usize);
+        let new_icon = cfg.window.icon != old.window.icon;
+        // Every tab follows the new cursor style and scrollback limit, not just the active one.
+        if let Some(style) = style {
+            self.for_each_session(|session| session.term.feed(style.as_bytes()));
         }
-        if cfg.scrollback.lines != old.scrollback.lines {
-            let lines = cfg.scrollback.lines as usize;
-            self.session.term.grid.set_scrollback_limit(lines);
+        if let Some(lines) = lines {
+            self.for_each_session(|session| session.term.grid.set_scrollback_limit(lines));
         }
-        if cfg.window.icon != old.window.icon {
+        if new_icon {
             self.apply_icons();
         }
         // New cell size, padding or colours: the whole back buffer is laid out and drawn again.

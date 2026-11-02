@@ -111,6 +111,8 @@ pub const TME_NONCLIENT: u32 = 0x10;
 /// `TrackPopupMenu` flags.
 pub const TPM_RIGHTBUTTON: u32 = 0x2;
 pub const TPM_RETURNCMD: u32 = 0x100;
+/// `AppendMenuW` flag: a text item.
+pub const MF_STRING: u32 = 0;
 pub const SWP_NOSIZE: u32 = 0x0001;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
@@ -315,6 +317,9 @@ extern "system" {
     pub fn TrackMouseEvent(track: *mut TrackMouseEventData) -> Bool;
     pub fn IsZoomed(hwnd: Hwnd) -> Bool;
     pub fn GetSystemMenu(hwnd: Hwnd, revert: Bool) -> Hmenu;
+    pub fn CreatePopupMenu() -> Hmenu;
+    pub fn AppendMenuW(menu: Hmenu, flags: u32, id: usize, text: *const u16) -> Bool;
+    pub fn DestroyMenu(menu: Hmenu) -> Bool;
     pub fn TrackPopupMenu(
         menu: Hmenu,
         flags: u32,

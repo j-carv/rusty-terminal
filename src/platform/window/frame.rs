@@ -16,14 +16,16 @@
 //!   keeps the system shadow now that the caption is gone.
 
 use super::{Outcome, State};
-use crate::core::chrome::{border_hit, hit_test, Edge, Hit, StripLayout, TabView};
+use crate::core::chrome::{border_hit, hit_test, Edge, Hit};
 use crate::core::config::{Colors, IconChoice};
+use crate::platform::mouse::WheelAccumulator;
 use crate::platform::render::StripView;
 use crate::platform::spawn;
 use crate::platform::theme;
 use crate::sys::dwmapi::Dwm;
 use crate::sys::gdi32::rgb;
 use crate::sys::kernel32::{self, Handle};
+use crate::sys::to_wide;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, MinMaxInfo, Point, Rect, Wparam};
 use std::ptr::{null, null_mut};
 
@@ -43,16 +45,37 @@ pub(super) struct ChromeState {
     pub maximized: bool,
     /// The strip must be painted into the back buffer before the next blit.
     pub strip_dirty: bool,
-    /// Name of the shell, shown as the tab title until the program sets one.
-    pub shell_name: String,
+    /// First visible tab while the tabs overflow the strip.
+    pub scroll: usize,
+    /// A tab is held: a click, or (after a few pixels) a drag to reorder.
+    pub drag: Option<TabDrag>,
+    /// Wheel notches over the strip (they scroll the tabs).
+    pub wheel: WheelAccumulator,
     /// Application icon (small size) drawn in the tab; null when the executable has none.
     pub icon_small: Handle,
     /// Application icon (big size) for the taskbar and Alt+Tab.
     icon_big: Handle,
 }
 
+/// A tab pressed with the left button.
+#[derive(Clone, Copy)]
+pub(super) struct TabDrag {
+    /// Where the tab is now (it moves as it is dragged).
+    pub index: usize,
+    /// Where it was when pressed, for `Esc`.
+    pub origin: usize,
+    /// Pointer x at the press, to tell a click from a drag.
+    pub press_x: i32,
+    /// Distance from the tab's left edge to the pointer at the press.
+    pub grab_dx: i32,
+    /// Pointer x now.
+    pub x: i32,
+    /// The pointer moved far enough: the tab follows it.
+    pub started: bool,
+}
+
 impl ChromeState {
-    pub(super) fn new(shell_name: String) -> ChromeState {
+    pub(super) fn new() -> ChromeState {
         ChromeState {
             hover: Hit::None,
             pressed: None,
@@ -60,27 +83,12 @@ impl ChromeState {
             nc_tracking: false,
             maximized: false,
             strip_dirty: true,
-            shell_name,
+            scroll: 0,
+            drag: None,
+            wheel: WheelAccumulator::default(),
             icon_small: null_mut(),
             icon_big: null_mut(),
         }
-    }
-}
-
-/// The program name of a command line, without directory or extension (`cmd.exe /k x` is
-/// `cmd`), for the tab title.
-pub(super) fn shell_name(cmd: &str) -> String {
-    let cmd = cmd.trim_start();
-    let program = match cmd.strip_prefix('"') {
-        Some(rest) => rest.split('"').next().unwrap_or(""),
-        None => cmd.split_whitespace().next().unwrap_or(""),
-    };
-    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    if stem.is_empty() {
-        "Rusty".to_string()
-    } else {
-        stem.to_string()
     }
 }
 
@@ -171,8 +179,10 @@ fn is_caption_button(hit: Hit) -> bool {
     matches!(hit, Hit::Minimize | Hit::Maximize | Hit::Close)
 }
 
-/// `WM_NCHITTEST` answer for a client position, from the pure geometry.
-fn hit_test_code(edge: Option<Edge>, hit: Hit) -> isize {
+/// `WM_NCHITTEST` answer for a client position, from the pure geometry. With `single_tab`
+/// the body of the tab drags the window; with several tabs it is the client's (selecting and
+/// reordering).
+fn hit_test_code(edge: Option<Edge>, hit: Hit, single_tab: bool) -> isize {
     // The caption buttons keep their top row: a resize edge there would make them half dead.
     let edge = edge.filter(|e| {
         !(is_caption_button(hit) && matches!(e, Edge::Top | Edge::TopLeft | Edge::TopRight))
@@ -182,8 +192,9 @@ fn hit_test_code(edge: Option<Edge>, hit: Hit) -> isize {
     }
     match hit {
         Hit::Maximize => u32api::HTMAXBUTTON,
+        Hit::Caption => u32api::HTCAPTION,
         // With a single tab, dragging the tab drags the window.
-        Hit::Caption | Hit::Tab(_) => u32api::HTCAPTION,
+        Hit::Tab(_) if single_tab => u32api::HTCAPTION,
         _ => u32api::HTCLIENT,
     }
 }
@@ -197,49 +208,28 @@ impl State {
         self.renderer.metrics().strip_h as i32
     }
 
-    /// Title of the (only) tab: what the program set, or the shell's name.
-    pub(super) fn tab_title(&self) -> String {
-        let title = &self.session.term.grid.title;
-        if title.is_empty() {
-            self.chrome.shell_name.clone()
-        } else {
-            title.clone()
-        }
-    }
-
-    fn current_layout(&self) -> StripLayout {
-        let tabs = [TabView {
-            title: "",
-            active: true,
-            activity: false,
-            bell: false,
-        }];
-        self.renderer.strip_layout(
-            self.client_size().0.max(0) as u32,
-            &tabs,
-            self.chrome.maximized,
-        )
-    }
-
     /// What lies under the client position `(x, y)` in the strip.
     pub(super) fn hit_at(&self, x: i32, y: i32) -> Hit {
-        hit_test(&self.current_layout(), x, y)
+        hit_test(&self.strip_layout_now(), x, y)
     }
 
     /// Paints the strip into the back buffer.
     pub(super) fn paint_strip(&mut self) {
-        let title = self.tab_title();
-        let tabs = [TabView {
-            title: &title,
-            active: true,
-            activity: false,
-            bell: false,
-        }];
-        let layout = self.renderer.strip_layout(
-            self.client_size().0.max(0) as u32,
-            &tabs,
-            self.chrome.maximized,
-        );
+        let titles: Vec<String> = (0..self.tab_count())
+            .map(|i| self.tab_title_at(i))
+            .collect();
+        let tabs = self.tab_views(&titles);
+        let width = self.client_size().0.max(0) as u32;
+        let layout =
+            self.renderer
+                .strip_layout(width, &tabs, self.chrome.maximized, self.chrome.scroll);
+        // The layout clamps the scroll position; remember what it settled on.
+        self.chrome.scroll = layout.first;
+        let drag = self
+            .chrome
+            .drag
+            .filter(|d| d.started)
+            .map(|d| (d.index, d.x - d.grab_dx));
         let view = StripView {
             layout: &layout,
             tabs: &tabs,
@@ -248,6 +238,7 @@ impl State {
             pressed: self.chrome.pressed,
             focused: self.focused,
             maximized: self.chrome.maximized,
+            drag,
         };
         self.renderer.paint_strip(&view);
         self.chrome.strip_dirty = false;
@@ -315,7 +306,7 @@ impl State {
         let edge = edge.filter(|e| !(*e == Edge::Right && over_scrollbar));
         let hit = self.hit_at(pt.x, pt.y);
         Outcome {
-            result: Some(hit_test_code(edge, hit)),
+            result: Some(hit_test_code(edge, hit, self.tab_count() == 1)),
             ..Outcome::default()
         }
     }
@@ -499,6 +490,11 @@ impl State {
                 let pressable = !matches!(hit, Hit::Caption | Hit::None);
                 if pressable {
                     self.set_pressed(Some(hit));
+                    // A tab is selected as soon as it is pressed, and can be dragged from there
+                    // (before the capture: selecting a tab ends the capture of the old one).
+                    if let Hit::Tab(index) = hit {
+                        self.begin_tab_press(index, at.0);
+                    }
                     self.capture();
                 }
                 Self::repaint(true)
@@ -507,16 +503,27 @@ impl State {
                 Some(pressed) => {
                     self.release_capture();
                     self.set_pressed(None);
+                    self.end_tab_drag(false);
                     if pressed == hit {
-                        self.activate(hit);
+                        return Some(self.activate(hit));
                     }
                     Self::repaint(true)
                 }
                 None => Outcome::handled(),
             },
-            (Button::Middle, false) if matches!(hit, Hit::Tab(_)) => {
-                self.activate(Hit::TabClose(0));
-                Outcome::handled()
+            (Button::Middle, false) if matches!(hit, Hit::Tab(_) | Hit::TabClose(_)) => match hit {
+                Hit::Tab(i) | Hit::TabClose(i) => self.close_tab_request(i),
+                _ => Outcome::handled(),
+            },
+            (Button::Right, false) if hit == Hit::NewTab => {
+                let mut pt = Point { x: at.0, y: at.1 };
+                // SAFETY: valid window handle and a live POINT.
+                unsafe { u32api::ClientToScreen(self.hwnd, &mut pt) };
+                let names = self.profile_entries().into_iter().map(|e| e.name).collect();
+                Outcome {
+                    profile_menu: Some((pt.x, pt.y, names)),
+                    ..Outcome::handled()
+                }
             }
             (Button::Right, false) if hit == Hit::Caption => {
                 let mut pt = Point { x: at.0, y: at.1 };
@@ -532,6 +539,19 @@ impl State {
         Some(outcome)
     }
 
+    /// The wheel over the strip scrolls the tabs. `None` when the pointer is below it.
+    pub(super) fn strip_wheel(&mut self, delta: i32, at: (i32, i32)) -> Option<Outcome> {
+        if at.1 < 0 || at.1 >= self.strip_height() {
+            return None;
+        }
+        let notches = self.chrome.wheel.add(delta, 1);
+        if notches != 0 {
+            // Wheel up goes towards the first tab.
+            self.scroll_strip(-(notches as isize));
+        }
+        Some(Outcome::handled())
+    }
+
     /// Pointer motion over the strip, or while a strip press is held. `None` when the strip
     /// has nothing to do with it (the caller handles it as a body event).
     pub(super) fn strip_motion(&mut self, at: (i32, i32)) -> Option<Outcome> {
@@ -542,24 +562,32 @@ impl State {
             self.set_hover(Hit::None);
             return None;
         }
+        if self.chrome.drag.is_some() {
+            self.drag_tab_to(at.0);
+            return Some(Self::repaint(true));
+        }
         let hit = self.hit_at(at.0, at.1);
         let changed = self.set_hover(hit);
         Some(Self::repaint(changed))
     }
 
     /// Runs what a released strip control does.
-    fn activate(&mut self, hit: Hit) {
+    fn activate(&mut self, hit: Hit) -> Outcome {
         match hit {
             Hit::Minimize => self.post_sys_command(SC_MINIMIZE),
             Hit::Maximize => self.toggle_maximize(),
-            // Closing the only tab closes the window.
-            Hit::Close | Hit::TabClose(_) => {
+            Hit::Close => {
                 // SAFETY: plain call; posting to our own window.
                 unsafe { u32api::PostMessageW(self.hwnd, u32api::WM_CLOSE, 0, 0) };
             }
-            Hit::NewTab => self.open_new_window(),
+            // The last tab's "x" closes the window.
+            Hit::TabClose(index) => return self.close_tab_request(index),
+            Hit::NewTab => self.open_default_tab(),
+            Hit::ScrollLeft => self.scroll_strip(-1),
+            Hit::ScrollRight => self.scroll_strip(1),
             _ => {}
         }
+        Self::repaint(true)
     }
 
     /// `--config <file>` for a new window, when the file exists (an explicit file that does
@@ -568,15 +596,6 @@ impl State {
         match self.config_path.as_ref().filter(|p| p.is_file()) {
             Some(path) => vec!["--config".to_string(), path.display().to_string()],
             None => Vec::new(),
-        }
-    }
-
-    /// "+": until tabs exist, a new Rusty window running the same shell.
-    fn open_new_window(&self) {
-        let mut args = vec!["--cmd".to_string(), self.cmd.clone()];
-        args.extend(self.config_args());
-        if let Err(e) = spawn::launch_self(&args) {
-            eprintln!("rterm: cannot open a new window: {e}");
         }
     }
 
@@ -597,6 +616,45 @@ impl State {
         if let Err(e) = spawn::launch_self(&args) {
             eprintln!("rterm: cannot open the settings window: {e}");
         }
+    }
+}
+
+/// Shows the profile menu of the "+" button at screen position `at` and, when a profile is
+/// picked, posts `WM_NEW_TAB` with its number. Modal: call it only with the state borrow
+/// released.
+pub(super) fn show_profile_menu(hwnd: Hwnd, at: (i32, i32), names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    // SAFETY: plain call; the menu is destroyed below.
+    let menu = unsafe { u32api::CreatePopupMenu() };
+    if menu.is_null() {
+        return;
+    }
+    for (i, name) in names.iter().enumerate() {
+        let text = to_wide(name);
+        // SAFETY: `menu` is the popup menu made above and `text` is NUL-terminated UTF-16 that
+        // outlives the call (the menu copies it).
+        unsafe { u32api::AppendMenuW(menu, u32api::MF_STRING, i + 1, text.as_ptr()) };
+    }
+    // SAFETY: with TPM_RETURNCMD the call returns the chosen item (0 for none) instead of
+    // posting it.
+    let picked = unsafe {
+        u32api::TrackPopupMenu(
+            menu,
+            u32api::TPM_RETURNCMD | u32api::TPM_RIGHTBUTTON,
+            at.0,
+            at.1,
+            0,
+            hwnd,
+            null(),
+        )
+    };
+    // SAFETY: the menu is ours and no longer shown.
+    unsafe { u32api::DestroyMenu(menu) };
+    if picked > 0 {
+        // SAFETY: plain call; posting to the window.
+        unsafe { u32api::PostMessageW(hwnd, super::WM_NEW_TAB, picked as usize, 0) };
     }
 }
 
@@ -632,36 +690,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shell_name_is_the_program_without_directory_and_extension() {
-        assert_eq!(shell_name("cmd.exe"), "cmd");
-        assert_eq!(shell_name("cmd.exe /k dir"), "cmd");
-        assert_eq!(
-            shell_name(r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"#),
-            "pwsh"
-        );
-        assert_eq!(shell_name("  wsl"), "wsl");
-        assert_eq!(shell_name(""), "Rusty");
-    }
-
-    #[test]
     fn hit_codes_follow_the_design() {
         use u32api::*;
-        assert_eq!(hit_test_code(None, Hit::Maximize), HTMAXBUTTON);
-        assert_eq!(hit_test_code(None, Hit::Caption), HTCAPTION);
-        assert_eq!(hit_test_code(None, Hit::Tab(0)), HTCAPTION);
+        assert_eq!(hit_test_code(None, Hit::Maximize, true), HTMAXBUTTON);
+        assert_eq!(hit_test_code(None, Hit::Caption, true), HTCAPTION);
+        // One tab: its body drags the window. Several: it is the client's, to select and reorder.
+        assert_eq!(hit_test_code(None, Hit::Tab(0), true), HTCAPTION);
+        assert_eq!(hit_test_code(None, Hit::Tab(0), false), HTCLIENT);
+        assert_eq!(hit_test_code(None, Hit::Caption, false), HTCAPTION);
         for hit in [Hit::Minimize, Hit::Close, Hit::NewTab, Hit::TabClose(0)] {
-            assert_eq!(hit_test_code(None, hit), HTCLIENT);
+            assert_eq!(hit_test_code(None, hit, true), HTCLIENT);
+            assert_eq!(hit_test_code(None, hit, false), HTCLIENT);
         }
         // Edges win over the strip background, but not over the caption buttons' top row.
-        assert_eq!(hit_test_code(Some(Edge::Top), Hit::Caption), HTTOP);
-        assert_eq!(hit_test_code(Some(Edge::Top), Hit::Close), HTCLIENT);
+        assert_eq!(hit_test_code(Some(Edge::Top), Hit::Caption, true), HTTOP);
+        assert_eq!(hit_test_code(Some(Edge::Top), Hit::Close, true), HTCLIENT);
         assert_eq!(
-            hit_test_code(Some(Edge::TopRight), Hit::Maximize),
+            hit_test_code(Some(Edge::TopRight), Hit::Maximize, true),
             HTMAXBUTTON
         );
-        assert_eq!(hit_test_code(Some(Edge::Right), Hit::Close), HTRIGHT);
+        assert_eq!(hit_test_code(Some(Edge::Right), Hit::Close, true), HTRIGHT);
         assert_eq!(
-            hit_test_code(Some(Edge::BottomLeft), Hit::None),
+            hit_test_code(Some(Edge::BottomLeft), Hit::None, true),
             HTBOTTOMLEFT
         );
     }

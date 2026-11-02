@@ -327,6 +327,37 @@ só com a janela em foco (regra do projeto). Cursor sem foco: contorno de 1 px e
   há compensação de 1 px para barra de tarefas oculta automaticamente (validar no Windows real).
 - **Sem foco.** A faixa mantém a cor, e texto e glifos caem para 60% (o filete de acento da aba não escurece).
 
+## 6.2 Desvios da implementação (M7, abas)
+
+A faixa segue o que está escrito nas seções 4 e 5; o que mudou ou foi decidido ao ligar as abas à janela (`window/tabs.rs`,
+`window/frame.rs`, `render/chrome.rs`):
+
+- **Poucos elementos, nenhum extra.** Ícone, título, "×" (só na ativa e no hover) e o "+". Sem contador, selo, rótulo ou botão
+  novo. O clique direito no "+" abre o menu de perfis (`TrackPopupMenu`); o menu de contexto da aba (renomear, duplicar) não existe.
+- **Ícone da aba.** Todas mostram o ícone do aplicativo. Em aba estreita (menos de 56 px sobrando para o título) o ícone some e o
+  título ganha o espaço.
+- **Atividade e sino no lugar do ícone.** O ponto de 6 px (`accent`) e o sino de 11 px (`muted`, vence o ponto) são desenhados à mão
+  (sem fonte) no lugar do ícone, então o título não anda quando aparecem. Saída de uma aba nova nos primeiros 1,5 s é o shell
+  subindo, não atividade. Ativar a aba apaga os dois.
+- **Título.** O que o programa define por OSC 0/2. ConPTY começa todo console com o caminho do executável (`C:\...\cmd.exe`):
+  um título que é só o caminho de um programa vira o nome do perfil ou do shell (`PowerShell`, `Windows PowerShell`,
+  `Command Prompt`, ou o nome do arquivo). O título da janela é o da aba ativa.
+- **Clique e arrasto.** A aba é selecionada ao pressionar (não ao soltar) e já pode ser arrastada; "×" e "+" disparam ao soltar.
+  Com mais de uma aba o corpo da aba é cliente (com uma só continua `HTCAPTION`, ver 6.1). Arrastando, a aba solta do encaixe e
+  segue o ponteiro com 90% de cor sobre a faixa e um filete de 1 px (`border`) que a destaca (GDI não tem sombra); as outras trocam
+  de lugar ao cruzar o centro (sem animação: nada de timer). `Esc` desfaz, soltar fica onde está. A faixa rola para manter a aba
+  arrastada visível.
+- **Overflow.** Setas `‹ ›` (esmaecidas quando não há mais para onde rolar), roda do mouse sobre a faixa (uma aba por passo) e
+  `scroll_to_reveal` ao ativar ou mover a aba. Em abas de 96 px o título tem cerca de 50 px: é o piso da especificação.
+- **Fechar.** A vizinha da direita assume (a da esquerda se era a última). Fechar a última aba fecha a janela, e o filho que
+  sai fecha a própria aba, também em segundo plano.
+- **Atalhos.** `Ctrl+Shift+T` nova aba, `Ctrl+Shift+W` fecha (com um painel por aba, `close_pane` é `close_tab`), `Ctrl+Tab` e
+  `Ctrl+Shift+Tab` percorrem, `Ctrl+Shift+PageUp/PageDown` movem a aba, `Ctrl+Alt+1..9` selecionam (9 = última),
+  `Ctrl+Shift+1..9` abrem a aba com o perfil N. Os `Ctrl+T`, `Ctrl+W` e `Ctrl+1..9` da seção 5 ficam livres para os programas
+  (readline e PSReadLine usam `Ctrl+W`).
+- **Nova aba na mesma pasta.** Começa na pasta que o shell da aba ativa informou (OSC 7/9;9), senão na `cwd` do perfil, senão na
+  home. Uma pasta que não existe mais é pulada.
+
 ## 7. Validar no Windows real (não dá para provar sob Wine)
 
 1. **Snap Layouts:** passar o mouse sobre o botão de maximizar (e `Win+Z`) mostra a grade de layouts; cliques nas

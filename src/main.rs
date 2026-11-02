@@ -50,6 +50,8 @@ struct Args {
     timeout_ms: Option<u64>,
     /// `--cwd`: directory the shell starts in (the Explorer context menu passes the folder).
     cwd: Option<PathBuf>,
+    /// `--tab`: a command line for one more tab, opened in the background; repeatable.
+    tabs: Vec<String>,
     /// `--size COLSxROWS`: initial window size in cells, over `[window] cols/rows`.
     size: Option<(u32, u32)>,
 }
@@ -61,6 +63,7 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
     let mut cmd = None;
     let mut timeout_ms = None;
     let mut cwd = None;
+    let mut tabs = Vec::new();
     let mut size = None;
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -75,6 +78,7 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
             }
             "--cmd" => cmd = Some(it.next().ok_or("--cmd needs a command line")?),
             "--cwd" => cwd = Some(PathBuf::from(it.next().ok_or("--cwd needs a directory")?)),
+            "--tab" => tabs.push(it.next().ok_or("--tab needs a command line")?),
             "--size" => {
                 let text = it.next().ok_or("--size needs COLSxROWS")?;
                 size = Some(parse_size(&text)?);
@@ -97,6 +101,7 @@ fn parse_args<I: Iterator<Item = String>>(mut it: I) -> Result<Args, String> {
         cmd,
         timeout_ms,
         cwd,
+        tabs,
         size,
     })
 }
@@ -131,24 +136,30 @@ fn main() {
         .clone()
         .or_else(|| Some(rterm::core::settings::file::default_path()));
     let config = load_config(args.config.as_deref(), config_path.as_deref());
-    // `--measure-ram` always measures an idle `cmd.exe` (the numbers must not depend on which
-    // shells the machine has); the other modes follow `[shell] program`.
-    let cmd = args.cmd.clone().unwrap_or_else(|| match args.mode {
-        Mode::MeasureRam(_) => "cmd.exe".to_string(),
-        _ => shell::default_command(&config.shell),
-    });
+    // The modes that run one fixed program use `--cmd`, else `[shell] program` as it is. The
+    // window starts the shell with everything `[shell]` asks for (see `shell::launch_for`),
+    // unless `--cmd` names the program; `--measure-ram` always measures an idle `cmd.exe` (the
+    // numbers must not depend on which shells the machine has).
+    let plain = || {
+        args.cmd
+            .clone()
+            .unwrap_or_else(|| shell::default_command(&config.shell))
+    };
     match args.mode {
         Mode::Headless => {
             rterm::sys::attach_parent_console();
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
-            std::process::exit(headless(&cmd, timeout));
+            std::process::exit(headless(&plain(), timeout));
         }
-        Mode::Window => run_window(&config, launch(cmd, None, config_path, &args)),
-        Mode::MeasureRam(ms) => run_window(&config, launch(cmd, Some(ms), config_path, &args)),
+        Mode::Window => run_window(&config, launch(args.cmd.clone(), None, config_path, &args)),
+        Mode::MeasureRam(ms) => {
+            let cmd = args.cmd.clone().unwrap_or_else(|| "cmd.exe".to_string());
+            run_window(&config, launch(Some(cmd), Some(ms), config_path, &args));
+        }
         Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
-            if let Err(e) = screenshot::run(&config, &cmd, &path, timeout) {
+            if let Err(e) = screenshot::run(&config, &plain(), &path, timeout) {
                 eprintln!("rterm: screenshot failed: {e}");
                 std::process::exit(1);
             }
@@ -160,13 +171,14 @@ fn main() {
 /// default file, `rusty-config`'s, when `--config` is not given).
 #[cfg(windows)]
 fn launch(
-    cmd: String,
+    cmd: Option<String>,
     measure_ms: Option<u64>,
     config_path: Option<PathBuf>,
     args: &Args,
 ) -> Options {
     Options {
         cmd,
+        tabs: args.tabs.clone(),
         measure_ms,
         config_path,
         cwd: args.cwd.clone(),

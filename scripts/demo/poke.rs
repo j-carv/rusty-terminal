@@ -10,6 +10,8 @@
 //      poke.exe <espera_ms> press <x> <y>              pressiona o botao esquerdo (sem soltar) e move o ponteiro
 //      poke.exe 0 park <x> <y>                         leva o ponteiro real para a tela (x, y), sem esperar a janela
 //      poke.exe <espera_ms> ncdblclk                   duplo clique na area de arrastar (WM_NCLBUTTONDBLCLK)
+//      poke.exe <espera_ms> tabmove <i> <n>            leva o ponteiro ao centro da aba i (0 = primeira) de n abas
+//      poke.exe <espera_ms> tabdrag <i> <n> <dx>       pressiona a aba i de n e arrasta dx pixels, sem soltar
 // Coordenadas negativas contam a partir do lado direito (x) ou de baixo (y) da area cliente.
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
@@ -37,6 +39,23 @@ fn lparam(x: i32, y: i32) -> isize {
 
 fn arg(args: &[String], i: usize) -> i32 {
     args.get(i).and_then(|s| s.parse().ok()).expect("argumento numerico")
+}
+
+/// Centre of tab `i` of `n` in the strip at 96 DPI with scroll 0, replicating `core::chrome`
+/// (left inset 8, gap 2, widths 96 to 240, "+" 32, caption buttons 3 x 46, drag reserve 40, arrows 24).
+fn tab_centre(width: i32, i: i32, n: i32) -> (i32, i32) {
+    let (inset, gap, min, max, plus, arrow) = (8, 2, 96, 240, 32, 24);
+    let end = width - 3 * 46 - 40;
+    let avail = end - inset - (gap + plus);
+    let (w, shown) = if n * min + (n - 1) * gap <= avail {
+        (((avail - (n - 1) * gap) / n).min(max), n)
+    } else {
+        let avail2 = avail - (gap + 2 * arrow);
+        let k = (avail2 + gap) / (min + gap);
+        ((avail2 - (k - 1) * gap) / k, k)
+    };
+    assert!(i < shown, "a aba {i} nao esta visivel");
+    (inset + i * (w + gap) + w / 2, 14)
 }
 
 fn main() {
@@ -95,6 +114,25 @@ fn main() {
             let delta = (arg(&args, 5) * 120) as i16 as u16 as usize;
             // SAFETY: janela valida; o lParam da roda e em coordenadas de tela.
             unsafe { PostMessageW(hwnd, WM_MOUSEWHEEL, delta << 16, lparam(screen[0], screen[1])) };
+        }
+        Some("tabmove") => {
+            let (x, y) = tab_centre(cw, arg(&args, 3), arg(&args, 4));
+            let mut screen = [x, y];
+            // SAFETY: janela valida e um POINT vivo; o ponteiro real fica sobre a janela.
+            unsafe {
+                ClientToScreen(hwnd, &mut screen);
+                SetCursorPos(screen[0], screen[1]);
+            }
+            post(WM_MOUSEMOVE, 0, x, y);
+        }
+        Some("tabdrag") => {
+            let (x, y) = tab_centre(cw, arg(&args, 3), arg(&args, 4));
+            let dx = arg(&args, 5);
+            post(WM_MOUSEMOVE, 0, x, y);
+            post(WM_LBUTTONDOWN, MK_LBUTTON, x, y);
+            for step in 1..=12 {
+                post(WM_MOUSEMOVE, MK_LBUTTON, x + dx * step / 12, y);
+            }
         }
         Some("ncdblclk") => {
             // SAFETY: janela valida; o lParam e em coordenadas de tela (qualquer ponto serve).

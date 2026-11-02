@@ -12,7 +12,9 @@ What is verified:
   * no COM and nothing that prints at startup (no Write-Host / Write-Output / echo);
   * every `rusty-prompt` subcommand and flag the script uses exists in prompt/src/cli.rs;
   * the OSC sequences the script writes are exactly the documented ones (script header and docs/PROMPT.md);
-  * every RUSTY_* environment variable the code reads is documented in the header, and vice versa.
+  * every RUSTY_* environment variable the code reads is documented in the header, and vice versa;
+  * the settings shortcuts exist: the `rconfig` function (it runs rusty-config) and the PSReadLine Enter
+    handler that turns a lone `/config` into `rconfig` (docs/CONFIG-TUI.md).
 """
 import os
 import re
@@ -157,6 +159,26 @@ def cli_commands_and_flags(cli_text):
     return commands, flags
 
 
+def check_config_integration(text):
+    """The `rconfig` function and the Enter handler for `/config` (docs/CONFIG-TUI.md)."""
+    problems = []
+    code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+    if not re.search(r"function\s+global:rconfig\b", code):
+        problems.append("the function rconfig is missing")
+    elif "rusty-config" not in code:
+        problems.append("rconfig does not run rusty-config")
+    handler = re.search(r"Set-PSReadLineKeyHandler\s+-Chord\s+Enter\b.*?AcceptLine\(\)", code, flags=re.S)
+    if not handler:
+        problems.append("the PSReadLine Enter handler is missing")
+    else:
+        body = handler.group(0)
+        if "-eq '/config'" not in body or "Insert('rconfig')" not in body:
+            problems.append("the Enter handler does not turn a lone /config into rconfig")
+        if "RevertLine()" not in body:
+            problems.append("the Enter handler must clear the typed line before inserting rconfig")
+    return problems
+
+
 def check_script(text, raw, cli_text, doc_text):
     problems = []
     # 1. encoding
@@ -221,6 +243,8 @@ def check_script(text, raw, cli_text, doc_text):
         problems.append(f"{v} is read by the code but not documented in the header")
     for v in sorted(documented - used):
         problems.append(f"{v} is documented in the header but never read")
+    # 8. settings shortcuts
+    problems += check_config_integration(text)
     return problems
 
 
@@ -242,6 +266,15 @@ def self_test():
     assert any("strict" in p for p in check_script("x\n", b"x\n", "", None))
     assert any("COM" in p for p in check_script(sample + "New-Object -ComObject X\n", b"", "", None))
     assert any("output" in p for p in check_script(sample + "Write-Host hi\n", b"", "", None))
+    assert any("rconfig is missing" in p for p in check_config_integration("x\n"))
+    good = (
+        "function global:rconfig { & 'rusty-config.exe' @args }\n"
+        "Set-PSReadLineKeyHandler -Chord Enter -ScriptBlock {\n"
+        "  if ($line.Trim() -eq '/config') { RevertLine(); Insert('rconfig') }\n"
+        "  [x]::AcceptLine()\n}\n"
+    )
+    assert check_config_integration(good) == [], check_config_integration(good)
+    assert any("Enter handler" in p for p in check_config_integration(good.replace("Insert('rconfig')", "")))
     print("prompt-check: self-test ok")
 
 

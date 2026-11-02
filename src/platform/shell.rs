@@ -13,7 +13,7 @@
 //! Everything here is a pure function of its inputs (the environment and the file system are
 //! passed in as closures), so the rules are tested without a shell installed.
 
-use crate::core::config::Shell;
+use crate::core::config::{Profile, Shell};
 use crate::platform::spawn::quote_arg;
 use std::path::{Path, PathBuf};
 
@@ -78,12 +78,22 @@ fn find_program(
         .find(|candidate| exists(candidate))
 }
 
-/// The shell that `auto` stands for: `pwsh.exe`, `powershell.exe`, `cmd.exe`, in this order, as
-/// a full path; plain `cmd.exe` when none of them can be found.
-pub fn detect_shell(
+/// A shell found on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detected {
+    /// Name for menus and tab titles.
+    pub name: &'static str,
+    /// Full path of the program (plain `cmd.exe` when even that cannot be found).
+    pub program: String,
+}
+
+/// The shells installed here, best first: PowerShell 7 (`pwsh.exe`), Windows PowerShell
+/// (`powershell.exe`) and the Command Prompt (`cmd.exe`, always listed). `PATH` is searched
+/// before the standard install folders.
+pub fn installed_shells(
     env: &dyn Fn(&str) -> Option<String>,
     exists: &dyn Fn(&Path) -> bool,
-) -> String {
+) -> Vec<Detected> {
     let path = env("PATH").unwrap_or_default();
     let folders = |vars: &[&str], tails: &[&str]| -> Vec<PathBuf> {
         vars.iter()
@@ -103,24 +113,115 @@ pub fn detect_shell(
     .into_iter()
     .chain(folders(&["LOCALAPPDATA"], &["Microsoft\\WindowsApps"]))
     .collect::<Vec<_>>();
-    if let Some(p) = find_program(&["pwsh.exe"], &path, &pwsh_dirs, exists) {
-        return p.display().to_string();
-    }
     let ps5_dirs = folders(
         &["SystemRoot", "windir"],
         &["System32\\WindowsPowerShell\\v1.0"],
     );
-    if let Some(p) = find_program(&["powershell.exe"], &path, &ps5_dirs, exists) {
-        return p.display().to_string();
-    }
     let cmd_dirs = folders(&["SystemRoot", "windir"], &["System32"]);
-    if let Some(p) = env("ComSpec").map(PathBuf::from).filter(|p| exists(p)) {
-        return p.display().to_string();
+    let mut out = Vec::new();
+    let mut push = |name: &'static str, found: Option<PathBuf>| {
+        if let Some(p) = found {
+            out.push(Detected {
+                name,
+                program: p.display().to_string(),
+            });
+        }
+    };
+    push(
+        "PowerShell",
+        find_program(&["pwsh.exe"], &path, &pwsh_dirs, exists),
+    );
+    push(
+        "Windows PowerShell",
+        find_program(&["powershell.exe"], &path, &ps5_dirs, exists),
+    );
+    let comspec = env("ComSpec").map(PathBuf::from).filter(|p| exists(p));
+    let cmd = comspec.or_else(|| find_program(&["cmd.exe"], &path, &cmd_dirs, exists));
+    out.push(Detected {
+        name: "Command Prompt",
+        program: cmd.map_or_else(|| "cmd.exe".to_string(), |p| p.display().to_string()),
+    });
+    out
+}
+
+/// The shell that `auto` stands for: the first of [`installed_shells`], as a full path.
+pub fn detect_shell(
+    env: &dyn Fn(&str) -> Option<String>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> String {
+    installed_shells(env, exists).remove(0).program
+}
+
+/// One line of the "+" menu: a configured profile, or a shell that was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Name in the menu.
+    pub name: String,
+    /// Command line to start.
+    pub command: String,
+    /// Folder the shell starts in when nothing better is known.
+    pub cwd: Option<String>,
+    /// Title of the tab until the program sets one.
+    pub title: Option<String>,
+    /// `rusted`, `forged` or the path of an `.ico`.
+    pub icon: Option<String>,
+}
+
+/// The entries of the "+" menu, which `new_tab_profile_N` numbers from 1: the configured
+/// profiles in file order, or (with none) the shells that were found.
+pub fn menu_entries(profiles: &[Profile], found: &[Detected]) -> Vec<Entry> {
+    if profiles.is_empty() {
+        return found
+            .iter()
+            .map(|d| Entry {
+                name: d.name.to_string(),
+                command: quote_arg(&d.program),
+                cwd: None,
+                title: Some(d.name.to_string()),
+                icon: None,
+            })
+            .collect();
     }
-    match find_program(&["cmd.exe"], &path, &cmd_dirs, exists) {
-        Some(p) => p.display().to_string(),
-        None => "cmd.exe".to_string(),
-    }
+    profiles
+        .iter()
+        .map(|p| Entry {
+            name: p.name.clone(),
+            command: p.command.clone(),
+            cwd: p.cwd.clone(),
+            title: p.title.clone(),
+            icon: p.icon.clone(),
+        })
+        .collect()
+}
+
+/// [`menu_entries`] for this computer.
+pub fn entries_for(profiles: &[Profile]) -> Vec<Entry> {
+    let found = installed_shells(&|name| env_var(name), &|p| p.is_file());
+    menu_entries(profiles, &found)
+}
+
+/// Where a new tab starts: the first existing folder among the active tab's current folder
+/// (reported by the shell), the profile's `cwd` and the home folder. `None` leaves it to the
+/// system (the folder of this process).
+pub fn start_dir(
+    active: Option<&str>,
+    profile: Option<&str>,
+    home: Option<&str>,
+    is_dir: &dyn Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    [active, profile, home]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .find(|d| is_dir(d))
+}
+
+/// [`start_dir`] against the real file system and environment.
+pub fn start_dir_for(active: Option<&str>, profile: Option<&str>) -> Option<PathBuf> {
+    let home = env_var("USERPROFILE");
+    start_dir(active, profile, home.as_deref(), &|p| p.is_dir())
 }
 
 /// The program of a command line (first word, quoted or not), without its arguments.
@@ -137,6 +238,24 @@ fn stem_of(program: &str) -> String {
     let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     stem.to_ascii_lowercase()
+}
+
+/// Name of a shell for a tab title: PowerShell, Windows PowerShell and the Command Prompt by
+/// their names, anything else by its file name without the extension.
+pub fn display_name(cmdline: &str) -> String {
+    match stem_of(&program_of(cmdline)).as_str() {
+        "pwsh" => "PowerShell".to_string(),
+        "powershell" => "Windows PowerShell".to_string(),
+        "cmd" => "Command Prompt".to_string(),
+        "" => "Rusty".to_string(),
+        _ => {
+            let program = program_of(cmdline);
+            let file = program.rsplit(['\\', '/']).next().unwrap_or(&program);
+            file.rsplit_once('.')
+                .map_or(file, |(stem, _)| stem)
+                .to_string()
+        }
+    }
 }
 
 /// True for `pwsh` and `powershell`.
@@ -368,6 +487,76 @@ mod tests {
     }
 
     #[test]
+    fn every_installed_shell_is_listed_and_the_command_prompt_always() {
+        let cmd = r"C:\Windows\System32\cmd.exe";
+        let ps5 = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+        let set = files(&[cmd, ps5]);
+        let found = installed_shells(&env_of(ENV), &|p| set.contains(p));
+        let names: Vec<&str> = found.iter().map(|d| d.name).collect();
+        assert_eq!(names, ["Windows PowerShell", "Command Prompt"]);
+        assert_eq!(found[0].program, ps5);
+        let nothing = installed_shells(&env_of(&[]), &|_| false);
+        assert_eq!(nothing.len(), 1);
+        assert_eq!(nothing[0].program, "cmd.exe");
+    }
+
+    #[test]
+    fn the_menu_lists_profiles_or_else_the_shells_found() {
+        let found = vec![
+            Detected {
+                name: "PowerShell",
+                program: r"C:\Program Files\PowerShell\7\pwsh.exe".into(),
+            },
+            Detected {
+                name: "Command Prompt",
+                program: "cmd.exe".into(),
+            },
+        ];
+        let entries = menu_entries(&[], &found);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].name, "PowerShell");
+        // A path with a space is quoted so the command line reads back as one program.
+        assert_eq!(
+            entries[0].command,
+            r#""C:\Program Files\PowerShell\7\pwsh.exe""#
+        );
+        assert_eq!(entries[1].command, "cmd.exe");
+        let profile = Profile {
+            name: "Work".into(),
+            command: "wsl.exe -d Ubuntu".into(),
+            cwd: Some(r"C:\work".into()),
+            icon: Some("forged".into()),
+            title: None,
+        };
+        let entries = menu_entries(&[profile], &found);
+        assert_eq!(entries.len(), 1, "profiles replace the detected shells");
+        assert_eq!(entries[0].cwd.as_deref(), Some(r"C:\work"));
+        assert_eq!(entries[0].icon.as_deref(), Some("forged"));
+    }
+
+    #[test]
+    fn a_new_tab_starts_where_the_active_one_is_else_the_profile_else_home() {
+        let dirs = files(&[r"C:\a", r"C:\profile", r"C:\home"]);
+        let is_dir = |p: &Path| dirs.contains(p);
+        let start = |a, p, h| start_dir(a, p, h, &is_dir);
+        assert_eq!(
+            start(Some(r"C:\a"), Some(r"C:\profile"), Some(r"C:\home")),
+            Some(PathBuf::from(r"C:\a"))
+        );
+        // A folder that is gone (or a remote path) is skipped.
+        assert_eq!(
+            start(Some(r"C:\gone"), Some(r"C:\profile"), Some(r"C:\home")),
+            Some(PathBuf::from(r"C:\profile"))
+        );
+        assert_eq!(
+            start(None, None, Some(r"C:\home")),
+            Some(PathBuf::from(r"C:\home"))
+        );
+        assert_eq!(start(Some(""), Some(" "), None), None);
+        assert_eq!(start(None, None, Some(r"C:\gone")), None);
+    }
+
+    #[test]
     fn detection_searches_path_before_the_standard_folders() {
         let on_path = r"C:\tools\pwsh.exe";
         let standard = r"C:\Program Files\PowerShell\7\pwsh.exe";
@@ -548,6 +737,22 @@ mod tests {
         assert!(launch
             .cmdline
             .starts_with("pwsh.exe -NoProfile -NoLogo -NoExit"));
+    }
+
+    #[test]
+    fn tab_titles_name_the_known_shells_and_the_others_by_file() {
+        // Moved here from the window's `shell_name`, which gave the bare file name; the known
+        // shells now have their proper names (a tab says "PowerShell", not "pwsh").
+        assert_eq!(display_name("cmd.exe"), "Command Prompt");
+        assert_eq!(display_name("cmd.exe /k dir"), "Command Prompt");
+        assert_eq!(
+            display_name(r#""C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo"#),
+            "PowerShell"
+        );
+        assert_eq!(display_name("powershell.exe"), "Windows PowerShell");
+        assert_eq!(display_name("  wsl"), "wsl");
+        assert_eq!(display_name(r"C:\tools\nu.exe --login"), "nu");
+        assert_eq!(display_name(""), "Rusty");
     }
 
     #[test]

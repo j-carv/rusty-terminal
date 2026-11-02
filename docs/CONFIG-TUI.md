@@ -38,7 +38,8 @@ Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
 }
 ```
 
-(O `shell/rusty-init.ps1` é de outro engenheiro: as linhas acima entram lá na integração.)
+Integrado no `shell/rusty-init.ps1` (M7): a função `rconfig` procura o `rusty-config.exe` no `PATH` e na pasta da instalação, e o
+manipulador do Enter vale também com o prompt transiente ligado. `RUSTY_NO_CONFIG=1` desliga os dois.
 
 ## O letreiro RUSTY
 
