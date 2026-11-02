@@ -12,7 +12,6 @@
 
 use super::chrome::palette::{Palette, RUSTY_DARK, RUSTY_LIGHT};
 use super::layout::Direction;
-use std::collections::BTreeMap;
 use std::fmt;
 
 /// Name of the default colour theme. `[colors] theme` falls back to it.
@@ -433,11 +432,76 @@ pub struct Config {
     /// `[clipboard]`.
     pub clipboard: Clipboard,
     /// `[keys]`: chord to action.
-    pub keys: BTreeMap<KeyChord, Action>,
+    pub keys: KeyMap,
     /// `[shell]`.
     pub shell: Shell,
     /// `[profile.<name>]` sections, in file order.
     pub profiles: Vec<Profile>,
+}
+
+/// The `[keys]` table: chord to action, kept sorted by chord. A sorted `Vec` rather than a
+/// `BTreeMap` because there are a few dozen entries, looked up once per key press, and the
+/// B-tree code for this pair of types weighed ~10 KiB in the binary.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyMap(Vec<(KeyChord, Action)>);
+
+impl KeyMap {
+    fn find(&self, chord: &KeyChord) -> Result<usize, usize> {
+        self.0.binary_search_by(|(c, _)| c.cmp(chord))
+    }
+
+    /// The action bound to `chord`.
+    pub fn get(&self, chord: &KeyChord) -> Option<&Action> {
+        self.find(chord).ok().map(|i| &self.0[i].1)
+    }
+
+    /// Whether `chord` is bound.
+    pub fn contains_key(&self, chord: &KeyChord) -> bool {
+        self.find(chord).is_ok()
+    }
+
+    /// Binds `chord`, returning the action it had.
+    pub fn insert(&mut self, chord: KeyChord, action: Action) -> Option<Action> {
+        match self.find(&chord) {
+            Ok(i) => Some(std::mem::replace(&mut self.0[i].1, action)),
+            Err(i) => {
+                self.0.insert(i, (chord, action));
+                None
+            }
+        }
+    }
+
+    /// Unbinds `chord`, returning the action it had.
+    pub fn remove(&mut self, chord: &KeyChord) -> Option<Action> {
+        self.find(chord).ok().map(|i| self.0.remove(i).1)
+    }
+
+    /// Number of bindings.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether nothing is bound.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Bindings in chord order.
+    pub fn iter(&self) -> impl Iterator<Item = (&KeyChord, &Action)> {
+        self.0.iter().map(|(c, a)| (c, a))
+    }
+}
+
+impl<'a> IntoIterator for &'a KeyMap {
+    type Item = (&'a KeyChord, &'a Action);
+    type IntoIter = std::iter::Map<
+        std::slice::Iter<'a, (KeyChord, Action)>,
+        fn(&'a (KeyChord, Action)) -> (&'a KeyChord, &'a Action),
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|(c, a)| (c, a))
+    }
 }
 
 impl Config {
@@ -561,11 +625,15 @@ pub fn reload(prev: &Config, text: &str) -> (Config, Vec<ConfigError>) {
     }
 }
 
-fn default_keys() -> BTreeMap<KeyChord, Action> {
-    DEFAULT_KEYS
-        .iter()
-        .filter_map(|(chord, action)| Some((parse_chord(chord).ok()?, parse_action(action).ok()?)))
-        .collect()
+fn default_keys() -> KeyMap {
+    // Inserting one by one: a later duplicate replaces the earlier one.
+    let mut keys = KeyMap::default();
+    for (chord, action) in DEFAULT_KEYS {
+        if let (Ok(chord), Ok(action)) = (parse_chord(chord), parse_action(action)) {
+            keys.insert(chord, action);
+        }
+    }
+    keys
 }
 
 /// Section the parser is in. It decides which keys are valid.
@@ -632,7 +700,7 @@ struct Parser {
     cfg: Config,
     section: Section,
     /// Colour overrides per `[themes.<name>]`.
-    themes: BTreeMap<String, ColorOverrides>,
+    themes: Vec<(String, ColorOverrides)>,
     /// Colour keys written directly under `[colors]`.
     colors: ColorOverrides,
     /// Line of the `[colors] theme` assignment, for the unknown-theme warning.
@@ -748,7 +816,16 @@ impl Parser {
                 Ok(())
             }
             Section::Colors => color_key(&mut self.colors, key, v),
-            Section::Theme(name) => color_key(self.themes.entry(name.clone()).or_default(), key, v),
+            Section::Theme(name) => {
+                let at = match self.themes.iter().position(|(n, _)| n == name) {
+                    Some(at) => at,
+                    None => {
+                        self.themes.push((name.clone(), ColorOverrides::default()));
+                        self.themes.len() - 1
+                    }
+                };
+                color_key(&mut self.themes[at].1, key, v)
+            }
             Section::Profile(name) => match self.profiles.iter_mut().find(|(p, _)| &p.name == name)
             {
                 Some((profile, _)) => profile_key(profile, key, v),
@@ -760,8 +837,8 @@ impl Parser {
 
     fn finish(mut self) -> (Config, Vec<ConfigError>) {
         let name = self.cfg.colors.theme.clone();
-        match self.themes.get(&name) {
-            Some(overrides) => overrides.apply_to(&mut self.cfg.colors),
+        match self.themes.iter().find(|(n, _)| *n == name) {
+            Some((_, overrides)) => overrides.apply_to(&mut self.cfg.colors),
             None => match builtin_theme(&name) {
                 Some(colors) => self.cfg.colors = colors,
                 None => {
@@ -869,7 +946,9 @@ enum Value {
     /// Bare word, such as `block`.
     Word(String),
     Int(i64),
-    Float(f64),
+    /// A decimal number: its value and its text, normalised (no leading or trailing zeros),
+    /// which is what error messages print.
+    Float(f64, String),
     Bool(bool),
     Color(Rgb),
 }
@@ -880,7 +959,7 @@ impl Value {
             Value::Text(_) => "a string",
             Value::Word(_) => "a word",
             Value::Int(_) => "an integer",
-            Value::Float(_) => "a number",
+            Value::Float(..) => "a number",
             Value::Bool(_) => "true or false",
             Value::Color(_) => "a color",
         }
@@ -948,12 +1027,77 @@ fn classify(token: &str) -> Result<Value, String> {
             .parse::<i64>()
             .map(Value::Int)
             .map_err(|_| format!("number `{token}` is out of range")),
-        _ if is_decimal(token) => token
-            .parse::<f64>()
-            .map(Value::Float)
-            .map_err(|e| e.to_string()),
+        _ if is_decimal(token) => Ok(Value::Float(parse_decimal(token), normalize_decimal(token))),
         _ => Ok(Value::Word(token.to_string())),
     }
+}
+
+/// Value of a `-?digits.digits` token. The first 15 significant digits are exact (an integer
+/// below 2^53 divided by an exactly representable power of ten is correctly rounded, so the
+/// result is the one `str::parse::<f64>` gives); later digits only round the 15th. This
+/// replaces the standard float parser, whose tables weigh ~25 KiB in the binary.
+fn parse_decimal(token: &str) -> f64 {
+    let (negative, body) = match token.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, token),
+    };
+    const LIMIT: u64 = 100_000_000_000_000;
+    let (mut mantissa, mut exp10, mut dot) = (0u64, 0i32, false);
+    let mut round_up = None;
+    for b in body.bytes() {
+        if b == b'.' {
+            dot = true;
+            continue;
+        }
+        let d = u64::from(b - b'0');
+        if mantissa < LIMIT {
+            mantissa = mantissa * 10 + d;
+            exp10 -= i32::from(dot);
+        } else {
+            round_up.get_or_insert(d >= 5);
+            exp10 += i32::from(!dot);
+        }
+    }
+    if round_up == Some(true) {
+        mantissa += 1;
+    }
+    let mut value = mantissa as f64;
+    // Powers of ten up to 10^22 are exact in an f64; beyond that the value is far outside any
+    // range a setting accepts, so the extra rounding is harmless.
+    let mut left = exp10.unsigned_abs();
+    while left > 0 {
+        let step = left.min(22);
+        let power = (0..step).fold(1.0f64, |p, _| p * 10.0);
+        value = if exp10 < 0 {
+            value / power
+        } else {
+            value * power
+        };
+        left -= step;
+    }
+    if negative {
+        -value
+    } else {
+        value
+    }
+}
+
+/// The token as `f64`'s `Display` would print it for ordinary inputs: no leading zeros and
+/// no trailing fractional zeros (`007.50` becomes `7.5`, `3.0` becomes `3`).
+fn normalize_decimal(token: &str) -> String {
+    let (sign, body) = match token.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", token),
+    };
+    let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
+    let whole = whole.trim_start_matches('0');
+    let fraction = fraction.trim_end_matches('0');
+    let mut text = format!("{sign}{}", if whole.is_empty() { "0" } else { whole });
+    if !fraction.is_empty() {
+        text.push('.');
+        text.push_str(fraction);
+    }
+    text
 }
 
 fn all_digits(text: &str) -> bool {
@@ -982,10 +1126,14 @@ fn parse_color(token: &str) -> Result<Rgb, String> {
     Ok(Rgb::new(channel(0)?, channel(2)?, channel(4)?))
 }
 
+// `mismatch` and the `want_*` helpers stay out of line: each is called from dozens of key
+// arms, and inlining their error paths (`format!`, `String`) cost ~3 KiB of binary.
+#[inline(never)]
 fn mismatch(expected: &str, found: &Value) -> Problem {
     Problem::Invalid(format!("expected {expected}, found {}", found.kind()))
 }
 
+#[inline(never)]
 fn want_text(v: &Value) -> Result<String, Problem> {
     match v {
         Value::Text(s) | Value::Word(s) => Ok(s.clone()),
@@ -993,6 +1141,7 @@ fn want_text(v: &Value) -> Result<String, Problem> {
     }
 }
 
+#[inline(never)]
 fn want_int(v: &Value, lo: i64, hi: i64) -> Result<u32, Problem> {
     let Value::Int(n) = v else {
         return Err(mismatch("an integer", v));
@@ -1003,18 +1152,23 @@ fn want_int(v: &Value, lo: i64, hi: i64) -> Result<u32, Problem> {
     u32::try_from(*n).map_err(|e| Problem::Invalid(e.to_string()))
 }
 
-fn want_float(v: &Value, lo: f64, hi: f64) -> Result<f32, Problem> {
-    let x = match v {
-        Value::Int(n) => *n as f64,
-        Value::Float(x) => *x,
+/// The bounds are whole numbers so that messages never need float formatting (the standard
+/// `f64` `Display` weighs ~30 KiB in the binary).
+fn want_float(v: &Value, lo: i32, hi: i32) -> Result<f32, Problem> {
+    let (x, text) = match v {
+        Value::Int(n) => (*n as f64, n.to_string()),
+        Value::Float(x, text) => (*x, text.clone()),
         _ => return Err(mismatch("a number", v)),
     };
-    if !(lo..=hi).contains(&x) {
-        return Err(Problem::Invalid(format!("{x} is out of range {lo}..={hi}")));
+    if !(f64::from(lo)..=f64::from(hi)).contains(&x) {
+        return Err(Problem::Invalid(format!(
+            "{text} is out of range {lo}..={hi}"
+        )));
     }
     Ok(x as f32)
 }
 
+#[inline(never)]
 fn want_bool(v: &Value) -> Result<bool, Problem> {
     match v {
         Value::Bool(b) => Ok(*b),
@@ -1033,7 +1187,7 @@ fn font_key(font: &mut Font, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "family" => font.family = want_text(v)?,
         "fallback" => font.fallback = want_text(v)?,
-        "size" => font.size = want_float(v, 4.0, 100.0)?,
+        "size" => font.size = want_float(v, 4, 100)?,
         "builtin_glyphs" => font.builtin_glyphs = want_bool(v)?,
         _ => return Err(Problem::Unknown),
     }
@@ -1145,7 +1299,7 @@ fn profile_key(profile: &mut Profile, key: &str, v: &Value) -> Result<(), Proble
 }
 
 /// `[keys]`: `chord = action`, or `chord = none` to drop a default binding.
-fn binding(keys: &mut BTreeMap<KeyChord, Action>, key: &str, v: &Value) -> Result<(), Problem> {
+fn binding(keys: &mut KeyMap, key: &str, v: &Value) -> Result<(), Problem> {
     let chord = parse_chord(key).map_err(Problem::Invalid)?;
     let name = want_text(v)?;
     if name == "none" {
@@ -1965,6 +2119,131 @@ title = "PS 7"
         assert_eq!(warnings.len(), 1);
         assert!(!warnings[0].is_error());
         assert_eq!(warnings[0].line, 1);
+    }
+
+    /// The hand-written decimal parser replaces `str::parse::<f64>`: it must agree bit for bit
+    /// on everything up to 15 significant digits, and stay within an ulp or two beyond that.
+    #[test]
+    fn decimal_parser_matches_the_standard_one() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for case in 0..20_000 {
+            let digits = 1 + (next() % 15) as usize;
+            let whole_len = (next() % (digits as u64 + 1)) as usize;
+            let mut token = String::new();
+            if next() % 4 == 0 {
+                token.push('-');
+            }
+            for i in 0..digits {
+                if i == whole_len.max(1) {
+                    token.push('.');
+                }
+                token.push(char::from(b'0' + (next() % 10) as u8));
+            }
+            let want: f64 = token.parse().unwrap();
+            assert_eq!(
+                parse_decimal(&token).to_bits(),
+                want.to_bits(),
+                "{case}: {token}"
+            );
+        }
+        for token in ["0.5", "-0.0", "4.0", "99.999999999999", "0.000001"] {
+            if is_decimal(token) {
+                let want: f64 = token.parse().unwrap();
+                assert_eq!(parse_decimal(token).to_bits(), want.to_bits(), "{token}");
+            }
+        }
+        // Longer tokens: never off by more than a relative 1e-14.
+        for token in [
+            "12.3456789012345678901",
+            "3.99999999999999999999",
+            "123456789012345678901234.5",
+            "0.0000000000000000000000000001",
+        ] {
+            let want: f64 = token.parse().unwrap();
+            let got = parse_decimal(token);
+            assert!(
+                (got - want).abs() <= want.abs() * 1e-14,
+                "{token}: {got} vs {want}"
+            );
+        }
+        assert_eq!(parse_decimal("3.99999999999999999999"), 4.0);
+    }
+
+    #[test]
+    fn decimal_text_is_normalised_like_float_display() {
+        for (token, text) in [
+            ("007.50", "7.5"),
+            ("3.0", "3"),
+            ("-0.0", "-0"),
+            ("0.25", "0.25"),
+            ("-12.340", "-12.34"),
+            ("0.000001", "0.000001"),
+        ] {
+            assert_eq!(normalize_decimal(token), text, "{token}");
+            assert_eq!(
+                normalize_decimal(token),
+                parse_decimal(token).to_string(),
+                "{token}"
+            );
+        }
+    }
+
+    #[test]
+    fn float_out_of_range_message_names_the_value_and_the_range() {
+        let message = |text: &str| first_error(text).message;
+        assert_eq!(
+            message("[font]\nsize = 3.50\n"),
+            "`size`: 3.5 is out of range 4..=100"
+        );
+        assert_eq!(
+            message("[font]\nsize = 100.25\n"),
+            "`size`: 100.25 is out of range 4..=100"
+        );
+        assert_eq!(
+            message("[font]\nsize = -0.0\n"),
+            "`size`: -0 is out of range 4..=100"
+        );
+        assert_eq!(
+            message("[font]\nsize = 101\n"),
+            "`size`: 101 is out of range 4..=100"
+        );
+    }
+
+    #[test]
+    fn key_map_behaves_like_a_sorted_map() {
+        let mut map = KeyMap::default();
+        assert!(map.is_empty());
+        let chords = ["ctrl+t", "f5", "alt+left", "ctrl+shift+c", "f1"].map(chord);
+        for (i, c) in chords.iter().enumerate() {
+            let action = if i % 2 == 0 {
+                Action::Copy
+            } else {
+                Action::Paste
+            };
+            assert_eq!(map.insert(*c, action), None);
+        }
+        assert_eq!(map.len(), 5);
+        assert_eq!(map.insert(chords[1], Action::Copy), Some(Action::Paste));
+        assert_eq!(map.get(&chords[1]), Some(&Action::Copy));
+        assert!(map.contains_key(&chords[3]));
+        // Iteration is in chord order, whatever the insertion order was.
+        let order: Vec<KeyChord> = map.iter().map(|(c, _)| *c).collect();
+        let mut sorted = chords.to_vec();
+        sorted.sort();
+        assert_eq!(order, sorted);
+        assert_eq!((&map).into_iter().count(), 5);
+        assert_eq!(map.remove(&chords[3]), Some(Action::Paste));
+        assert_eq!(map.remove(&chords[3]), None);
+        assert!(!map.contains_key(&chords[3]));
+        assert_eq!(map.get(&chords[3]), None);
+        assert_eq!(map.len(), 4);
+        assert_eq!(map.clone(), map);
     }
 
     #[test]

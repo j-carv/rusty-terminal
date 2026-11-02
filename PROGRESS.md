@@ -273,6 +273,110 @@ Feito fora da ordem (parser + grid + scrollback, sem tocar na janela). Arquivos:
 - Alocações por caractere: não havia (o scrollback aloca uma vez por bloco); `ClusterTable::intern` aloca `String` por combinação nova (raro).
 - Proposta para a camada da janela (não implementado, `src/platform/` não é meu): `FEED_BUDGET` de 256 KiB por mensagem equivale a ~1 ms de núcleo a 250 MB/s (antes ~6 ms a 42 MB/s), então o orçamento pode subir (1 MiB ≈ 4 ms, ainda abaixo de um quadro) sem prejudicar a latência de teclado/pintura, e `Session::feed` pode receber o chunk inteiro sem partir. O custo de `dirty_rows()`+`clear_dirty()` por mensagem é desprezível (< 50 ns); o gargalo de `type` de 100 MB passa a ser a leitura do ConPTY e a pintura GDI (M12), não o núcleo: 100 MB em 0,42 s só no núcleo.
 
+## Passe de tamanho do binário
+
+Pedido: `rterm.exe` (release, `x86_64-pc-windows-gnu`) estava em **958 464 bytes** para um limite duro de 1 048 576, e vêm aí splits, UI de
+busca e UI de integração com o shell. Meta: folga confortável (~800 KB) **sem perder a vazão do M11 parte A**. Arquivos: `res/*.ico`,
+`scripts/icon/gen_icon.rs`, `src/core/{config,glyphs,chan,mod}.rs`, `scripts/check-size.sh`, `docs/ENVIRONMENT.md`. Commits SZ.1 a SZ.4.
+
+**Resultado:** 958 464 (8af174e) -> **867 328** (-91 136, -9,5%) com o que está commitado, e **835 584** (-122 880, -12,8%) com a troca de uma linha em
+`src/platform/pty.rs` descrita abaixo (verificada com o gate inteiro, mas não commitada: `platform/` não é meu). Vazão do núcleo idêntica
+(mesmas instruções no callgrind, 4 cargas, e MB/s dentro do ruído; tabela abaixo). Todos os testes e goldens iguais.
+**Depois do rebase sobre o M8 (splits, a6d7bed):** o M8 sozinho levou o `.exe` de 958 464 para **1 004 032** (`platform::window` 73 -> 103 KB), a 44 KB do limite duro;
+com o passe fica em **912 896** (o mesmo -91 136) e em **879 616** com o `use` de `pty.rs`. Faltam só 8,7 KB para o aviso de 900 KiB do `check-size.sh` no tip + passe sem o `use` (ele some com o `use`).
+As tabelas abaixo são da árvore anterior ao M8 (8af174e + passe), mas os deltas valem igual.
+
+**Como medi.** `CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR=<outro> cargo build --release --target x86_64-pc-windows-gnu -p rterm
+--bin rterm`, depois `x86_64-w64-mingw32-nm -C -S --size-sort` (tamanhos por símbolo) e `objdump -h` (seções), agrupando por prefixo do nome
+demangled. Cada mudança foi medida sozinha com o `.exe` stripped (o tamanho dos `.exe` anda em passos de 512 bytes, o alinhamento de arquivo).
+Instruções por carga com `valgrind --tool=callgrind` (2 MiB por carga, `THROUGHPUT_ONLY`).
+
+**Onde iam os bytes** (8af174e; `.text` 690 616, `.rdata` 85 576, `.rsrc` 133 956, `.pdata`+`.xdata` 31 452, `.idata` 8 304, resto ~7 000):
+
+| Contribuinte | Antes | Depois | Observação |
+| --- | --- | --- | --- |
+| `.rsrc`: dois ícones (PNG 256 px + 5 DIBs cada) | 133 956 | 118 304 | SZ.1: deflate ótimo no gerador, pixels idênticos |
+| std: backtrace do hook de pânico (gimli, addr2line, rustc-demangle, `backtrace_rs::symbolize`) | 139 488 (20% do `.text`) | 139 389 | alcançado por `default_hook` -> `backtrace::print`; **não dá para podar no stable** (ver abaixo) |
+| `rterm::platform::window` (WndProc, mouse, abas) | 73 216 | 73 216 | de outro dono |
+| `rterm::platform::render` (GDI, `paint_builtin`, abas) | 49 424 | 49 488 | idem |
+| `rterm::core::grid` | 50 672 | 50 688 | quente, não mexi |
+| `rterm::core::config` (inclui B-tree e sort instanciados para `KeyChord`) | 60 256 | 31 328 | SZ.2 |
+| `rterm::(root)`: `main`, `headless`, `run_window` | 40 640 | 40 656 | `src/main.rs` não é meu (tem o núcleo inlinado) |
+| `core::fmt`/`Debug`/`Display` | 37 552 | 23 755 | o `Display` de `f64` (Grisu/Dragon) saiu |
+| `std::sync::mpsc` para `Vec<u8>` (array + lista + zero, waker, contexto) | ~26 000 | ~26 000 | **troca de uma linha em `platform/pty.rs`: -31,7 KB** |
+| `.rdata`: tabelas de `f64` (potências de 5, flt2dec) | 23 300 | 0 | SZ.2 |
+| `rterm::platform::shell` / `pty` / demais | 24 096 / 13 552 / ~11 600 | iguais | |
+| `core::vt` / `scrollback` / `glyphs` / `selection` | 15 968 / 13 090 / 10 816 / 10 384 | iguais (glyphs -6 KB do sort) | |
+| `std::path`/`fs`/`env`/`wtf8` | 19 600 | 19 600 | `Path::join` etc. são necessários |
+| `hashbrown` (HashMap de `u32`, `char`, `String`, `Style`) | ~14 900 | ~14 900 | 3 mapas em `platform/` + 2 no núcleo |
+| `.rdata`: tabelas Unicode da core (`grapheme_extend`, `white_space`) | ~14 000 | ~14 000 | puxadas pelo `Debug` de `str`/`char` (pânico de fatiamento, `io::Error`) |
+| `core::settings` e código só do `rusty-config` | 0 | 0 | já eram podados pelo LTO (`nm | grep settings` só acha `platform::spawn::settings_args`) |
+
+**O que mudou** (tamanho do `.exe` com cada item isolado; vazão não afetada porque nenhum está no caminho quente):
+- **SZ.1 ícones, -15,7 KB.** O IDAT de 256 px usava LZ77 guloso + um bloco Huffman, ~10% acima do zlib -9. O gerador agora faz parse ótimo por custo
+  (12 passadas estilo zopfli, 2048 candidatos por posição, custos de entropia da passada anterior): `rterm-rusted.ico` 68 058 -> 60 108,
+  `rterm-forged.ico` 63 108 -> 55 403. Conferido com o zlib do Python: dados IDAT decodificados byte a byte iguais (mesmas linhas filtradas),
+  CRCs/adler32 certos, e os 5 DIBs de 16 a 48 px não mudaram um byte. Testes novos no gerador (ida e volta do deflate com um inflate de teste; IDAT
+  de um PNG real). Dividir em vários blocos Huffman foi testado e ganha < 10 bytes; filtros por entropia/Paeth fixo ficam pior que a soma de
+  resíduos. Instruções do cabeçalho do gerador agora com `--edition 2021` (os testes usam `try_into`).
+- **SZ.2 config, -57 KB** (itens medidos um a um): `f64` Display + `str::parse::<f64>` -35,8 KB (`parse_decimal` exato até 15 dígitos, igual bit a bit à std
+  com teste diferencial de 20 000 casos; a mensagem de faixa imprime o texto normalizado do token e `want_float` recebe limites inteiros; **única mudança
+  observável: com mais de 17 dígitos significativos o número impresso na mensagem de erro é o texto digitado, não o `f64` arredondado**); `BTreeMap` -> `KeyMap`
+  (Vec ordenado, mesma API) e `[themes.*]` em `Vec` -15,4 KB; `default_keys()` sem `collect` (o sort estável do `from_iter`) e `fill_poly` com insertion sort
+  (`xs` tem poucos elementos) -6,1 KB; `want_text`/`want_int`/`want_bool`/`mismatch` fora de linha -3,5 KB (as outras `*_key` testadas não mudavam nada).
+- **SZ.3/SZ.4 `core::chan`.** Canal MPSC com `Mutex<VecDeque>` + `Condvar`, mesmos nomes de `std::sync::mpsc` (`channel`, `Sender::send`, `Receiver::{recv,
+  try_recv, recv_timeout}`) e os tipos de erro **reexportados da std**, então só o `use` de `platform/pty.rs` muda (`tests/*.rs`, `window.rs`, `tabs.rs`,
+  `screenshot.rs` e `main.rs` casam `std::sync::mpsc::*Error` e continuam compilando). Aplicando essa única linha: `scripts/verify.sh` PASS (PTY/ConPTY sob Wine,
+  `check-ram` net 5584 KB), `rterm.exe` 867 328 -> 835 584. **Proposta para `src/platform/pty.rs` (não aplicada):**
+  `use std::sync::mpsc::{self, Receiver, RecvTimeoutError};` -> `use crate::core::chan::{self as mpsc, Receiver, RecvTimeoutError};`. A thread leitora manda
+  um chunk inteiro por vez, então o lock é pego uma vez por chunk.
+- `scripts/check-size.sh` avisa (sem falhar) acima de 900 KiB; o limite duro continua 1 048 576.
+
+**Vazão** (`cargo test --release --test throughput -- --ignored --nocapture --test-threads=1`, melhor de 5, várias rodadas, intercaladas base/depois; o ruído é ~±3%):
+
+| Carga | Base 8af174e (MB/s) | Depois (SZ.4) | callgrind (instruções) base -> depois |
+| --- | --- | --- | --- |
+| a) ASCII + CRLF | 245 a 253 | 241 a 251 | 140 771 660 -> 140 771 745 |
+| b) SGR pesado | 125 a 127 | 121 a 126 | 282 318 967 -> 282 318 996 |
+| c) Unicode | 147 a 149 | 141 a 145 | 246 555 339 -> 246 555 518 |
+| d) TUI | 247 a 254 | 243 a 252 | 290 824 731 -> 290 824 424 |
+
+O código quente é o mesmo (instruções iguais até a 7ª casa); as diferenças de MB/s são alinhamento/ruído da máquina compartilhada.
+
+**Medido e descartado** (o que o próximo engenheiro não precisa repetir):
+- **`opt-level`** (árvore atual): `"z"` 698 880; `"s"` 754 688; `2` 867 328 (`rterm.exe` sem o `use` de `pty.rs`). `"s"` custa -16% a -25% de vazão (a 206, b 106, c 125, d 185
+  MB/s, instruções +10% a +19%); `1` é maior (872 960) **e** mais lento (196/98/126/168). Fica `2`. A diferença `2` -> `"s"` cresceu de 80 KB (M11) para 112 KB conforme o código cresceu: a maior parte
+  está em `platform/`, `config` e `main`, que não são caminho quente.
+- **`"s"` + `#[inline(always)]` nos helpers quentes** (a pista mais promissora, não commitada): o callgrind mostra que a perda do `"s"` vem de funções pequenas que ele deixa de inlinar
+  (`mark_dirty_range`, `clear_fragment`, `maybe_collect_garbage`, `fix_wide`, `push_utf8`, `write_varint`, `joins_previous`, `sync_pen`, `char_width`, `push_group`, `group`,
+  `commit_param`, `param`, `raw`, `finish_params`, `arg`: +10% a +19% de instruções). Com `#[inline(always)]` nessas 16 e `mark_dirty_range` por palavra (testado contra a definição linha a linha),
+  `"s"` dá 791 552 contra 914 944 do `2` com as mesmas anotações (-123 KB) e instruções +12% (a), +5% (b), 0% (c), +3% (d), mas MB/s a 224 (-11%), b 119 (-6%), c 155 (+5%), d 219 (-13%): o `.exe` cai
+  ~13% e ainda sobra uma perda de vazão acima de 10% em duas cargas. Em d o callgrind (instruções, previsões de desvio, cache) é praticamente igual ao do `2` e mesmo assim o tempo é 13% pior; não
+  consegui identificar o ciclo extra sem `perf` (sampling com gdb ficou ralo demais). Próximo passo para quem quiser: contadores de hardware no Windows/Linux real, e `#[inline(always)]` em
+  `StyleTable::intern`/`FastMap::get`, `Vec<u8>::extend_from_slice` em `scrollback::emit` (trocar por `reserve` + cópia) e `Scrollback::push`.
+- **Dividir em crates** (núcleo quente `rterm-engine` em `opt-level = 2`, o resto em `"s"`): protótipo em cópia (selection/search/snapshot precisam ir junto, por `impl Grid` e campos privados; vt, grid,
+  scrollback, style, width, input não dependem de config). Com `lto = true` o `.exe` ficou em 777 728, mas o LTO total re-otimiza tudo no nível do crate final e a carga a caiu para 215 MB/s (-14%,
+  `Scrollback::push` voltou às 62 M de instruções do `"s"`); com `lto = "thin"` 821 248 e a = 205 (-19%); sem LTO o `.exe` fica em 1 506 816. Além disso `[dependencies]` deixaria de estar vazio
+  (regra do projeto). Não vale.
+- **`-C llvm-args=-inline-threshold=N`** (só dá por `RUSTFLAGS`; o perfil do Cargo não tem `rustflags` no stable e o `verify.sh` exporta `RUSTFLAGS` e anula `.cargo/config.toml`):
+  N=100 -> 828 416 (-39 KB) com a 245, b 119, c 137, d 237 MB/s (-3% a -7%); N=50 -> 893 952 de 958 464 no código antigo (-64 KB) e -7% a -14%. Opção para quem aceitar perder alguns % de vazão.
+- **`-C force-unwind-tables=no`**: o rustc recusa neste alvo ("target requires unwind tables"). `.pdata`+`.xdata` (30,6 KB) ficam.
+- **backtrace da std (139 KB = 22% do `.text`)**: só sai com `-Zbuild-std` + `panic_immediate_abort` (nightly + `rust-src`, que não está instalado) ou com um alvo `msvc`/`gnullvm`. No stable não
+  há como podar: `std::panicking::default_hook` o referencia sempre, e `#[panic_handler]` próprio só existe em `no_std`.
+- **Tabelas de largura em varint** (`width_table.rs`): -2 KB líquidos (tabelas -2,9 KB, decodificador + índice das planas altas +1 KB); revertido, não paga a complexidade.
+- **Ícones de 16 a 48 px como PNG em vez de DIB** (medido com zlib: 19 192 -> 8 600 bytes por ícone, ~-21 KB nos dois): **não aplicado**; PNG em frames < 256 px
+  só é garantido do Vista em diante e não tenho como validar no Windows real. Se aceitarem, é um `if` no `gen_icon.rs` (`png()` em vez de `dib()`) e rodar `tests/resources.rs` sob Wine (não testei).
+
+**Propostas para `src/platform/**` e `src/main.rs`** (não são meus; a primeira está medida, as demais são estimativas):
+1. `platform/pty.rs`: o `use` acima, **-31,7 KB** (verificado com o gate).
+2. `HashMap<u32, Parked>`, `HashMap<u32, TabInfo>` (`window.rs`) e `HashMap<char, (Vec<Rect>, u8)>` (`glyphs_gdi.rs`) instanciam o hashbrown três vezes (`reserve_rehash` ~0,8 a 2 KB cada, mais
+   inserir/remover): com poucas abas, `Vec<(u32, T)>` com busca linear deve render uns 4 a 6 KB.
+3. `std::path::Path::join` (3,5 KB) e `get_long_path`/`Components` vêm de `shell.rs`, `spawn.rs`, `window.rs` e `main.rs`; só diminuem se o número de `join` diminuir (montar caminhos
+   como `String` onde der).
+4. `src/main.rs`: `headless` (19 KB) e `main` (15 KB) são os maiores símbolos do crate raiz; não os investiguei a fundo (o que há dentro é sobretudo `Session`/PTY/`Terminal` inlinados, não código só dos modos
+   de teste, que o `check-ram` e os testes usam no `.exe` de release).
+5. `platform::window` + `platform::render` somam 122 KB de código de evento/pintura que não é caminho quente: é onde o `"s"` ajudaria, o que só seria possível com duas crates (descartado acima).
+
 ## M14 — QoL do shell (rusty-prompt, integração PowerShell)
 
 Pedido do usuário: qualidade de vida no estilo Oh My Posh (prompt bonito, informativo e rápido; PowerShell polido), feito por nós,

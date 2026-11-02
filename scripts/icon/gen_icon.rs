@@ -2,9 +2,9 @@
 //! prompt in the Rusty Dark palette; no logo, letter or animal of any other product). Std only, no external tools. The output is committed, so builds never run it.
 //!
 //! ```text
-//! rustc -O scripts/icon/gen_icon.rs -o /tmp/gen_icon
+//! rustc --edition 2021 -O scripts/icon/gen_icon.rs -o /tmp/gen_icon
 //! /tmp/gen_icon <a|b|c> <out.ico> [preview.png] [sheet.png]
-//! rustc --test scripts/icon/gen_icon.rs -o /tmp/gen_icon_test && /tmp/gen_icon_test
+//! rustc --edition 2021 --test scripts/icon/gen_icon.rs -o /tmp/gen_icon_test && /tmp/gen_icon_test
 //! ```
 //!
 //! Variants (committed: `a` = `res/rterm-rusted.ico`, the default, group 1; `b` = `res/rterm-forged.ico`, group 2):
@@ -19,7 +19,9 @@
 //! streaks, never per-pixel noise) and is faded out below 48 px, where only the plate colour
 //! and a bold prompt remain; the prompt geometry of the 16..32 px sizes is snapped to the pixel
 //! grid so its strokes are crisp. 16..48 px are stored as 32-bit DIBs, 256 px as a PNG whose
-//! IDAT uses adaptive row filters and an LZ77 + dynamic-Huffman deflate written here.
+//! IDAT uses adaptive row filters and a deflate written here: cost-based optimal LZ77 parsing
+//! (a few refinement passes, in the spirit of zopfli) + one dynamic-Huffman block. The PNG is
+//! ~12% smaller than a greedy parse, which matters because both icons are embedded in rterm.exe.
 
 use std::env;
 use std::fs;
@@ -622,7 +624,7 @@ fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Deflate: greedy LZ77 + one dynamic-Huffman block
+// Deflate: optimal LZ77 parse + one dynamic-Huffman block
 
 /// LSB-first bit writer as used by deflate.
 struct Bits {
@@ -675,55 +677,165 @@ enum Token {
     Match { len: u16, dist: u16 },
 }
 
-fn lz77(data: &[u8]) -> Vec<Token> {
-    const HASH_BITS: u32 = 15;
+fn len_index(len: u16) -> usize {
+    LEN_BASE.partition_point(|&b| b <= len) - 1
+}
+
+fn dist_index(dist: u16) -> usize {
+    DIST_BASE.partition_point(|&b| b <= dist) - 1
+}
+
+const HASH_BITS: u32 = 15;
+/// Candidates examined per position when searching for matches.
+const CHAIN: usize = 2048;
+
+fn hash3(data: &[u8], i: usize) -> usize {
+    let v = (data[i] as u32) << 16 | (data[i + 1] as u32) << 8 | data[i + 2] as u32;
+    (v.wrapping_mul(0x9E37_79B1) >> (32 - HASH_BITS)) as usize
+}
+
+/// For every position, the useful matches as `(length, distance)` with increasing length: each
+/// entry is the nearest distance that reaches that length, so it covers all shorter lengths
+/// down to the previous entry's length + 1 (and 3 for the first).
+fn find_matches(data: &[u8]) -> Vec<Vec<(u16, u16)>> {
     let mut head = vec![usize::MAX; 1 << HASH_BITS];
     let mut prev = vec![usize::MAX; data.len()];
-    let hash = |i: usize| -> usize {
-        let v = (data[i] as u32) << 16 | (data[i + 1] as u32) << 8 | data[i + 2] as u32;
-        (v.wrapping_mul(0x9E37_79B1) >> (32 - HASH_BITS)) as usize
-    };
+    let mut all = vec![Vec::new(); data.len()];
+    for i in 0..data.len().saturating_sub(2) {
+        let h = hash3(data, i);
+        let max = (data.len() - i).min(258);
+        let (mut cand, mut tries, mut best) = (head[h], CHAIN, 2usize);
+        while cand != usize::MAX && i - cand <= 32768 && tries > 0 {
+            let mut l = 0;
+            while l < max && data[cand + l] == data[i + l] {
+                l += 1;
+            }
+            if l > best {
+                best = l;
+                all[i].push((l as u16, (i - cand) as u16));
+                if l == max {
+                    break;
+                }
+            }
+            cand = prev[cand];
+            tries -= 1;
+        }
+        prev[i] = head[h];
+        head[h] = i;
+    }
+    all
+}
+
+/// Bit costs of the literal/length and distance alphabets, from symbol counts (add-half
+/// smoothing so symbols unseen so far stay available to the next pass).
+struct Costs {
+    lit: Vec<f32>,
+    dist: Vec<f32>,
+}
+
+impl Costs {
+    fn from_tokens(tokens: &[Token]) -> Costs {
+        let mut lit = vec![0f32; 286];
+        let mut dist = vec![0f32; 30];
+        lit[256] = 1.0;
+        for t in tokens {
+            match *t {
+                Token::Lit(b) => lit[b as usize] += 1.0,
+                Token::Match { len, dist: d } => {
+                    lit[257 + len_index(len)] += 1.0;
+                    dist[dist_index(d)] += 1.0;
+                }
+            }
+        }
+        let bits = |counts: &mut Vec<f32>| {
+            let total: f32 = counts.iter().map(|c| c + 0.5).sum();
+            for c in counts.iter_mut() {
+                *c = (total / (*c + 0.5)).log2();
+            }
+        };
+        bits(&mut lit);
+        bits(&mut dist);
+        Costs { lit, dist }
+    }
+}
+
+/// Cheapest parse for the given costs (shortest path over positions).
+fn optimal_parse(data: &[u8], matches: &[Vec<(u16, u16)>], costs: &Costs) -> Vec<Token> {
+    let n = data.len();
+    let mut cost = vec![f32::INFINITY; n + 1];
+    // Step taken to reach each position: (length, distance), length 1 = literal.
+    let mut from = vec![(1u16, 0u16); n + 1];
+    cost[0] = 0.0;
+    for i in 0..n {
+        let here = cost[i];
+        let lit = here + costs.lit[data[i] as usize];
+        if lit < cost[i + 1] {
+            cost[i + 1] = lit;
+            from[i + 1] = (1, 0);
+        }
+        let mut first = 3usize;
+        for &(top, d) in &matches[i] {
+            let dist_cost = here + costs.dist[dist_index(d)] + DIST_EXTRA[dist_index(d)] as f32;
+            for len in first..=top as usize {
+                let li = len_index(len as u16);
+                let c = dist_cost + costs.lit[257 + li] + LEN_EXTRA[li] as f32;
+                if c < cost[i + len] {
+                    cost[i + len] = c;
+                    from[i + len] = (len as u16, d);
+                }
+            }
+            first = top as usize + 1;
+        }
+    }
+    let mut tokens = Vec::new();
+    let mut at = n;
+    while at > 0 {
+        let (len, d) = from[at];
+        if len == 1 {
+            tokens.push(Token::Lit(data[at - 1]));
+            at -= 1;
+        } else {
+            tokens.push(Token::Match { len, dist: d });
+            at -= len as usize;
+        }
+    }
+    tokens.reverse();
+    tokens
+}
+
+/// Greedy first parse, then repeated cost-based parses fed by the previous result's symbol
+/// statistics; the smallest encoded block wins.
+fn best_parse(data: &[u8]) -> Vec<Token> {
+    let matches = find_matches(data);
+    // Seed: take the longest match at every position, skipping what it covers.
     let mut tokens = Vec::new();
     let mut i = 0;
     while i < data.len() {
-        let (mut best_len, mut best_dist) = (0usize, 0usize);
-        if i + 3 <= data.len() {
-            let max = (data.len() - i).min(258);
-            let mut cand = head[hash(i)];
-            let mut tries = 64;
-            while cand != usize::MAX && i - cand <= 32768 && tries > 0 {
-                let mut l = 0;
-                while l < max && data[cand + l] == data[i + l] {
-                    l += 1;
-                }
-                if l > best_len {
-                    (best_len, best_dist) = (l, i - cand);
-                }
-                cand = prev[cand];
-                tries -= 1;
+        match matches[i].last() {
+            Some(&(len, dist)) => {
+                tokens.push(Token::Match { len, dist });
+                i += len as usize;
+            }
+            None => {
+                tokens.push(Token::Lit(data[i]));
+                i += 1;
             }
         }
-        let step = if best_len >= 3 {
-            tokens.push(Token::Match {
-                len: best_len as u16,
-                dist: best_dist as u16,
-            });
-            best_len
-        } else {
-            tokens.push(Token::Lit(data[i]));
-            1
-        };
-        for k in i..i + step {
-            if k + 3 <= data.len() {
-                let h = hash(k);
-                prev[k] = head[h];
-                head[h] = k;
-            }
-        }
-        i += step;
     }
-    tokens
+    let mut best = encode_block(&tokens);
+    let mut best_tokens = tokens.clone();
+    for _ in 0..PASSES {
+        tokens = optimal_parse(data, &matches, &Costs::from_tokens(&tokens));
+        let block = encode_block(&tokens);
+        if block.len() < best.len() {
+            best = block;
+            best_tokens = tokens.clone();
+        }
+    }
+    best_tokens
 }
+
+const PASSES: usize = 12;
 
 /// Huffman code lengths (at most `limit` bits) for `freq`. Always gives at least two symbols a
 /// code so that every alphabet is a valid prefix code.
@@ -867,16 +979,32 @@ fn rle_lengths(lens: &[u8]) -> Vec<(usize, u32, u32)> {
 }
 
 fn deflate(data: &[u8]) -> Vec<u8> {
-    let tokens = lz77(data);
+    encode_block(&best_parse(data))
+}
+
+/// One final dynamic-Huffman block holding `tokens` (splitting into several blocks with their
+/// own tables was tried and saved under 10 bytes).
+fn encode_block(tokens: &[Token]) -> Vec<u8> {
+    let mut bits = Bits {
+        out: Vec::new(),
+        acc: 0,
+        n: 0,
+    };
+    write_block(&mut bits, tokens, true);
+    bits.put(0, 7); // flush: pads the last byte with zeros
+    bits.out
+}
+
+fn write_block(bits: &mut Bits, tokens: &[Token], last: bool) {
     let mut lit_freq = vec![0u32; 286];
     let mut dist_freq = vec![0u32; 30];
     lit_freq[256] = 1;
-    for t in &tokens {
+    for t in tokens {
         match *t {
             Token::Lit(b) => lit_freq[b as usize] += 1,
             Token::Match { len, dist } => {
-                lit_freq[257 + LEN_BASE.iter().rposition(|&b| b <= len).unwrap()] += 1;
-                dist_freq[DIST_BASE.iter().rposition(|&b| b <= dist).unwrap()] += 1;
+                lit_freq[257 + len_index(len)] += 1;
+                dist_freq[dist_index(dist)] += 1;
             }
         }
     }
@@ -902,12 +1030,7 @@ fn deflate(data: &[u8]) -> Vec<u8> {
         .max(3)
         + 1;
 
-    let mut bits = Bits {
-        out: Vec::new(),
-        acc: 0,
-        n: 0,
-    };
-    bits.put(1, 1); // BFINAL
+    bits.put(last as u32, 1); // BFINAL
     bits.put(2, 2); // BTYPE = dynamic Huffman
     bits.put((hlit - 257) as u32, 5);
     bits.put((hdist - 1) as u32, 5);
@@ -919,22 +1042,20 @@ fn deflate(data: &[u8]) -> Vec<u8> {
         bits.put_code(cl_codes[s], cl_lens[s] as u32);
         bits.put(extra, nbits);
     }
-    for t in &tokens {
+    for t in tokens {
         match *t {
             Token::Lit(b) => bits.put_code(lit_codes[b as usize], lit_lens[b as usize] as u32),
             Token::Match { len, dist } => {
-                let li = LEN_BASE.iter().rposition(|&b| b <= len).unwrap();
+                let li = len_index(len);
                 bits.put_code(lit_codes[257 + li], lit_lens[257 + li] as u32);
                 bits.put((len - LEN_BASE[li]) as u32, LEN_EXTRA[li] as u32);
-                let di = DIST_BASE.iter().rposition(|&b| b <= dist).unwrap();
+                let di = dist_index(dist);
                 bits.put_code(dist_codes[di], dist_lens[di] as u32);
                 bits.put((dist - DIST_BASE[di]) as u32, DIST_EXTRA[di] as u32);
             }
         }
     }
     bits.put_code(lit_codes[256], lit_lens[256] as u32);
-    bits.put(0, 7); // flush: pads the last byte with zeros
-    bits.out
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1022,6 +1143,105 @@ mod tests {
         assert!(lens.iter().all(|&l| l <= 15 && l > 0));
         let kraft: f64 = lens.iter().map(|&l| 0.5f64.powi(l as i32)).sum();
         assert!((kraft - 1.0).abs() < 1e-9, "kraft sum {kraft}");
+    }
+
+    /// Minimal inflate for the dynamic-Huffman blocks `deflate` writes (test-only).
+    fn inflate(z: &[u8]) -> Vec<u8> {
+        struct R<'a>(&'a [u8], usize);
+        impl R<'_> {
+            fn bit(&mut self) -> u32 {
+                let b = (self.0[self.1 / 8] >> (self.1 % 8)) & 1;
+                self.1 += 1;
+                b as u32
+            }
+            fn bits(&mut self, n: u32) -> u32 {
+                (0..n).map(|i| self.bit() << i).sum()
+            }
+            fn sym(&mut self, lens: &[u8]) -> usize {
+                let codes = canonical(lens);
+                let (mut code, mut len) = (0u32, 0u8);
+                loop {
+                    code = code << 1 | self.bit();
+                    len += 1;
+                    if let Some(i) = (0..lens.len()).find(|&i| lens[i] == len && codes[i] == code) {
+                        return i;
+                    }
+                    assert!(len < 16, "bad code");
+                }
+            }
+        }
+        let mut r = R(z, 0);
+        let mut out = Vec::new();
+        loop {
+            let last = r.bit();
+            assert_eq!(r.bits(2), 2, "dynamic blocks only");
+            let hlit = r.bits(5) as usize + 257;
+            let hdist = r.bits(5) as usize + 1;
+            let hclen = r.bits(4) as usize + 4;
+            let mut cl = [0u8; 19];
+            for &s in &CL_ORDER[..hclen] {
+                cl[s] = r.bits(3) as u8;
+            }
+            let mut lens: Vec<u8> = Vec::new();
+            while lens.len() < hlit + hdist {
+                match r.sym(&cl) {
+                    s @ 0..=15 => lens.push(s as u8),
+                    16 => {
+                        let (v, n) = (*lens.last().unwrap(), 3 + r.bits(2));
+                        lens.extend((0..n).map(|_| v));
+                    }
+                    17 => lens.extend((0..3 + r.bits(3)).map(|_| 0)),
+                    _ => lens.extend((0..11 + r.bits(7)).map(|_| 0)),
+                }
+            }
+            let (lit, dist) = lens.split_at(hlit);
+            loop {
+                let s = r.sym(lit);
+                if s < 256 {
+                    out.push(s as u8);
+                } else if s == 256 {
+                    break;
+                } else {
+                    let li = s - 257;
+                    let len = LEN_BASE[li] as usize + r.bits(LEN_EXTRA[li] as u32) as usize;
+                    let di = r.sym(dist);
+                    let d = DIST_BASE[di] as usize + r.bits(DIST_EXTRA[di] as u32) as usize;
+                    for _ in 0..len {
+                        out.push(out[out.len() - d]);
+                    }
+                }
+            }
+            if last == 1 {
+                return out;
+            }
+        }
+    }
+
+    #[test]
+    fn deflate_round_trips_text_with_long_and_overlapping_matches() {
+        let mut data = Vec::new();
+        for i in 0..300u32 {
+            data.extend_from_slice(format!("row {} ", i % 37).as_bytes());
+            data.extend(std::iter::repeat(b'z').take((i % 90) as usize));
+        }
+        data.extend((0..1000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8));
+        assert_eq!(inflate(&deflate(&data)), data);
+        assert_eq!(inflate(&deflate(b"a")), b"a");
+        assert_eq!(inflate(&deflate(&[7u8; 1000])), vec![7u8; 1000]);
+        assert!(deflate(&data).len() < data.len() / 3);
+    }
+
+    #[test]
+    fn png_idat_decodes_to_the_filtered_rows() {
+        let px = render('a', 48);
+        let image = png(48, 48, &px);
+        // IDAT is the chunk after the 8-byte signature and the 25-byte IHDR.
+        let len = u32::from_be_bytes(image[33..37].try_into().unwrap()) as usize;
+        assert_eq!(&image[37..41], b"IDAT");
+        let z = &image[41..41 + len];
+        let raw = inflate(&z[2..z.len() - 4]);
+        assert_eq!(raw.len(), (48 * 4 + 1) * 48);
+        assert_eq!(adler32(&raw).to_be_bytes(), z[z.len() - 4..]);
     }
 
     #[test]
