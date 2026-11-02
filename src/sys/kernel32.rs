@@ -29,6 +29,11 @@ pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
 /// `JobObjectExtendedLimitInformation` information class.
 pub const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: i32 = 9;
 
+/// `FindFirstChangeNotificationW` filters: a file was created, renamed, resized or written.
+pub const FILE_NOTIFY_CHANGE_FILE_NAME: u32 = 0x1;
+pub const FILE_NOTIFY_CHANGE_SIZE: u32 = 0x8;
+pub const FILE_NOTIFY_CHANGE_LAST_WRITE: u32 = 0x10;
+
 pub const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
 pub const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5; // (DWORD)-11
 pub const STD_ERROR_HANDLE: u32 = 0xFFFF_FFF4; // (DWORD)-12
@@ -197,6 +202,26 @@ extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> Handle;
     pub fn GetProcAddress(module: Handle, name: *const u8) -> *const c_void;
     pub fn AttachConsole(process_id: u32) -> Bool;
+    pub fn FindFirstChangeNotificationW(
+        path: *const u16,
+        watch_subtree: Bool,
+        filter: u32,
+    ) -> Handle;
+    pub fn FindNextChangeNotification(handle: Handle) -> Bool;
+    pub fn FindCloseChangeNotification(handle: Handle) -> Bool;
+    pub fn CreateEventW(
+        attributes: *const c_void,
+        manual_reset: Bool,
+        initial_state: Bool,
+        name: *const u16,
+    ) -> Handle;
+    pub fn SetEvent(event: Handle) -> Bool;
+    pub fn WaitForMultipleObjects(
+        count: u32,
+        handles: *const Handle,
+        wait_all: Bool,
+        milliseconds: u32,
+    ) -> u32;
     pub fn GetStdHandle(which: u32) -> Handle;
     pub fn SetStdHandle(which: u32, handle: Handle) -> Bool;
     pub fn CreateFileW(

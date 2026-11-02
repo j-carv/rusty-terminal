@@ -371,6 +371,19 @@ impl Renderer {
         self.origin = (fit.origin_x as i32, fit.origin_y as i32);
     }
 
+    /// Applies a reloaded config: colours, chrome palette, fonts, size and padding. The caller
+    /// then lays the grid out again and redraws everything.
+    pub fn set_config(&mut self, config: &Config) {
+        self.theme = Theme::from_colors(&config.colors);
+        self.palette = crate::platform::theme::chrome_palette(&config.colors);
+        self.plan = FontPlan {
+            families: font_families(&config.font),
+            size_pt: config.font.size,
+        };
+        self.padding_cfg = config.window.padding;
+        self.set_dpi(self.dpi);
+    }
+
     /// Current font size in points.
     pub fn font_size(&self) -> f32 {
         self.plan.size_pt

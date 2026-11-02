@@ -821,6 +821,7 @@ fn the_scrollbar_lingers_on_a_one_shot_timer_and_reacts_to_clicks_and_drags() {
 fn start_window_with_config(
     name: &str,
     config_text: &str,
+    ms: &str,
 ) -> (std::process::Child, user32::Hwnd, std::path::PathBuf) {
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, config_text).expect("write the config");
@@ -828,7 +829,7 @@ fn start_window_with_config(
         .env_remove("RTERM_LATENCY_LOG")
         .arg("--config")
         .arg(&path)
-        .args(["--measure-ram", "3000", "--cmd", "ping.exe -n 61 127.0.0.1"])
+        .args(["--measure-ram", ms, "--cmd", "ping.exe -n 61 127.0.0.1"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -860,6 +861,7 @@ fn the_window_loads_the_configured_icon_in_both_sizes() {
         let (child, _hwnd, path) = start_window_with_config(
             "rterm-icon-test.conf",
             &format!("[window]\nicon = {icon}\n"),
+            "3000",
         );
         let out = child.wait_with_output().expect("wait for rterm");
         let _ = std::fs::remove_file(&path);
@@ -870,4 +872,54 @@ fn the_window_loads_the_configured_icon_in_both_sizes() {
             "stderr: {stderr}"
         );
     }
+}
+
+// ------------------------------------------------------------------------------ reload ---
+
+#[test]
+fn editing_the_config_file_reloads_it_and_an_invalid_file_keeps_the_previous_config() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, _hwnd, path) =
+        start_window_with_config("rterm-reload-test.conf", "[font]\nsize = 11\n", "8000");
+    let write_and_wait = |text: &str| {
+        std::fs::write(&path, text).expect("write the config");
+        std::thread::sleep(Duration::from_millis(1000));
+    };
+    // A good file: theme, font, padding and icon change live.
+    write_and_wait(
+        "[font]\nsize = 14\n[colors]\ntheme = \"rusty-light\"\n[window]\npadding = 12\nicon = forged\n",
+    );
+    // A broken one is rejected, the running config stays.
+    write_and_wait("[font]\nsize = banana\n");
+    // Saving the same text again, or a file that only differs by a warning, is harmless.
+    write_and_wait("[font]\nsize = banana\n");
+    write_and_wait("[font]\nsize = 12\n[nothing]\nx = 1\n");
+    let out = child.wait_with_output().expect("wait for rterm");
+    let _ = std::fs::remove_file(&path);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    let count = |needle: &str| stderr.lines().filter(|l| l.contains(needle)).count();
+    assert_eq!(count("rterm: config reloaded"), 2, "stderr: {stderr}");
+    assert_eq!(count("config not applied"), 1, "stderr: {stderr}");
+    assert!(
+        stderr.contains("`size`"),
+        "the error names the key; stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("unknown section [nothing]"),
+        "stderr: {stderr}"
+    );
+    assert!(stderr.contains("icon Forged"), "stderr: {stderr}");
+    // Watching needs no timer.
+    let timers = stderr.lines().filter(|l| l.contains("SetTimer")).count();
+    assert!(
+        timers <= 1,
+        "only the blink timer may exist; stderr: {stderr}"
+    );
 }

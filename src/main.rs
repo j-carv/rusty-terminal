@@ -95,7 +95,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let config = load_config(args.config.as_deref());
+    let config_path = args.config.clone().or_else(default_config_path);
+    let config = load_config(args.config.as_deref(), config_path.as_deref());
     let cmd = args.cmd.clone().unwrap_or(config.shell.program.clone());
     match args.mode {
         Mode::Headless => {
@@ -103,8 +104,8 @@ fn main() {
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
             std::process::exit(headless(&cmd, timeout));
         }
-        Mode::Window => run_window(&config, cmd, None, args.config),
-        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms), args.config),
+        Mode::Window => run_window(&config, cmd, None, config_path),
+        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms), config_path),
         Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
@@ -116,21 +117,38 @@ fn main() {
     }
 }
 
-/// Reads `--config` (exits with status 2 on errors) or returns the defaults.
+/// Where the config file lives when `--config` is not given: `%APPDATA%\Rusty\rusty.conf`.
+/// The terminal watches it for changes and `rusty-config` edits it.
 #[cfg(windows)]
-fn load_config(path: Option<&std::path::Path>) -> Config {
-    let Some(path) = path else {
+fn default_config_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(appdata).join("Rusty").join("rusty.conf"))
+}
+
+/// Reads the config. A file named with `--config` (`explicit`) must exist and be valid, or the
+/// process exits with status 2; the default file is optional, and one with errors is logged
+/// and ignored so the window still opens (fixing the file reloads it).
+#[cfg(windows)]
+fn load_config(explicit: Option<&std::path::Path>, default: Option<&std::path::Path>) -> Config {
+    let Some(path) = explicit.or(default) else {
         return Config::default();
     };
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| {
-        eprintln!("rterm: cannot read {}: {e}", path.display());
-        std::process::exit(2);
-    });
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(_) if explicit.is_none() => return Config::default(),
+        Err(e) => {
+            eprintln!("rterm: cannot read {}: {e}", path.display());
+            std::process::exit(2);
+        }
+    };
     let (config, diags) = rterm::core::config::parse_report(&text);
     for d in &diags {
         eprintln!("rterm: {}: {d}", path.display());
     }
     if diags.iter().any(|d| d.is_error()) {
+        if explicit.is_none() {
+            return Config::default();
+        }
         std::process::exit(2);
     }
     config

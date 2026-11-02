@@ -58,9 +58,10 @@
 mod clip;
 mod frame;
 mod pointer;
+mod reload;
 mod scrollbar;
 
-use crate::core::config::{Action, Config, IconChoice};
+use crate::core::config::{Action, Config, ConfigError, IconChoice};
 use crate::core::grid::Grid;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::selection::Selection;
@@ -70,6 +71,7 @@ use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
+use crate::platform::watch::Watcher;
 use crate::sys::dwmapi::Dwm;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
@@ -87,6 +89,8 @@ use std::time::Duration;
 const WM_PTY: u32 = u32api::WM_APP + 1;
 /// Posted once by the RAM-measuring helper thread.
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
+/// Posted by the config watcher: the config directory changed.
+const WM_CONFIG: u32 = u32api::WM_APP + 3;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
@@ -203,8 +207,13 @@ struct State {
     sb: scrollbar::ScrollbarState,
     /// Command line of the shell, for a new window opened from the strip.
     cmd: String,
-    /// The config file in use, for the same.
+    /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
+    /// The text of the config file as last applied (the watcher wakes for any file).
+    config_text: Option<String>,
+    /// Watches the config directory; dropped with the state.
+    _watcher: Option<Watcher>,
+    dwm: Dwm,
 }
 
 thread_local! {
@@ -272,6 +281,7 @@ impl State {
         match msg {
             WM_PTY => self.on_pty(),
             WM_MEASURE => self.on_measure(),
+            WM_CONFIG => self.on_config_changed(),
             u32api::WM_PAINT => {
                 self.on_paint();
                 Outcome::handled()
@@ -1110,7 +1120,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
                 | u32api::SWP_FRAMECHANGED,
         )
     };
-    frame::apply_dwm(&Dwm::load(), hwnd, &config.colors);
+    let dwm = Dwm::load();
+    frame::apply_dwm(&dwm, hwnd, &config.colors);
 
     let wake = Arc::new(AtomicBool::new(false));
     let notifier = {
@@ -1131,6 +1142,10 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             return Err(e);
         }
     };
+    session
+        .term
+        .grid
+        .set_scrollback_limit(config.scrollback.lines as usize);
     session
         .term
         .feed(default_cursor_sequence(config).as_bytes());
@@ -1171,6 +1186,9 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         sb: scrollbar::ScrollbarState::default(),
         cmd: options.cmd.clone(),
         config_path: options.config_path.clone(),
+        config_text: applied_text(options.config_path.as_deref()),
+        _watcher: watch_config(options.config_path.as_deref(), hwnd),
+        dwm,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
@@ -1189,6 +1207,23 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     // Drops the session: the child is killed and the pseudo console closed.
     STATE.with(|cell| cell.borrow_mut().take());
     Ok(())
+}
+
+/// The text of the config file when it is valid, i.e. what is running now.
+fn applied_text(path: Option<&std::path::Path>) -> Option<String> {
+    let text = std::fs::read_to_string(path?).ok()?;
+    let (_, diags) = crate::core::config::parse_report(&text);
+    (!diags.iter().any(ConfigError::is_error)).then_some(text)
+}
+
+/// Starts the config watcher; every burst of changes in the directory posts `WM_CONFIG`.
+fn watch_config(path: Option<&std::path::Path>, hwnd: Hwnd) -> Option<Watcher> {
+    let target = hwnd as usize;
+    Watcher::start(path?, move || {
+        // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
+        unsafe { u32api::PostMessageW(target as Hwnd, WM_CONFIG, 0, 0) };
+    })
+    .ok()
 }
 
 fn is_key_message(message: u32) -> bool {
