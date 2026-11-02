@@ -45,7 +45,6 @@
 //!
 //! # Other decisions
 //!
-//!
 //! * Numpad keys are text (the layout decides, e.g. the decimal comma of pt-BR) unless the
 //!   keypad is in application mode, kitty keyboard flags are active, or Ctrl/Alt is held.
 //!   NumLock is already resolved by Windows: with NumLock on the numpad sends `VK_NUMPAD0..9`
