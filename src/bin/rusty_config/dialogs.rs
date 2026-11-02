@@ -50,6 +50,8 @@ impl Painter<'_> {
             return;
         }
         let (color, alpha) = self.ui.scrim;
+        // A picture cannot be dimmed or sit under a dialog: the header goes blank instead.
+        self.buf.picture = None;
         self.buf.dim(color, alpha);
         let all = Rect::new(0, 0, self.buf.w, self.buf.h);
         self.hits.push(all, Hit::Backdrop);

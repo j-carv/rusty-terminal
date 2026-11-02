@@ -465,3 +465,34 @@ fn a_fresh_terminal_holds_no_image_memory() {
     assert_eq!(t.grid.gfx.image_count(), 0);
     assert_eq!(t.grid.gfx.placements().len(), 0);
 }
+
+#[test]
+fn disabled_graphics_ignore_kitty_and_sixel_and_hide_the_capability() {
+    let mut t = term(80, 24);
+    t.grid.set_graphics(false, 32);
+    feed(&mut t, &kitty("a=T,i=5", 8, 16));
+    feed(&mut t, "\x1bPq#1;2;100;0;0#1~~~~\x1b\\");
+    feed(&mut t, "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\");
+    feed(&mut t, "\x1b[?1;1;0S");
+    assert!(!t.grid.gfx.has_placements());
+    assert_eq!(t.grid.gfx.image_count(), 0);
+    assert_eq!(t.grid.gfx.memory_used(), 0);
+    // Nothing is answered: no kitty reply, no XTSMGRAPHICS reply, DA1 without sixel.
+    feed(&mut t, "\x1b[c");
+    assert_eq!(responses(&mut t), "\x1b[?62;22c");
+    // Turned back on, the same commands work again.
+    t.grid.set_graphics(true, 32);
+    feed(&mut t, &kitty("a=T,i=5", 8, 16));
+    assert!(t.grid.gfx.has_placements());
+    feed(&mut t, "\x1b[c");
+    assert!(responses(&mut t).ends_with("\x1b[?62;4;22c"));
+}
+
+#[test]
+fn the_configured_memory_is_the_budget() {
+    let mut t = term(80, 24);
+    t.grid.set_graphics(true, 4);
+    assert_eq!(t.grid.gfx.memory_budget(), 4 << 20);
+    t.grid.set_graphics(true, 256);
+    assert_eq!(t.grid.gfx.memory_budget(), 256 << 20);
+}

@@ -547,7 +547,7 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn adler32(data: &[u8]) -> u32 {
+pub(crate) fn adler32(data: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
     for &x in data {
         a = (a + x as u32) % 65521;
@@ -556,7 +556,7 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+pub(crate) fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     let mut body = kind.to_vec();
     body.extend_from_slice(data);
@@ -578,7 +578,7 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 }
 
 /// Applies PNG filter `f` to `row` given the previous row (`bpp` bytes per pixel).
-fn filter_row(f: u8, row: &[u8], prev: &[u8], bpp: usize) -> Vec<u8> {
+pub(crate) fn filter_row(f: u8, row: &[u8], prev: &[u8], bpp: usize) -> Vec<u8> {
     (0..row.len())
         .map(|i| {
             let a = if i >= bpp { row[i - bpp] } else { 0 };
@@ -622,7 +622,7 @@ fn filtered_rows(w: u32, rgba: &[u8], fixed: Option<u8>) -> Vec<u8> {
 /// 8-bit RGBA PNG, no interlacing. Images up to 64 px try the adaptive choice and every fixed
 /// filter and keep the smallest deflate; larger ones use the adaptive choice only (the others
 /// measured worse, and the search is slow).
-fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn png(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut strategies: Vec<Option<u8>> = vec![None];
     if w <= 64 {
         strategies.extend((0..5).map(Some));
@@ -1005,7 +1005,7 @@ fn rle_lengths(lens: &[u8]) -> Vec<(usize, u32, u32)> {
     out
 }
 
-fn deflate(data: &[u8]) -> Vec<u8> {
+pub(crate) fn deflate(data: &[u8]) -> Vec<u8> {
     encode_block(&best_parse(data))
 }
 
