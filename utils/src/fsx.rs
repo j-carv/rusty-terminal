@@ -370,6 +370,20 @@ pub fn strip_verbatim(p: String) -> String {
     }
 }
 
+/// `dir` + separator + `name`, using the separator the user typed (`\` on Windows when the
+/// directory has no `/`).
+pub fn join_path(dir: &str, name: &str) -> String {
+    if dir.ends_with(['/', '\\']) {
+        return format!("{dir}{name}");
+    }
+    let sep = if cfg!(windows) && !(dir.contains('/') && !dir.contains('\\')) {
+        '\\'
+    } else {
+        '/'
+    };
+    format!("{dir}{sep}{name}")
+}
+
 /// True when the path separator characters of the host appear in `s`.
 pub fn is_sep(c: char) -> bool {
     c == '/' || (cfg!(windows) && c == '\\')

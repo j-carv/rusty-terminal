@@ -8,7 +8,7 @@
 use crate::collate;
 use crate::color::{self, LsColors, Mode};
 use crate::ctx::Ctx;
-use crate::fsx::{self, Info, Kind, Time};
+use crate::fsx::{self, join_path as join, Info, Kind, Time};
 use crate::glob;
 use crate::opts::{self, flag, long, optval, val, Arg, Opt};
 use crate::time as tm;
@@ -1329,21 +1329,8 @@ fn name_width(s: &str) -> usize {
     fsx::display_width(s)
 }
 
-fn join(dir: &str, name: &str) -> String {
-    if dir.ends_with(['/', '\\']) {
-        format!("{dir}{name}")
-    } else {
-        let sep = if cfg!(windows) && dir.contains('\\') && !dir.contains('/') {
-            '\\'
-        } else {
-            '/'
-        };
-        format!("{dir}{sep}{name}")
-    }
-}
-
 /// `-rwxr-xr-x` style string.
-fn mode_string(i: &Info) -> String {
+pub fn mode_string(i: &Info) -> String {
     let t = match i.kind {
         Kind::File | Kind::Other => '-',
         Kind::Dir => 'd',
@@ -1413,39 +1400,58 @@ fn ext_of(name: &str) -> &str {
     }
 }
 
-/// Natural ordering: runs of digits compare as numbers.
-fn version_cmp(a: &str, b: &str) -> Ordering {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let si = i;
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
-            }
-            let sj = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            let (x, y) = (trim_zeros(&a[si..i]), trim_zeros(&b[sj..j]));
-            let ord = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
-            if ord != Ordering::Equal {
-                return ord;
-            }
+/// GNU `filevercmp` (the core of it): digit runs compare as numbers, letters sort before other
+/// characters, `~` sorts before everything.
+pub fn version_cmp(a: &str, b: &str) -> Ordering {
+    fn order(c: u8) -> i32 {
+        if c.is_ascii_digit() {
+            0
+        } else if c.is_ascii_alphabetic() {
+            c as i32
+        } else if c == b'~' {
+            -1
         } else {
-            if a[i] != b[j] {
-                return a[i].cmp(&b[j]);
+            c as i32 + 256
+        }
+    }
+    let (s1, s2) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < s1.len() || j < s2.len() {
+        while (i < s1.len() && !s1[i].is_ascii_digit()) || (j < s2.len() && !s2[j].is_ascii_digit())
+        {
+            let c1 = s1.get(i).map_or(0, |&c| order(c));
+            let c2 = s2.get(j).map_or(0, |&c| order(c));
+            if c1 != c2 {
+                return c1.cmp(&c2);
             }
             i += 1;
             j += 1;
         }
+        while s1.get(i) == Some(&b'0') {
+            i += 1;
+        }
+        while s2.get(j) == Some(&b'0') {
+            j += 1;
+        }
+        let mut first_diff = 0i32;
+        while i < s1.len() && j < s2.len() && s1[i].is_ascii_digit() && s2[j].is_ascii_digit() {
+            if first_diff == 0 {
+                first_diff = s1[i] as i32 - s2[j] as i32;
+            }
+            i += 1;
+            j += 1;
+        }
+        if i < s1.len() && s1[i].is_ascii_digit() {
+            return Ordering::Greater;
+        }
+        if j < s2.len() && s2[j].is_ascii_digit() {
+            return Ordering::Less;
+        }
+        if first_diff != 0 {
+            return first_diff.cmp(&0);
+        }
     }
-    (a.len() - i).cmp(&(b.len() - j))
-}
-
-fn trim_zeros(s: &[u8]) -> &[u8] {
-    let z = s.iter().take_while(|&&b| b == b'0').count();
-    &s[z..]
+    Ordering::Equal
 }
 
 #[cfg(test)]
@@ -1508,6 +1514,8 @@ mod tests {
         assert_eq!(version_cmp("a2", "a10"), Ordering::Less);
         assert_eq!(version_cmp("a02", "a2"), Ordering::Equal);
         assert_eq!(version_cmp("b", "a10"), Ordering::Greater);
+        assert_eq!(version_cmp("a", " 7"), Ordering::Less);
+        assert_eq!(version_cmp("a~", "a"), Ordering::Less);
     }
 
     #[test]

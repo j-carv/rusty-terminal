@@ -28,7 +28,7 @@
 # Kept as they are: cd, cls, dir, type, copy, move, del, ... and every cmdlet (Get-ChildItem,
 # Get-Content, ... still work by their full names).
 
-$RustyAliases = @('ls', 'cat', 'cp', 'mv', 'rm', 'echo', 'pwd', 'sleep', 'clear')
+$RustyAliases = @('ls', 'cat', 'cp', 'mv', 'rm', 'echo', 'sort', 'tee', 'pwd', 'sleep', 'clear')
 $RustyFunctions = @('mkdir')
 
 foreach ($name in $RustyAliases) {

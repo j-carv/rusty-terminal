@@ -120,6 +120,12 @@ fn pattern_arguments_are_not_expanded() {
     // `echo` expands, `tr` does not, and `find` stops at the first expression.
     assert_eq!(ru("echo *.txt", &d.0).out, "a.txt b.txt\n");
     assert_eq!(ru("echo \"*.txt\"", &d.0).out, "*.txt\n");
+    // The grep pattern is not a file name even when it looks like a wildcard.
+    assert_eq!(ru("grep a* a.txt", &d.0).out, "needle\nhay\n");
+    assert_eq!(ru("grep -c ^ *.txt", &d.0).out, "a.txt:2\nb.txt:1\n");
+    assert_eq!(ru("grep -e hay *.txt", &d.0).out, "a.txt:hay\n");
+    // tr sets are not wildcards either.
+    assert_eq!(ru("tr [a-c] x", &d.0).code, 0);
 }
 
 #[test]
@@ -312,4 +318,60 @@ fn touch_cp_mv_rm_roundtrip() {
     assert_eq!(ru("ls -1 moved\\deep", &d.0).out, "f.txt\n");
     assert!(d.0.join("moved").join("g.txt").exists());
     assert!(!d.0.join("out").exists());
+}
+
+#[test]
+fn grep_handles_crlf_and_prints_typed_separators() {
+    let d = Dir::new();
+    d.file("crlf.txt", "one\r\ntwo\r\nthree\r\n");
+    d.file("sub/deep/x.txt", "needle\n");
+    d.file("sub/y.txt", "needle too\n");
+    // `$` ignores the CR of a CRLF file, the CR is still printed back.
+    assert_eq!(ru("grep -c \"two$\" crlf.txt", &d.0).out, "1\n");
+    assert_eq!(
+        run_raw(Path::new(BIN), "grep ^two$ crlf.txt", &d.0, &[]).out,
+        "two\r\n".replace("\r\n", "\n")
+    );
+    let mut lines: Vec<String> = ru("grep -r needle sub", &d.0)
+        .out
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(lines, ["sub\\deep\\x.txt:needle", "sub\\y.txt:needle too"]);
+    let mut lines: Vec<String> = ru("grep -r needle sub/", &d.0)
+        .out
+        .lines()
+        .map(String::from)
+        .collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        ["sub/deep\\x.txt:needle", "sub/y.txt:needle too"].map(|s| s.replace("deep\\", "deep/"))
+    );
+    assert_eq!(
+        ru("grep -rl needle --include=y.* .", &d.0).out,
+        ".\\sub\\y.txt\n"
+    );
+}
+
+#[test]
+fn text_tools_work_on_windows() {
+    let d = Dir::new();
+    d.file("n.txt", "10\n9\n100\n9\n");
+    assert_eq!(ru("sort -n n.txt", &d.0).out, "9\n9\n10\n100\n");
+    assert_eq!(ru("sort -nu n.txt", &d.0).out, "9\n10\n100\n");
+    assert_eq!(
+        ru("uniq -c n.txt", &d.0).out,
+        "      1 10\n      1 9\n      1 100\n      1 9\n"
+    );
+    assert_eq!(ru("cut -c1 n.txt", &d.0).out, "1\n9\n1\n9\n");
+    assert_eq!(
+        ru("nl n.txt", &d.0).out,
+        "     1\t10\n     2\t9\n     3\t100\n     4\t9\n"
+    );
+    assert_eq!(ru("rev n.txt", &d.0).out, "01\n9\n001\n9\n");
+    let t = run_raw(Path::new(BIN), "tee copy.txt", &d.0, &[]);
+    assert_eq!(t.code, 0);
+    assert!(d.0.join("copy.txt").exists());
 }

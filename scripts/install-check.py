@@ -317,7 +317,7 @@ ALIAS_SCRIPT = SCRIPTS.parent / "utils" / "shell" / "rusty-unix.ps1"
 def applet_names():
     """Command names from the table in utils/src/applets.rs (entries `a("ls", ...)` / `g("env", ...)`)."""
     text = APPLETS.read_text(encoding="utf-8")
-    return re.findall(r'^\s+[ag]\("([a-z0-9_-]+)",', text, re.M)
+    return [a or b for a, b in re.findall(r'^\s+(?:[ag]\("([a-z0-9_-]+)",|name: "([a-z0-9_-]+)",)', text, re.M)]
 
 
 def check_utils(src):

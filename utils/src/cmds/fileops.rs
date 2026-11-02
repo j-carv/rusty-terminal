@@ -1,7 +1,7 @@
 //! `touch`, `mkdir`, `rm`, `cp`, `mv`.
 
 use crate::ctx::Ctx;
-use crate::fsx::{self, Info, Kind, Time};
+use crate::fsx::{self, join_path as join, Info, Kind, Time};
 use crate::opts::{self, flag, long, optval, val, Arg, Opt};
 use crate::time as tm;
 use std::fs::{self, FileTimes, OpenOptions};
@@ -17,19 +17,6 @@ fn ask(c: &mut Ctx, question: &str) -> bool {
     let mut line = String::new();
     io::stdin().lock().read_line(&mut line).is_ok()
         && matches!(line.trim_start().chars().next(), Some('y' | 'Y'))
-}
-
-fn join(dir: &str, name: &str) -> String {
-    if dir.ends_with(['/', '\\']) {
-        format!("{dir}{name}")
-    } else {
-        let sep = if cfg!(windows) && dir.contains('\\') && !dir.contains('/') {
-            '\\'
-        } else {
-            '/'
-        };
-        format!("{dir}{sep}{name}")
-    }
 }
 
 fn describe(info: &Info) -> &'static str {
@@ -1006,8 +993,10 @@ mod tests {
 
     #[test]
     fn joining() {
-        assert_eq!(join("a", "b"), "a/b");
+        let sep = if cfg!(windows) { '\\' } else { '/' };
+        assert_eq!(join("a", "b"), format!("a{sep}b"));
         assert_eq!(join("a/", "b"), "a/b");
+        assert_eq!(join("a/b", "c"), "a/b/c");
         assert_eq!(join("/", "b"), "/b");
     }
 }

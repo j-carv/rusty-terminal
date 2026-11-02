@@ -354,7 +354,7 @@ Não mexe em `src/` (a integração no terminal está descrita no fim desta seç
 - [x] Grupo 1 (M13.1): `ls cat head tail wc pwd echo touch mkdir rm cp mv which clear true false basename dirname realpath env sleep yes seq`
 - [x] `scripts/verify.sh` (workspace nativo + Windows, clippy, fmt `--all`, `install-check`), `check-deps.sh` (lê `utils/Cargo.toml`),
       `check-size.sh` (`rusty-utils.exe` < 1,5 MB)
-- [ ] Grupo 2: `grep` (regex próprio, Pike VM) `sort uniq cut tr tee nl rev`
+- [x] Grupo 2 (M13.3): `grep` (regex próprio: parser BRE/ERE, Pike VM leftmost-longest, backtracking só para `\1`) `sort uniq cut tr tee nl rev`
 - [ ] Grupo 3: `find xargs du df ln stat date tree`
 - [ ] Grupo 4: `diff sed less`
 - [x] Instalação (M13.2): `install.ps1`/`uninstall.ps1` (hard links em `bin\`, `-NoUtils`, `-UtilsSource`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`; menu do Explorer "Open in Rusty", mensagens dos scripts em inglês

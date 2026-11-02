@@ -47,6 +47,27 @@ Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, o
 | `yes` | |
 | `seq` | `-s SEP -w -f FORMATO` (inteiros e decimais exatos, passos negativos) |
 
+### Grupo 2: texto
+
+| Comando | Opções |
+| --- | --- |
+| `grep` | `-E -G -F` (BRE padrão), `-e PAT -f ARQ`, `-i -y --no-ignore-case -v -w -x`, `-c -l -L -q -s -o -m N`, `-n -b -H -h --label -Z`, `-A -B -C N` e `-NUM`, `-r -R -d ACAO`, `--include --exclude --exclude-dir --exclude-from`, `-a -I --binary-files=`, `--color[=WHEN]` (`GREP_COLORS`: `ms mc mt fn ln bn se ne`), `--line-buffered` |
+| `sort` | `-n -g -h -M -V -d -f -i -b -r -u -s -c -C -z -m`, `-k F[.C][opts][,F[.C][opts]]`, `-t SEP`, `-o ARQ` |
+| `uniq` | `-c -d -D --all-repeated[=separate\|prepend] -u -i -f N -s N -w N -z`, `uniq ENTRADA [SAIDA]` |
+| `cut` | `-b -c -f LISTA`, `-d DELIM`, `-s`, `--complement`, `--output-delimiter=STR`, `-z` (`-c` conta caracteres UTF-8) |
+| `tr` | conjuntos com `a-z`, `\n \t \NNN`, `[:classe:]`, `[=c=]`, `[c*n]`; `-c -d -s -t` e as combinações (`-ds`, `-cs`...) |
+| `tee` | `-a -i -p` |
+| `nl` | `-b a\|t\|n\|pREGEX -n ln\|rn\|rz -w -s -v -i -l -p` |
+| `rev` | |
+
+O `grep` usa um **motor de regex próprio** (`utils/src/regex/`): BRE/ERE POSIX com as extensões do GNU (`\+ \? \|` no BRE,
+`\w \W \s \S \b \B \< \>`, classes `[[:alpha:]]`, `{m,n}`), compilado para um NFA de Thompson e simulado como uma Pike VM
+com semântica *leftmost-longest* (a do POSIX): tempo proporcional a `texto x programa`, sem *backtracking* catastrófico
+(`(a*)*c` num texto de 5000 `a` é instantâneo). Só padrões com **referência retroativa** (`\(a\)\1`) usam um *backtracking*
+com limite de passos (5 milhões; estourado, a linha conta como sem casamento). O programa compilado é limitado
+(`a{1000}{1000}` dá `Regular expression too big`). O texto é lido como UTF-8 tolerante (byte inválido vira um "caractere" que só
+casa consigo mesmo).
+
 ## Diferenças em relação ao GNU
 
 - **Texto de erro**: `No such file or directory`, `Permission denied`, `File exists`, `Is a directory`, `Not a directory`,
@@ -62,6 +83,12 @@ Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, o
   soltos (Windows) são convertidos com perda.
 - Não há `--help` detalhado (`rusty-utils --list` e este documento são a referência), nem tradução de mensagens.
 - `ls` não implementa `-D`, `-Z`, `--dired`, `--hyperlink`; `cp`/`mv` não têm `--backup`, `--reflink`, `-l`/`-s`.
+- `grep`: `\d` e `\D` valem como dígito (o GNU os trata como `d`); sem `-P`, `-T`, `-z`, `-U` efetivo nem as cores `sl`/`cx`/`rv`;
+  `--color` sozinho é `auto` (no `ls` é `always`); a mensagem de arquivo binário vai para stderr, como no grep 3.5+.
+  Em arquivos CRLF (só no Windows) o `\r` antes do `\n` não conta para `$`, mas é impresso de volta.
+- Letras não ASCII: `-i`, `\w`, `[[:alpha:]]`, `tr`, `cut -c`, `rev` trabalham com caracteres UTF-8 (o GNU em locale `C` trabalha com bytes).
+- `sort` sem locale usa ordem por bytes no Linux e a ordem sem distinção de maiúsculas no Windows (como o `ls`); `-V` segue o
+  `filevercmp` do GNU (sem o tratamento de extensões de arquivo).
 
 ## Wildcards (globbing)
 
