@@ -66,6 +66,9 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
+- M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB; `.exe` 547 KB.
+- UI.1: `docs/DESIGN.md` (paletas Rusty Dark/Light com contraste, métricas, componentes) + `src/core/chrome.rs` (geometria
+  pura da barra de título/abas/botões/hit-test/conteúdo/scrollbar, 70 testes) + `chrome/palette.rs`.
 - M12 parte A: ícone/manifesto/versão embutidos (`build/rsrc.rs`), `install.ps1`/`uninstall.ps1`, `.reg`, `docs/INSTALL.md`.
   Falta no `src/`: flag `--cwd` (menu de contexto) e `LoadIconW` na classe da janela (linhas propostas no relatório do M12 A).
 - M4.7/M4.8: `scripts/demo/check-keys.sh` (keyecho + injetor `SendInput`, 134 casos, fora do `verify.sh`), prints
@@ -73,7 +76,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M12.4 ícone novo** (Sonnet `high`, continuação do M12 A): ícone original de metal oxidado com `>_`, 3 variantes. Display 107.
 - **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
   `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
@@ -82,8 +84,9 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   one-shot, focus events, print `m5-selection.png`. Display 106.
 - **M11 parte A** (Sonnet `high`): vazão do núcleo (parser + grid + scrollback): benchmarks `tests/throughput.rs`,
   otimizações sem mudar comportamento, decisão de `opt-level` (tamanho < 1 MB vs vazão). Display 108.
-- **UI.1 spec + geometria** (Sonnet `high`): `docs/DESIGN.md` + `src/core/chrome.rs` (geometria pura da barra de título,
-  abas, botões, hit-test, área de conteúdo com padding, barra de rolagem) + paletas Rusty Dark/Light. Display 109.
+- **Prefixo do Wine por checkout** (Haiku `xhigh`): `scripts/lib.sh` exporta `WINEPREFIX=<checkout>/target/wineprefix`;
+  testes de janela colidiam entre worktrees (`FindWindowW` pela classe num wineserver compartilhado). Até entrar, rodar o
+  gate com `WINEPREFIX=<checkout>/target/wineprefix-main` exportado. Display 112.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
 M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
