@@ -16,6 +16,7 @@ use crate::core::config::{Colors, Config};
 use crate::core::grid::{Cell, CursorShape, Grid};
 use crate::core::layout::Rect as PxRect;
 use crate::core::scrollback::LineBuf;
+use crate::core::search::Span;
 use crate::core::selection::Selection;
 use crate::core::style::{attr, Color, Style, Underline};
 use crate::sys::gdi32::{self as gdi, rgb, Colorref, Hbitmap, Hfont, Hgdiobj};
@@ -26,7 +27,7 @@ use std::ptr::{null, null_mut};
 mod chrome;
 #[path = "glyphs_gdi.rs"]
 mod glyphs_gdi;
-pub use chrome::StripView;
+pub use chrome::{SearchView, StripView};
 
 /// Last-resort family, present on every Windows.
 const LAST_RESORT_FONT: &str = "Courier New";
@@ -103,6 +104,11 @@ impl Theme {
 /// Least contrast ratio (WCAG, 1 to 21) text keeps against the selection background; below it
 /// the text takes the default foreground, so red or dark blue text stays readable when selected.
 const MIN_SELECTION_CONTRAST: f32 = 3.0;
+
+/// Alpha (of 255) of the accent tinted into the background of a search match, and into the
+/// selection background where a match lies under it.
+const MATCH_TINT: u8 = 68;
+const MATCH_IN_SELECTION: u8 = 90;
 
 /// Relative luminance of a `COLORREF` (0 to 1).
 fn luminance(c: Colorref) -> f32 {
@@ -748,10 +754,24 @@ impl Renderer {
         cursor: Option<CursorView>,
         sel: &Selection,
     ) {
+        self.draw_rows_marked(grid, rows, cursor, sel, &[]);
+    }
+
+    /// [`Renderer::draw_rows`] with the search highlights: `marks[row]` are the spans of
+    /// viewport row `row` (a shorter slice means no highlight on the rows past its end).
+    pub fn draw_rows_marked(
+        &mut self,
+        grid: &Grid,
+        rows: impl IntoIterator<Item = usize>,
+        cursor: Option<CursorView>,
+        sel: &Selection,
+        marks: &[Vec<Span>],
+    ) {
         self.set_reverse(grid.modes.reverse_video);
         for row in rows {
             if row < grid.rows() {
-                self.draw_row(grid, row, cursor.filter(|c| c.row == row), sel);
+                let spans = marks.get(row).map_or(&[][..], |v| &v[..]);
+                self.draw_row(grid, row, cursor.filter(|c| c.row == row), (sel, spans));
             }
         }
     }
@@ -762,22 +782,42 @@ impl Renderer {
     }
 
     /// Draws viewport row `row`: the live screen, or scrollback when the view is scrolled back.
-    fn draw_row(&mut self, grid: &Grid, row: usize, cursor: Option<CursorView>, sel: &Selection) {
+    fn draw_row(
+        &mut self,
+        grid: &Grid,
+        row: usize,
+        cursor: Option<CursorView>,
+        (sel, spans): (&Selection, &[Span]),
+    ) {
         // `view_row` borrows the buffer together with the grid; taking it out of `self` lets
         // the drawing helpers keep `&mut self`.
         let mut buf = std::mem::take(&mut self.line_buf);
         let (cells, _wrapped) = grid.view_row(row, &mut buf);
         let picked = row_selection(grid, sel, row).map(|range| snap_to_wide(cells, range));
         let selected = |c: usize| picked.is_some_and(|(lo, hi)| (lo..=hi).contains(&c));
+        // 0 = none, 1 = a match, 2 = the current match.
+        let marked = |c: usize| {
+            spans.iter().fold(0u8, |m, &(lo, hi, cur)| {
+                if (lo..=hi).contains(&c) {
+                    m.max(1 + cur as u8)
+                } else {
+                    m
+                }
+            })
+        };
         let mut col = 0;
         while col < cells.len() {
             let style = cells[col].style;
-            let highlight = selected(col);
+            let (highlight, mark) = (selected(col), marked(col));
             let mut end = col + 1;
-            while end < cells.len() && cells[end].style == style && selected(end) == highlight {
+            while end < cells.len()
+                && cells[end].style == style
+                && selected(end) == highlight
+                && marked(end) == mark
+            {
                 end += 1;
             }
-            self.draw_run(grid, row, &cells[col..end], col, (style, highlight));
+            self.draw_run(grid, row, &cells[col..end], col, (style, highlight, mark));
             col = end;
         }
         if let Some(c) = cursor {
@@ -874,14 +914,33 @@ impl Renderer {
         row: usize,
         cells: &[Cell],
         start: usize,
-        (style_id, highlight): (u32, bool),
+        (style_id, highlight, mark): (u32, bool, u8),
     ) {
         let style = *grid.style(style_id);
         let (mut fg, mut bg) = self.theme.resolve(&style, self.reverse);
-        if highlight {
-            // Selected cells get the selection background; text that would be hard to read on
-            // it falls back to the default foreground.
-            bg = self.theme.selection;
+        let accent = rgb(
+            self.palette.accent.r,
+            self.palette.accent.g,
+            self.palette.accent.b,
+        );
+        if mark == 2 {
+            // The current search match: solid accent with the more readable of the two
+            // terminal colours on it.
+            bg = accent;
+            fg = if contrast(self.theme.bg, accent) >= contrast(self.theme.fg, accent) {
+                self.theme.bg
+            } else {
+                self.theme.fg
+            };
+        } else if highlight || mark == 1 {
+            // Selected cells get the selection background (leaning to the accent where a match
+            // is under it); a plain match tints the cell's own background. Text that would be
+            // hard to read on it falls back to the default foreground.
+            bg = match (highlight, mark) {
+                (true, 1) => glyphs_gdi::blend(self.theme.selection, accent, MATCH_IN_SELECTION),
+                (true, _) => self.theme.selection,
+                _ => glyphs_gdi::blend(bg, accent, MATCH_TINT),
+            };
             if contrast(fg, bg) < MIN_SELECTION_CONTRAST {
                 fg = self.theme.fg;
             }
@@ -1279,5 +1338,119 @@ mod tests {
         term.grid.scroll_display(1);
         assert_eq!(row_selection(&term.grid, &sel, 1), None);
         assert_eq!(row_selection(&term.grid, &sel, 2), Some((0, 1)));
+    }
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+    use crate::core::search::Pos;
+    use crate::core::selection::SelectionMode;
+    use crate::core::vt::Terminal;
+
+    fn cfg_bg() -> Colorref {
+        let c = Config::default().colors.background;
+        rgb(c.r, c.g, c.b)
+    }
+
+    /// Background of each cell column of `row` after drawing `marks`, from the bottom-left
+    /// pixel of the cell (no glyph reaches it).
+    fn backgrounds(sel: &Selection, marks: &[Vec<Span>], cols: usize) -> Vec<Colorref> {
+        let mut r = Renderer::new(&Config::default(), 96, Surface::Dib);
+        let (w, h) = r.client_size_for(20, 3);
+        r.resize(w, h);
+        let mut term = Terminal::new(20, 3);
+        term.feed(b"hello world\r\nsecond row");
+        r.draw_rows_marked(&term.grid, 0..3, None, sel, marks);
+        let (_, ch) = r.cell_size();
+        let px = r.pixels().expect("dib pixels").to_vec();
+        (0..cols)
+            .map(|col| {
+                let (x, y) = r.origin(0, col);
+                let i = (((y + ch - 1) * w + x) * 4) as usize;
+                rgb(px[i + 2], px[i + 1], px[i])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn matches_are_tinted_and_the_current_one_is_solid_accent() {
+        let marks = vec![vec![(1, 2, false), (6, 8, true)], vec![]];
+        let bg = backgrounds(&Selection::new(), &marks, 10);
+        let plain = cfg_bg();
+        let accent = rgb(0xE8, 0x74, 0x3B);
+        let tint = glyphs_gdi::blend(plain, accent, MATCH_TINT);
+        assert_eq!(bg[0], plain);
+        assert_eq!((bg[1], bg[2]), (tint, tint));
+        assert_eq!(bg[3], plain);
+        assert_eq!((bg[6], bg[7], bg[8]), (accent, accent, accent));
+        assert_eq!(bg[9], plain);
+        // The tint is a visible but gentle step away from the background.
+        assert!(contrast(tint, plain) > 1.15 && contrast(tint, plain) < 2.0);
+    }
+
+    #[test]
+    fn the_current_match_keeps_its_text_readable() {
+        let accent = rgb(0xE8, 0x74, 0x3B);
+        let t = Theme::from_colors(&Config::default().colors);
+        let fg = if contrast(t.bg, accent) >= contrast(t.fg, accent) {
+            t.bg
+        } else {
+            t.fg
+        };
+        assert!(contrast(fg, accent) >= 4.5, "{}", contrast(fg, accent));
+    }
+
+    #[test]
+    fn a_selection_and_a_match_coexist_and_the_current_match_wins() {
+        let mut term = Terminal::new(20, 3);
+        term.feed(b"hello world");
+        let top = term.grid.screen_top_abs();
+        let mut sel = Selection::new();
+        sel.start(&term.grid, Pos { line: top, col: 2 }, SelectionMode::Simple);
+        sel.update(&term.grid, Pos { line: top, col: 6 });
+        // A match over columns 4..=8: partly under the selection; the current one over 5..=6.
+        let marks = vec![vec![(4, 8, false)], vec![]];
+        let bg = backgrounds(&sel, &marks, 10);
+        let picked = rgb(0x5F, 0x38, 0x28);
+        let accent = rgb(0xE8, 0x74, 0x3B);
+        assert_eq!((bg[2], bg[3]), (picked, picked));
+        let both = glyphs_gdi::blend(picked, accent, MATCH_IN_SELECTION);
+        assert_eq!((bg[4], bg[5], bg[6]), (both, both, both));
+        assert_ne!(both, picked);
+        // Beyond the selection the plain tint shows.
+        let tint = glyphs_gdi::blend(cfg_bg(), accent, MATCH_TINT);
+        assert_eq!((bg[7], bg[8]), (tint, tint));
+        let current = vec![vec![(5, 6, true)], vec![]];
+        let bg = backgrounds(&sel, &current, 10);
+        assert_eq!((bg[5], bg[6]), (accent, accent));
+        assert_eq!(bg[4], picked);
+    }
+
+    #[test]
+    fn a_wide_character_under_a_match_is_tinted_whole() {
+        let mut r = Renderer::new(&Config::default(), 96, Surface::Dib);
+        let (w, h) = r.client_size_for(10, 2);
+        r.resize(w, h);
+        let mut term = Terminal::new(10, 2);
+        term.feed("a\u{4e2d}b".as_bytes());
+        // A match for the wide character covers its lead cell and the spacer.
+        r.draw_rows_marked(
+            &term.grid,
+            0..2,
+            None,
+            &Selection::new(),
+            &[vec![(1, 2, true)]],
+        );
+        let (cw, ch) = r.cell_size();
+        let px = r.pixels().expect("dib pixels").to_vec();
+        let at = |col: usize| {
+            let (x, y) = r.origin(0, col);
+            let i = (((y + ch - 1) * w + x + cw - 1) * 4) as usize;
+            rgb(px[i + 2], px[i + 1], px[i])
+        };
+        let accent = rgb(0xE8, 0x74, 0x3B);
+        assert_eq!((at(1), at(2)), (accent, accent));
+        assert_eq!((at(0), at(3)), (cfg_bg(), cfg_bg()));
     }
 }

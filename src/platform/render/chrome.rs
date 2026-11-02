@@ -11,6 +11,8 @@
 use super::{rgb, scale, Colorref, Renderer};
 /// Alpha (of 255) of the accent in a divider that is hovered or dragged.
 const DIVIDER_HOT_ALPHA: u8 = 140;
+/// Alpha (of 255) of the accent in a search match tick of the scrollbar.
+const SEARCH_TICK_ALPHA: u8 = 170;
 
 use crate::core::chrome::palette::{
     blend, CLOSE_GLYPH_HOVER, CLOSE_HOVER, SCROLLBAR_ALPHA_HOVER, SCROLLBAR_ALPHA_IDLE,
@@ -24,6 +26,9 @@ use crate::sys::gdi32::{self as gdi, Hfont};
 use crate::sys::kernel32::Handle;
 use crate::sys::user32;
 use std::ptr::{null, null_mut};
+
+mod search;
+pub use search::SearchView;
 
 /// Families tried for the strip text (the first one installed wins).
 const TEXT_FAMILIES: [&str; 4] = [
@@ -115,6 +120,9 @@ enum Glyph {
     /// Overflow arrows of the strip.
     ChevronLeft,
     ChevronRight,
+    /// Previous and next match of the search box.
+    ChevronUp,
+    ChevronDown,
 }
 
 impl Glyph {
@@ -129,6 +137,8 @@ impl Glyph {
             Glyph::Plus => 0xE710,
             Glyph::ChevronLeft => 0xE76B,
             Glyph::ChevronRight => 0xE76C,
+            Glyph::ChevronUp => 0xE70E,
+            Glyph::ChevronDown => 0xE70D,
         }
     }
 }
@@ -435,6 +445,16 @@ impl Renderer {
                 let (top, mid, low) = (y as f32 + 0.5, cy as f32 + 0.5, (y + s) as f32 - 0.5);
                 self.draw_line((back, top), (tip, mid), color, under);
                 self.draw_line((tip, mid), (back, low), color, under);
+            }
+            Glyph::ChevronUp | Glyph::ChevronDown => {
+                let (tip, back) = if glyph == Glyph::ChevronUp {
+                    (y as f32 + s as f32 * 0.3, y as f32 + s as f32 * 0.7)
+                } else {
+                    (y as f32 + s as f32 * 0.7, y as f32 + s as f32 * 0.3)
+                };
+                let (left, mid, right) = (x as f32 + 0.5, cx as f32 + 0.5, (x + s) as f32 - 0.5);
+                self.draw_line((left, back), (mid, tip), color, under);
+                self.draw_line((mid, tip), (right, back), color, under);
             }
         }
     }
@@ -793,7 +813,7 @@ impl Renderer {
 impl Renderer {
     /// Draws the scrollbar thumb: a pill in a solid colour blended from the palette (wider
     /// and stronger while `active`: hovered or dragged).
-    pub fn paint_scrollbar(&mut self, sb: &ScrollbarLayout, active: bool) {
+    pub fn paint_scrollbar(&mut self, sb: &ScrollbarLayout, active: bool, ticks: &[(u32, bool)]) {
         let p = self.palette;
         let alpha = if active {
             SCROLLBAR_ALPHA_HOVER
@@ -803,6 +823,19 @@ impl Renderer {
         let color = blend(p.muted, p.background, alpha);
         let radius = sb.thumb.w / 2;
         self.round_rect(sb.thumb, (radius, radius), p.background, &|_| color);
+        // Search matches: small accent ticks along the rail, the current one stronger.
+        let t = (2 * self.thick) as u32;
+        for &(y, current) in ticks {
+            let tick = PxRect {
+                x: sb.track.x,
+                y: y.saturating_sub(t / 2),
+                w: sb.track.w,
+                h: t + current as u32 * t / 2,
+            };
+            let alpha = if current { 255 } else { SEARCH_TICK_ALPHA };
+            let color = blend(p.accent, p.background, alpha);
+            self.fill_rect_px(tick, color);
+        }
     }
 
     /// Paints the background over `r` (where a scrollbar used to be; the caller redraws the
@@ -1089,7 +1122,7 @@ mod tests {
             h: 200,
         };
         let sb = crate::core::chrome::scrollbar(area, 400, 100, 50, false, &m).expect("thumb");
-        r.paint_scrollbar(&sb, false);
+        r.paint_scrollbar(&sb, false, &[]);
         let px = r.pixels().expect("pixels");
         let (x, y) = (sb.thumb.x + sb.thumb.w / 2, sb.thumb.y + sb.thumb.h / 2);
         let i = ((y as i32 * 300 + x as i32) * 4) as usize;

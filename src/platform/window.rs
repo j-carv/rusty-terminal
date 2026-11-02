@@ -61,6 +61,7 @@ mod panes;
 mod pointer;
 mod reload;
 mod scrollbar;
+mod search;
 mod tabs;
 
 use crate::core::config::{Action, Config, ConfigError, IconChoice};
@@ -107,6 +108,8 @@ const TIMER_SCROLL: usize = 3;
 const TIMER_REFLOW: usize = 4;
 /// One-shot timer that hides the scrollbar a while after the last scroll.
 const TIMER_SCROLLBAR: usize = 5;
+/// One-shot timer that counts the matches of an open search box (see `search.rs`).
+const TIMER_SEARCH: usize = 6;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -215,6 +218,8 @@ struct State {
     sync_timer: bool,
     /// `TIMER_REFLOW` is armed (old scrollback rows still wait for their new layout).
     reflow_timer: bool,
+    /// `TIMER_SEARCH` is armed (a search count is unfinished or stale).
+    search_timer: bool,
     /// The sync-output timeout fired: the next paint ignores mode 2026.
     force_paint: bool,
     /// The cursor as drawn in the back buffer.
@@ -244,6 +249,8 @@ struct State {
     clip: clip::ClipState,
     /// The text selection (absolute coordinates, so it survives scrolling).
     selection: Selection,
+    /// The search box of the focused pane (see `search.rs`).
+    search: search::SearchState,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
     drawn_sel: Vec<Option<(usize, usize)>>,
     /// The custom frame: strip hover and press state, maximized flag (see `frame.rs`).
@@ -445,6 +452,7 @@ impl State {
     /// Reacts to terminal state changes; true when a synchronous paint should follow.
     fn after_output(&mut self) -> bool {
         self.refresh_selection();
+        self.search_on_output();
         self.handle_clipboard_requests();
         let mut title_changed = false;
         let grid = &mut self.session.term.grid;
@@ -529,6 +537,7 @@ impl State {
             }
             TIMER_SCROLL => self.on_autoscroll(),
             TIMER_REFLOW => self.on_reflow_timer(),
+            TIMER_SEARCH => self.on_search_timer(),
             TIMER_SCROLLBAR => self.on_scrollbar_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
@@ -545,6 +554,7 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        self.search_invalidate_box();
         self.invalidate_strip();
         if !focused {
             self.show_pointer();
@@ -599,7 +609,9 @@ impl State {
         (0..grid.rows())
             .filter(|&r| {
                 let drawn = self.drawn_sel.get(r).copied().flatten();
-                grid.is_dirty(r) || row_selection(grid, &self.selection, r) != drawn
+                grid.is_dirty(r)
+                    || row_selection(grid, &self.selection, r) != drawn
+                    || self.search_row_changed(r)
             })
             .collect()
     }
@@ -607,6 +619,7 @@ impl State {
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
         self.note_scroll();
+        self.search_refresh_rows();
         let mut run: Option<(usize, usize)> = None;
         let mut any = false;
         for row in self.pending_rows() {
@@ -673,17 +686,25 @@ impl State {
             return;
         }
         let cursor = self.cursor_view();
+        self.search_refresh_rows();
         let rows = self.pending_rows();
         self.scrollbar_prepare_paint();
+        self.search_drawn(&rows);
         let grid = &mut self.session.term.grid;
         self.drawn_sel.resize(grid.rows(), None);
         for &row in &rows {
             self.drawn_sel[row] = row_selection(grid, &self.selection, row);
         }
-        self.renderer.draw_rows(grid, rows, cursor, &self.selection);
+        if cfg!(debug_assertions) && self.search.open {
+            eprintln!("rterm: search paint rows={}", rows.len());
+        }
+        let marks = &self.search.rows;
+        self.renderer
+            .draw_rows_marked(grid, rows, cursor, &self.selection, marks);
         grid.clear_dirty();
         self.drawn_cursor = cursor;
         self.scrollbar_paint();
+        self.search_paint();
     }
 
     // ----- geometry -----
@@ -737,6 +758,7 @@ impl State {
                         grid.mark_all_dirty();
                     }
                     s.refresh_selection();
+                    s.search_on_output();
                     (more, s.invalidate_dirty())
                 })
                 .unwrap_or((false, false));
@@ -788,6 +810,10 @@ impl State {
                 update: true,
                 ..Outcome::handled()
             });
+        }
+        // An open search box that has the keyboard takes the keys (see `search.rs`).
+        if let Some(route) = self.search_route(&ev) {
+            return route;
         }
         if let Some(outcome) = self.smart_clipboard_key(&ev) {
             return KeyRoute::Consumed(outcome);
@@ -843,6 +869,7 @@ impl State {
                 self.paste();
                 Some(self.refreshed())
             }
+            Action::Search => Some(self.search_open()),
             Action::OpenSettings => {
                 self.open_settings();
                 Some(Outcome::handled())
@@ -861,12 +888,6 @@ impl State {
             | Action::MoveTabLeft
             | Action::MoveTabRight
             | Action::SelectTab(_) => self.run_tab_action(action),
-            _ => {
-                if cfg!(debug_assertions) {
-                    eprintln!("rterm: action {action:?} is not implemented yet");
-                }
-                None
-            }
         }
     }
 
@@ -930,8 +951,8 @@ impl State {
         }
         let cursor = if self.pointer_hidden_at.is_some() {
             null_mut()
-        } else if let Some(resize) = self.divider_cursor() {
-            resize
+        } else if let Some(cursor) = self.divider_cursor().or_else(|| self.search_cursor()) {
+            cursor
         } else {
             return Outcome::default();
         };
@@ -965,6 +986,7 @@ impl State {
         }
         let forward_lparam = Some(ime::without_result(lparam));
         let mut outcome = match self.ime.result_text(self.hwnd, lparam) {
+            Some(text) if self.search.open && self.search.focus => self.search_text(&text),
             Some(text) => {
                 self.send_user_input(text.as_bytes());
                 self.typed()
@@ -977,8 +999,14 @@ impl State {
     }
 
     /// Anchors the IME windows at the cursor cell while a composition is open.
-    fn place_ime(&self) {
+    fn place_ime(&mut self) {
         if !self.ime.is_composing() {
+            return;
+        }
+        if self.search.open && self.search.focus {
+            if let Some((at, text_h)) = self.search_caret_point() {
+                self.ime.place(self.hwnd, at, text_h);
+            }
             return;
         }
         let grid = &self.session.term.grid;
@@ -994,6 +1022,9 @@ impl State {
         self.chars.push(unit, &mut text);
         if text.is_empty() {
             return Outcome::handled();
+        }
+        if self.search.open && self.search.focus {
+            return self.search_text(&text);
         }
         self.send_user_input(text.as_bytes());
         self.typed()
@@ -1300,6 +1331,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let Some(tabs::Parked {
         session,
         selection,
+        search,
         drawn_sel,
         drawn_cursor,
         sb,
@@ -1340,6 +1372,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         blink_timer: false,
         sync_timer: false,
         reflow_timer: false,
+        search_timer: false,
         force_paint: false,
         drawn_cursor,
         relayout: false,
@@ -1353,6 +1386,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         mouse: pointer::MouseState::default(),
         clip: clip::ClipState::default(),
         selection,
+        search,
         drawn_sel,
         chrome: frame::ChromeState::new(),
         sb,

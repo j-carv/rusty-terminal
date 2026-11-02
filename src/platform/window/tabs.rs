@@ -47,6 +47,7 @@ const STARTUP_GRACE: Duration = Duration::from_millis(1500);
 pub(super) struct Parked {
     pub session: Session,
     pub selection: Selection,
+    pub search: super::search::SearchState,
     pub drawn_sel: Vec<Option<(usize, usize)>>,
     pub drawn_cursor: Option<CursorView>,
     pub sb: ScrollbarState,
@@ -132,6 +133,7 @@ pub(super) fn spawn_tab(
     Ok(Parked {
         session,
         selection: Selection::new(),
+        search: super::search::SearchState::default(),
         drawn_sel: Vec::new(),
         drawn_cursor: None,
         sb: ScrollbarState::default(),
@@ -378,6 +380,7 @@ impl State {
             bells_seen: self.session.term.grid.bell_count,
             session: replace(&mut self.session, incoming.session),
             selection: replace(&mut self.selection, incoming.selection),
+            search: replace(&mut self.search, incoming.search),
             drawn_sel: replace(&mut self.drawn_sel, incoming.drawn_sel),
             drawn_cursor: replace(&mut self.drawn_cursor, incoming.drawn_cursor),
             sb: replace(&mut self.sb, incoming.sb),
