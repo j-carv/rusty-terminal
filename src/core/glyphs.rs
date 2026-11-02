@@ -127,7 +127,15 @@ fn fill_poly(pts: &[(f32, f32)], w: i32, h: i32, out: &mut Vec<Rect>) {
                 xs.push(ax + (yc - ay) * (bx - ax) / (by - ay));
             }
         }
-        xs.sort_by(|a, b| a.total_cmp(b));
+        // Insertion sort: a scanline crosses a handful of edges, and the slice sorts would
+        // each add several KiB of generic code to the binary.
+        for i in 1..xs.len() {
+            let mut j = i;
+            while j > 0 && xs[j - 1].total_cmp(&xs[j]).is_gt() {
+                xs.swap(j - 1, j);
+                j -= 1;
+            }
+        }
         let mut spans: Vec<(i32, i32)> = Vec::new();
         for pair in xs.chunks_exact(2) {
             // Pixels whose centre lies in [start, end], both ends inclusive, so a shape and
