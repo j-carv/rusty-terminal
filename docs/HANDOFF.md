@@ -85,6 +85,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M14**: `rusty-prompt` (workspace `prompt/`; git nativo com 23 cenários diferenciais contra `git status`; ~2,7 ms por
+  prompt no Linux, ~12 ms num repo de 30k arquivos; temas rusty/powerline/minimal) + `shell/rusty-init.ps1` (nunca executado:
+  sem pwsh aqui) + `docs/PROMPT.md`; prints `m14-prompt*.png`. Falta: linhas no `install.ps1` (relatório do M14, aplicar depois
+  do M13), glifos powerline nativos no render, OSC 133/7 no terminal.
 - M12.5: dois ícones embutidos — `RT_GROUP_ICON` 1 = enferrujado (`res/rterm-rusted.ico`, padrão, `RT_ICON` 1..6) e
   2 = forjado (`res/rterm-forged.ico`, `RT_ICON` 7..12); atalhos usam índice 0/1; `.exe` 728 KB. Falta a troca em tempo de
   execução (`[window] icon`, `LoadImageW` + `WM_SETICON`) no UI.2 e `-Icon` no instalador.
@@ -103,8 +107,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   botões desenhados, Snap Layouts via HTMAXBUTTON, DWM dinâmico), padding, scrollbar sobreposta, `[window] icon`,
   hot reload da config, `Ctrl+,` abre o `rusty-config`, flag `--cwd`; prints `ui-*.png`. Display 106/116.
 - **CFG rusty-config** (Sonnet `high`): TUI de configurações + schema + goldens + prints `config-tui-*.png`. Display 114/124.
-- **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
-  `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
 M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
