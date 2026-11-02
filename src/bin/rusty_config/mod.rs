@@ -7,6 +7,7 @@ mod dialogs;
 mod event;
 mod keymap_win;
 mod layout;
+mod logo;
 mod palette;
 mod screen;
 mod script;
@@ -37,6 +38,7 @@ Usage: rusty-config [options]
   --size <WxH>       terminal size for --script and --dump (default 100x30)
   --dump             with --script: print the final screen as text
   --dump-vt          with --script: print the final frame as VT bytes
+  --shown-path <t>   show this text as the file path in the header (screenshots)
   -h, --help         this text
 ";
 
@@ -48,6 +50,7 @@ struct Args {
     size: Option<(usize, usize)>,
     dump: bool,
     dump_vt: bool,
+    shown_path: Option<String>,
     help: bool,
 }
 
@@ -63,6 +66,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--size" => out.size = Some(parse_size(&value("--size")?)?),
             "--dump" => out.dump = true,
             "--dump-vt" => out.dump_vt = true,
+            "--shown-path" => out.shown_path = Some(value("--shown-path")?),
             "-h" | "--help" => out.help = true,
             other => return Err(format!("unknown option {other}")),
         }
@@ -103,7 +107,8 @@ fn try_run(args: &[String]) -> Result<(), String> {
     let path = config_path(&args);
     let text = file::load(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let size = args.size.unwrap_or((100, 30));
-    let app = App::new(Store::new(&text), path, size);
+    let mut app = App::new(Store::new(&text), path, size);
+    app.shown_path = args.shown_path.clone();
     let mut events = Vec::new();
     if let Some(name) = &args.demo {
         let demo = script::demo(name).ok_or_else(|| format!("unknown demo screen {name:?}"))?;

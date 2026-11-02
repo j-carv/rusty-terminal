@@ -217,12 +217,12 @@ fn environment_variable_beats_the_config_file() {
             "60",
         ])
         .env("RUSTY_HOME", &home)
-        .env("RUSTY_PROMPT_THEME", "rusty")
+        .env("RUSTY_PROMPT_THEME", "full")
         .output()
         .unwrap();
     assert!(
         stdout(&o).contains('\n'),
-        "rusty draws two lines: {:?}",
+        "full draws two lines: {:?}",
         stdout(&o)
     );
 }
@@ -237,7 +237,7 @@ fn themes_lists_builtin_and_user_themes() {
     )
     .unwrap();
     let out = stdout(&run(&home, &["themes"]));
-    for name in ["rusty", "powerline", "minimal"] {
+    for name in ["rusty", "full", "powerline", "minimal"] {
         assert!(out.contains(name), "{out}");
     }
     assert!(
@@ -281,7 +281,7 @@ fn preview_renders_a_session_for_one_theme_or_all() {
         &home,
         &["preview", "--all", "--color", "none", "--width", "90"],
     ));
-    for name in ["rusty", "powerline", "minimal"] {
+    for name in ["rusty", "full", "powerline", "minimal"] {
         assert!(all.contains(&format!("\u{2500}\u{2500} {name}")), "{all}");
     }
 }

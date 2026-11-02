@@ -134,7 +134,7 @@ pub fn demo(name: &str) -> Option<&'static str> {
         "search" => "/,text:col",
         "confirm" => "4,right,esc",
         "help" => "?",
-        "light" => "enter,down,down,enter",
+        "light" => "enter,down,enter",
         "shortcuts" => "9",
         "keys" => "6,right,right,right",
         _ => return None,

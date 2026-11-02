@@ -4,24 +4,13 @@
 
 use super::app::{slider_span, App, Focus, Hit, Hits, Mode, ToastKind};
 use super::layout::{row_step, Layout};
+use super::logo;
 use super::palette::Ui;
 use super::screen::{Buffer, Rect, Style};
 use rterm::core::chrome::palette::blend;
 use rterm::core::config::{KeyChord, Rgb};
 use rterm::core::settings::chords::chord_caps;
 use rterm::core::settings::schema::{parse_hex, Kind, Setting};
-
-/// Width of the wordmark in cells.
-const WORDMARK_W: usize = 24;
-
-/// Pixel font of the wordmark: five rows, four columns per letter.
-const LETTERS: [[&str; 5]; 5] = [
-    ["###.", "#..#", "###.", "#.#.", "#..#"], // R
-    ["#..#", "#..#", "#..#", "#..#", ".##."], // U
-    [".###", "#...", ".##.", "...#", "###."], // S
-    ["####", ".##.", ".##.", ".##.", ".##."], // T
-    ["#..#", "#..#", ".##.", ".##.", ".##."], // Y
-];
 
 /// Everything needed to draw one frame.
 pub struct Painter<'a> {
@@ -102,21 +91,23 @@ impl Painter<'_> {
     fn header(&mut self) {
         let ui = self.ui;
         let r = self.layout.header;
-        let path = self.app.path.display().to_string();
-        if self.layout.tall {
-            self.wordmark(2, r.y);
-            let x = 2 + WORDMARK_W + 3;
+        let path =
+            (self.app.shown_path.clone()).unwrap_or_else(|| self.app.path.display().to_string());
+        if let Some(size) = self.layout.wordmark {
+            logo::paint(&mut self.buf, 2, r.y, size, &ui.forge, ui.bg);
+            let x = 2 + size.cols() + 3;
             let room = r.w.saturating_sub(x + 2);
-            self.buf
-                .text(x, r.y + 1, "Settings", Style::new(ui.fg).bold());
+            // The title sits in the middle rows of the wordmark.
+            let y = r.y + (size.rows() - 1) / 2;
+            self.buf.text(x, y, "Settings", Style::new(ui.fg).bold());
             self.buf.text(
                 x,
-                r.y + 2,
+                y + 1,
                 &ellipsize_start(&path, room),
                 Style::new(ui.muted),
             );
         } else {
-            let mark = Style::new(ui.ember[2]).bold();
+            let mark = Style::new(ui.accent).bold();
             self.buf.text(2, r.y, "▌", mark);
             self.buf.text(3, r.y, "RUSTY", mark);
             self.buf.text(10, r.y, "Settings", Style::new(ui.fg).bold());
@@ -124,27 +115,6 @@ impl Painter<'_> {
             let shown = ellipsize_start(&path, room);
             let x = r.w.saturating_sub(shown.chars().count() + 2);
             self.buf.text(x, r.y, &shown, Style::new(ui.muted));
-        }
-    }
-
-    /// "RUSTY" in half blocks: two pixel rows per cell, a gradient from hot to rust.
-    fn wordmark(&mut self, x: usize, y: usize) {
-        let ui = self.ui;
-        for cell_row in 0..3 {
-            for col in 0..WORDMARK_W {
-                let (letter, lc) = (col / 5, col % 5);
-                let lit =
-                    |row: usize| row < 5 && lc < 4 && LETTERS[letter][row].as_bytes()[lc] == b'#';
-                let (top_row, bottom_row) = (cell_row * 2, cell_row * 2 + 1);
-                let (top, bottom) = (lit(top_row), lit(bottom_row));
-                if !top && !bottom {
-                    continue;
-                }
-                let fg = if top { ui.ember[top_row] } else { ui.bg };
-                let bg = if bottom { ui.ember[bottom_row] } else { ui.bg };
-                self.buf
-                    .set(x + col, y + cell_row, '▀', Style::new(fg).on(bg));
-            }
         }
     }
 
@@ -178,9 +148,11 @@ impl Painter<'_> {
         // The whole box answers the wheel, even between items.
         self.hits.push(r, Hit::Category(self.app.cat));
         let count = self.app.cats.len();
-        let spaced = r.h >= 2 * count + 3;
+        // Two rows per item when they fit; with one row less than a full blank row of padding the
+        // first item sits right under the border (a 22-row box under the 7-row wordmark).
+        let spaced = r.h >= 2 * count + 2;
         let step = if spaced { 2 } else { 1 };
-        let top = r.y + if spaced { 2 } else { 1 };
+        let top = r.y + if r.h > 2 * count + 2 { 2 } else { 1 };
         for (i, cat) in self.app.cats.iter().enumerate() {
             let y = top + i * step;
             let item = Rect::new(r.x + 1, y, r.w - 2, 1);
@@ -562,7 +534,7 @@ impl Painter<'_> {
             x = x.saturating_sub(text.chars().count() + 2);
             self.buf.text(x, r.y, text, Style::new(ui.accent));
         }
-        if !self.layout.tall {
+        if self.layout.banner.is_none() {
             if let Some(warning) = self.app.file_warning() {
                 let room = x.saturating_sub(4);
                 self.buf

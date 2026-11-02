@@ -1,0 +1,269 @@
+size 60x24
+cursor 23,59 pending-wrap
+--- text
+
+  ▗▀▀▙ ▌  ▌ ▟▀▀▀ ▀▜▛▀ ▘  ▌
+  ▝▄▄▛ ▌  ▌ ▝▀▀▙  ▐▌  ▝▙▟▘   Settings
+  ▝ ▜▄ ▜▙▟▛ ▄▄▄▛  ▐▌   ▐▌    ~/.config/rusty/rusty.conf
+
+  ‹ ◐ Theme & colors ›                 ● ○ ○ ○ ○ ○ ○ ○ ○ ○
+ ╭─ Theme & colors ───────────────────────────────── 1/5 ─╮
+ │                                                        │
+ │▌ ◆ Theme                     Rusty Light  ████████     │
+ │                                                        │
+ │    Text                      ▐████▌ #1f2328            │
+ │                                                        │
+ │    Background                ▐████▌ #fafaf8            │
+ │                                                        │
+ │    Cursor color              ▐████▌ #c4521a            │
+ │                                                        │
+ │    Selection color           ▐████▌ #ecd0c0            │
+ │                                                        │
+ │                                                        │
+ │                           ╭───────────────────────────╮│
+ ├───────────────────────────│ Theme Rusty Light applied │┤
+ │ Color scheme, with live pr╰───────────────────────────╯│
+ ╰────────────────────────────────────────────────────────╯
+                                         ● unsaved  ? help
+--- attrs
+r0 c0-59 fg=#fafaf8 bg=#fafaf8
+r1 c0-1 fg=#fafaf8 bg=#fafaf8
+r1 c2 fg=#413233 bg=#727786
+r1 c3 fg=#566071 bg=#fafaf8
+r1 c4 fg=#576171 bg=#fafaf8
+r1 c5 fg=#4f4446 bg=#fafaf8
+r1 c6 fg=#fafaf8 bg=#fafaf8
+r1 c7 fg=#737480 bg=#393034
+r1 c8-9 fg=#fafaf8 bg=#fafaf8
+r1 c10 fg=#757580 bg=#373034
+r1 c11 fg=#fafaf8 bg=#fafaf8
+r1 c12 fg=#635e65 bg=#fafaf8
+r1 c13 fg=#576171 bg=#fafaf8
+r1 c14 fg=#586171 bg=#fafaf8
+r1 c15 fg=#566071 bg=#fafaf8
+r1 c16 fg=#fafaf8 bg=#fafaf8
+r1 c17 fg=#576171 bg=#fafaf8
+r1 c18 fg=#6b6e7a bg=#fafaf8
+r1 c19 fg=#585b67 bg=#fafaf8
+r1 c20 fg=#576171 bg=#fafaf8
+r1 c21 fg=#fafaf8 bg=#fafaf8
+r1 c22 fg=#727e92 bg=#382d30
+r1 c23-24 fg=#fafaf8 bg=#fafaf8
+r1 c25 fg=#77767e bg=#362b2d
+r1 c26-59 fg=#fafaf8 bg=#fafaf8
+r2 c0-1 fg=#fafaf8 bg=#fafaf8
+r2 c2 fg=#642c1a bg=#b3613a
+r2 c3 fg=#c37048 bg=#fafaf8
+r2 c4 fg=#d0835b bg=#fafaf8
+r2 c5 fg=#743b25 bg=#fafaf8
+r2 c6 fg=#fafaf8 bg=#fafaf8
+r2 c7 fg=#b0694a bg=#722f16
+r2 c8-9 fg=#fafaf8 bg=#fafaf8
+r2 c10 fg=#b66744 bg=#6a301b
+r2 c11 fg=#fafaf8 bg=#fafaf8
+r2 c12 fg=#4f2417 bg=#fafaf8
+r2 c13 fg=#ab694d bg=#fafaf8
+r2 c14 fg=#a06a55 bg=#fafaf8
+r2 c15 fg=#894427 bg=#fafaf8
+r2 c16-17 fg=#fafaf8 bg=#fafaf8
+r2 c18 fg=#b16747 bg=#fafaf8
+r2 c19 fg=#6f3018 bg=#fafaf8
+r2 c20-21 fg=#fafaf8 bg=#fafaf8
+r2 c22 fg=#4d2519 bg=#fafaf8
+r2 c23 fg=#87462c bg=#fafaf8
+r2 c24 fg=#a36244 bg=#fafaf8
+r2 c25 fg=#522415 bg=#fafaf8
+r2 c26-28 fg=#fafaf8 bg=#fafaf8
+r2 c29-36 fg=#1f2328 bg=#fafaf8 bold
+r2 c37-59 fg=#fafaf8 bg=#fafaf8
+r3 c0-1 fg=#fafaf8 bg=#fafaf8
+r3 c2 fg=#934415 bg=#ec943c
+r3 c3 fg=#fafaf8 bg=#fafaf8
+r3 c4 fg=#a85c20 bg=#fafaf8
+r3 c5 fg=#f39a38 bg=#fafaf8
+r3 c6 fg=#fafaf8 bg=#fafaf8
+r3 c7 fg=#c06a24 bg=#fafaf8
+r3 c8 fg=#d37f2d bg=#fafaf8
+r3 c9 fg=#ee9945 bg=#fafaf8
+r3 c10 fg=#bf6824 bg=#fafaf8
+r3 c11 fg=#fafaf8 bg=#fafaf8
+r3 c12 fg=#f5a03a bg=#fafaf8
+r3 c13 fg=#f59f3a bg=#fafaf8
+r3 c14 fg=#f39c38 bg=#fafaf8
+r3 c15 fg=#c27230 bg=#fafaf8
+r3 c16-17 fg=#fafaf8 bg=#fafaf8
+r3 c18 fg=#e5893d bg=#fafaf8
+r3 c19 fg=#c26d26 bg=#fafaf8
+r3 c20-22 fg=#fafaf8 bg=#fafaf8
+r3 c23 fg=#e68d3e bg=#fafaf8
+r3 c24 fg=#c27027 bg=#fafaf8
+r3 c25-28 fg=#fafaf8 bg=#fafaf8
+r3 c29-54 fg=#5b6370 bg=#fafaf8
+r3 c55-59 fg=#fafaf8 bg=#fafaf8
+r4 c0-59 fg=#fafaf8 bg=#fafaf8
+r5 c0-1 fg=#fafaf8 bg=#fafaf8
+r5 c2 fg=#d0d4db bg=#fafaf8
+r5 c3 fg=#fafaf8 bg=#fafaf8
+r5 c4 fg=#c4521a bg=#fafaf8
+r5 c5 fg=#fafaf8 bg=#fafaf8
+r5 c6-19 fg=#1f2328 bg=#fafaf8 bold
+r5 c20 fg=#fafaf8 bg=#fafaf8
+r5 c21 fg=#1f2328 bg=#fafaf8
+r5 c22-38 fg=#fafaf8 bg=#fafaf8
+r5 c39 fg=#c4521a bg=#fafaf8
+r5 c40 fg=#fafaf8 bg=#fafaf8
+r5 c41 fg=#5b6370 bg=#fafaf8
+r5 c42 fg=#fafaf8 bg=#fafaf8
+r5 c43 fg=#5b6370 bg=#fafaf8
+r5 c44 fg=#fafaf8 bg=#fafaf8
+r5 c45 fg=#5b6370 bg=#fafaf8
+r5 c46 fg=#fafaf8 bg=#fafaf8
+r5 c47 fg=#5b6370 bg=#fafaf8
+r5 c48 fg=#fafaf8 bg=#fafaf8
+r5 c49 fg=#5b6370 bg=#fafaf8
+r5 c50 fg=#fafaf8 bg=#fafaf8
+r5 c51 fg=#5b6370 bg=#fafaf8
+r5 c52 fg=#fafaf8 bg=#fafaf8
+r5 c53 fg=#5b6370 bg=#fafaf8
+r5 c54 fg=#fafaf8 bg=#fafaf8
+r5 c55 fg=#5b6370 bg=#fafaf8
+r5 c56 fg=#fafaf8 bg=#fafaf8
+r5 c57 fg=#5b6370 bg=#fafaf8
+r5 c58-59 fg=#fafaf8 bg=#fafaf8
+r6 c0 fg=#fafaf8 bg=#fafaf8
+r6 c1-3 fg=#c4521a bg=#e6e8ec
+r6 c4-17 fg=#1f2328 bg=#e6e8ec bold
+r6 c18-51 fg=#c4521a bg=#e6e8ec
+r6 c52-56 fg=#5b6370 bg=#e6e8ec
+r6 c57-58 fg=#c4521a bg=#e6e8ec
+r6 c59 fg=#fafaf8 bg=#fafaf8
+r7 c0 fg=#fafaf8 bg=#fafaf8
+r7 c1 fg=#c4521a bg=#e6e8ec
+r7 c2-57 fg=#e6e8ec bg=#e6e8ec
+r7 c58 fg=#c4521a bg=#e6e8ec
+r7 c59 fg=#fafaf8 bg=#fafaf8
+r8 c0 fg=#fafaf8 bg=#fafaf8
+r8 c1 fg=#c4521a bg=#e6e8ec
+r8 c2 fg=#c4521a bg=#ecd0c0
+r8 c3 fg=#e6e8ec bg=#ecd0c0
+r8 c4 fg=#c4521a bg=#ecd0c0
+r8 c5 fg=#e6e8ec bg=#ecd0c0
+r8 c6-10 fg=#1f2328 bg=#ecd0c0 bold
+r8 c11-31 fg=#e6e8ec bg=#ecd0c0
+r8 c32-42 fg=#1f2328 bg=#ecd0c0
+r8 c43-44 fg=#e6e8ec bg=#ecd0c0
+r8 c45 fg=#fafaf8 bg=#ecd0c0
+r8 c46 fg=#1f2328 bg=#ecd0c0
+r8 c47 fg=#c2303b bg=#ecd0c0
+r8 c48 fg=#2e7d32 bg=#ecd0c0
+r8 c49 fg=#946200 bg=#ecd0c0
+r8 c50 fg=#1f5fbf bg=#ecd0c0
+r8 c51 fg=#8a3fc4 bg=#ecd0c0
+r8 c52 fg=#0e7c86 bg=#ecd0c0
+r8 c53-57 fg=#e6e8ec bg=#ecd0c0
+r8 c58 fg=#c4521a bg=#e6e8ec
+r8 c59 fg=#fafaf8 bg=#fafaf8
+r9 c0 fg=#fafaf8 bg=#fafaf8
+r9 c1 fg=#c4521a bg=#e6e8ec
+r9 c2-57 fg=#e6e8ec bg=#e6e8ec
+r9 c58 fg=#c4521a bg=#e6e8ec
+r9 c59 fg=#fafaf8 bg=#fafaf8
+r10 c0 fg=#fafaf8 bg=#fafaf8
+r10 c1 fg=#c4521a bg=#e6e8ec
+r10 c2-5 fg=#e6e8ec bg=#e6e8ec
+r10 c6-9 fg=#1f2328 bg=#e6e8ec
+r10 c10-31 fg=#e6e8ec bg=#e6e8ec
+r10 c32-37 fg=#1f2328 bg=#e6e8ec
+r10 c38 fg=#e6e8ec bg=#e6e8ec
+r10 c39-45 fg=#1f2328 bg=#e6e8ec
+r10 c46-57 fg=#e6e8ec bg=#e6e8ec
+r10 c58 fg=#c4521a bg=#e6e8ec
+r10 c59 fg=#fafaf8 bg=#fafaf8
+r11 c0 fg=#fafaf8 bg=#fafaf8
+r11 c1 fg=#c4521a bg=#e6e8ec
+r11 c2-57 fg=#e6e8ec bg=#e6e8ec
+r11 c58 fg=#c4521a bg=#e6e8ec
+r11 c59 fg=#fafaf8 bg=#fafaf8
+r12 c0 fg=#fafaf8 bg=#fafaf8
+r12 c1 fg=#c4521a bg=#e6e8ec
+r12 c2-5 fg=#e6e8ec bg=#e6e8ec
+r12 c6-15 fg=#1f2328 bg=#e6e8ec
+r12 c16-31 fg=#e6e8ec bg=#e6e8ec
+r12 c32-37 fg=#fafaf8 bg=#e6e8ec
+r12 c38 fg=#e6e8ec bg=#e6e8ec
+r12 c39-45 fg=#1f2328 bg=#e6e8ec
+r12 c46-57 fg=#e6e8ec bg=#e6e8ec
+r12 c58 fg=#c4521a bg=#e6e8ec
+r12 c59 fg=#fafaf8 bg=#fafaf8
+r13 c0 fg=#fafaf8 bg=#fafaf8
+r13 c1 fg=#c4521a bg=#e6e8ec
+r13 c2-57 fg=#e6e8ec bg=#e6e8ec
+r13 c58 fg=#c4521a bg=#e6e8ec
+r13 c59 fg=#fafaf8 bg=#fafaf8
+r14 c0 fg=#fafaf8 bg=#fafaf8
+r14 c1 fg=#c4521a bg=#e6e8ec
+r14 c2-5 fg=#e6e8ec bg=#e6e8ec
+r14 c6-17 fg=#1f2328 bg=#e6e8ec
+r14 c18-31 fg=#e6e8ec bg=#e6e8ec
+r14 c32-37 fg=#c4521a bg=#e6e8ec
+r14 c38 fg=#e6e8ec bg=#e6e8ec
+r14 c39-45 fg=#1f2328 bg=#e6e8ec
+r14 c46-57 fg=#e6e8ec bg=#e6e8ec
+r14 c58 fg=#c4521a bg=#e6e8ec
+r14 c59 fg=#fafaf8 bg=#fafaf8
+r15 c0 fg=#fafaf8 bg=#fafaf8
+r15 c1 fg=#c4521a bg=#e6e8ec
+r15 c2-57 fg=#e6e8ec bg=#e6e8ec
+r15 c58 fg=#c4521a bg=#e6e8ec
+r15 c59 fg=#fafaf8 bg=#fafaf8
+r16 c0 fg=#fafaf8 bg=#fafaf8
+r16 c1 fg=#c4521a bg=#e6e8ec
+r16 c2-5 fg=#e6e8ec bg=#e6e8ec
+r16 c6-20 fg=#1f2328 bg=#e6e8ec
+r16 c21-31 fg=#e6e8ec bg=#e6e8ec
+r16 c32-37 fg=#ecd0c0 bg=#e6e8ec
+r16 c38 fg=#e6e8ec bg=#e6e8ec
+r16 c39-45 fg=#1f2328 bg=#e6e8ec
+r16 c46-57 fg=#e6e8ec bg=#e6e8ec
+r16 c58 fg=#c4521a bg=#e6e8ec
+r16 c59 fg=#fafaf8 bg=#fafaf8
+r17 c0 fg=#fafaf8 bg=#fafaf8
+r17 c1 fg=#c4521a bg=#e6e8ec
+r17 c2-57 fg=#e6e8ec bg=#e6e8ec
+r17 c58 fg=#c4521a bg=#e6e8ec
+r17 c59 fg=#fafaf8 bg=#fafaf8
+r18 c0 fg=#fafaf8 bg=#fafaf8
+r18 c1 fg=#c4521a bg=#e6e8ec
+r18 c2-57 fg=#e6e8ec bg=#e6e8ec
+r18 c58 fg=#c4521a bg=#e6e8ec
+r18 c59 fg=#fafaf8 bg=#fafaf8
+r19 c0 fg=#fafaf8 bg=#fafaf8
+r19 c1 fg=#c4521a bg=#e6e8ec
+r19 c2-28 fg=#e6e8ec bg=#e6e8ec
+r19 c29-57 fg=#2e7d32 bg=#e6e8ec
+r19 c58 fg=#c4521a bg=#e6e8ec
+r19 c59 fg=#fafaf8 bg=#fafaf8
+r20 c0 fg=#fafaf8 bg=#fafaf8
+r20 c1-28 fg=#d0d4db bg=#e6e8ec
+r20 c29 fg=#2e7d32 bg=#e6e8ec
+r20 c30 fg=#e6e8ec bg=#e6e8ec
+r20 c31-55 fg=#1f2328 bg=#e6e8ec
+r20 c56 fg=#e6e8ec bg=#e6e8ec
+r20 c57 fg=#2e7d32 bg=#e6e8ec
+r20 c58 fg=#d0d4db bg=#e6e8ec
+r20 c59 fg=#fafaf8 bg=#fafaf8
+r21 c0 fg=#fafaf8 bg=#fafaf8
+r21 c1 fg=#c4521a bg=#e6e8ec
+r21 c2 fg=#e6e8ec bg=#e6e8ec
+r21 c3-28 fg=#5b6370 bg=#e6e8ec
+r21 c29-57 fg=#2e7d32 bg=#e6e8ec
+r21 c58 fg=#c4521a bg=#e6e8ec
+r21 c59 fg=#fafaf8 bg=#fafaf8
+r22 c0 fg=#fafaf8 bg=#fafaf8
+r22 c1-58 fg=#c4521a bg=#e6e8ec
+r22 c59 fg=#fafaf8 bg=#fafaf8
+r23 c0-40 fg=#fafaf8 bg=#fafaf8
+r23 c41-49 fg=#c4521a bg=#fafaf8
+r23 c50-51 fg=#fafaf8 bg=#fafaf8
+r23 c52-57 fg=#5b6370 bg=#fafaf8
+r23 c58-59 fg=#fafaf8 bg=#fafaf8

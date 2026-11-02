@@ -1,14 +1,19 @@
 //! Where everything goes for a given terminal size. Pure arithmetic.
 //!
 //! ```text
-//! tall + wide (>= 24 rows, >= 80 cols)        short or narrow (>= 18 rows, >= 60 cols)
-//!   (blank)                                      header, one line
-//!   wordmark + title (3 rows)                    category tabs   (only when narrow)
+//! tall (>= 24 rows)                           short (>= 18 rows, >= 60 cols)
+//!   (blank)                                      header, one line (plain text)
+//!   wordmark + title                             category tabs   (only when narrow)
 //!   banner (warnings)                            panel
 //!   sidebar | panel                              status line
 //!   status line (unsaved mark, `? help`)
 //! ```
+//!
+//! The wordmark is 7 rows in windows of 28+ rows and 80+ columns, else 3 rows (24+ rows). The 7-row
+//! header has no blank row above and no banner row below: the lettering keeps half a row of air at
+//! the top and an ember glow row at the bottom itself, and a file warning goes to the status line.
 
+use super::logo::Size;
 use super::screen::Rect;
 
 /// Smallest size the UI is laid out for.
@@ -20,8 +25,10 @@ const SIDEBAR_W: usize = 24;
 pub struct Layout {
     /// Narrow: no sidebar, a one-line category selector instead.
     pub compact: bool,
-    /// Tall: the 3-row wordmark header, a banner row and padding.
+    /// Tall: a wordmark header, a banner row and padding.
     pub tall: bool,
+    /// The wordmark drawn in the header (`None`: the one-line text header).
+    pub wordmark: Option<Size>,
     pub header: Rect,
     pub banner: Option<Rect>,
     pub sidebar: Option<Rect>,
@@ -51,10 +58,15 @@ pub fn compute(w: usize, h: usize) -> Option<Layout> {
     }
     let compact = w < 80;
     let tall = h >= 24;
-    let (header, banner, mut body_y) = if tall {
-        (Rect::new(0, 1, w, 3), Some(Rect::new(0, 4, w, 1)), 5)
-    } else {
-        (Rect::new(0, 0, w, 1), None, 1)
+    let wordmark = match (tall, h >= 28 && w >= 80) {
+        (false, _) => None,
+        (true, true) => Some(Size::Large),
+        (true, false) => Some(Size::Compact),
+    };
+    let (header, banner, mut body_y) = match wordmark {
+        Some(Size::Large) => (Rect::new(0, 0, w, 7), None, 7),
+        Some(Size::Compact) => (Rect::new(0, 1, w, 3), Some(Rect::new(0, 4, w, 1)), 5),
+        None => (Rect::new(0, 0, w, 1), None, 1),
     };
     let tabs = compact.then(|| Rect::new(0, body_y, w, 1));
     if compact {
@@ -84,6 +96,7 @@ pub fn compute(w: usize, h: usize) -> Option<Layout> {
     Some(Layout {
         compact,
         tall,
+        wordmark,
         header,
         banner,
         sidebar,
@@ -120,15 +133,34 @@ mod tests {
     fn wide_and_tall_has_a_sidebar_and_the_big_header() {
         let l = compute(100, 30).unwrap();
         assert!(!l.compact && l.tall);
-        assert_eq!(l.header, Rect::new(0, 1, 100, 3));
-        assert_eq!(l.sidebar, Some(Rect::new(1, 5, 24, 24)));
-        assert_eq!(l.panel, Rect::new(26, 5, 73, 24));
+        assert_eq!(l.wordmark, Some(Size::Large));
+        assert_eq!(l.header, Rect::new(0, 0, 100, 7));
+        assert_eq!(l.banner, None);
+        assert_eq!(l.sidebar, Some(Rect::new(1, 7, 24, 22)));
+        assert_eq!(l.panel, Rect::new(26, 7, 73, 22));
         assert_eq!(l.status, Rect::new(0, 29, 100, 1));
         assert_eq!(l.tabs, None);
-        // 24 rows of panel: border, padding, rows, divider, description, border.
-        assert_eq!(l.list.h, 19);
+        // 22 rows of panel: border, padding, rows, divider, description, border.
+        assert_eq!(l.list.h, 17);
         assert_eq!(l.detail.bottom() + 1, l.panel.bottom());
         assert_eq!(l.list.bottom() + l.detail.h, l.panel.bottom() - 1);
+    }
+
+    #[test]
+    fn the_header_has_three_sizes() {
+        // 7-row wordmark: 28+ rows and 80+ columns.
+        assert_eq!(compute(80, 28).unwrap().wordmark, Some(Size::Large));
+        // 3-row wordmark (with a banner row): 24+ rows, or narrow.
+        let l = compute(80, 27).unwrap();
+        assert_eq!(l.wordmark, Some(Size::Compact));
+        assert_eq!(l.header, Rect::new(0, 1, 80, 3));
+        assert_eq!(l.banner, Some(Rect::new(0, 4, 80, 1)));
+        assert_eq!(compute(79, 40).unwrap().wordmark, Some(Size::Compact));
+        assert_eq!(compute(60, 24).unwrap().wordmark, Some(Size::Compact));
+        // Plain text header below 24 rows.
+        let l = compute(100, 23).unwrap();
+        assert_eq!((l.wordmark, l.tall), (None, false));
+        assert_eq!(l.header, Rect::new(0, 0, 100, 1));
     }
 
     #[test]

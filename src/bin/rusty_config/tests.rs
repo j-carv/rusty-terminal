@@ -109,7 +109,7 @@ fn golden_screens_at_both_sizes() {
         ("search_empty", "/,text:zzzz"),
         ("confirm", "4,right,esc"),
         ("help", "?"),
-        ("light", "enter,down,down,enter"),
+        ("light", "enter,down,enter"),
         ("sidebar_focus", "shift+tab"),
     ];
     for (w, h) in SIZES {
@@ -118,6 +118,31 @@ fn golden_screens_at_both_sizes() {
             golden(name, &mut app);
         }
     }
+}
+
+/// The header has three forms: the 5-row wordmark (100x30 above), the 3-row one for shorter or
+/// narrower windows and the plain-text line (60x18 above). Pinned here for the middle form, in
+/// both palettes and with the file warning that then gets its own banner row.
+#[test]
+fn golden_compact_wordmark_sizes() {
+    for size in [(80, 27), (60, 24)] {
+        let mut app = screen(SAMPLE, size, "");
+        golden("main", &mut app);
+        let mut app = screen(SAMPLE, size, "enter,down,enter");
+        golden("light", &mut app);
+        let mut app = screen("[font]\nsize = 500\n", size, "");
+        golden("file_error", &mut app);
+    }
+}
+
+#[test]
+fn the_header_can_show_a_neutral_path_instead_of_the_real_one() {
+    let mut app = screen(SAMPLE, (100, 30), "");
+    app.shown_path = Some("C:\\Users\\dev\\AppData\\Roaming\\Rusty\\rusty.conf".into());
+    let frame = app.render();
+    let header: String = (0..7).map(|y| frame.row_text(y)).collect();
+    assert!(header.contains("C:\\Users\\dev\\AppData\\Roaming\\Rusty\\rusty.conf"));
+    assert!(!header.contains("rusty-config-ui-app"));
 }
 
 #[test]
@@ -519,8 +544,8 @@ fn click(app: &mut App, col: usize, row: usize) {
 fn clicking_categories_rows_and_toggles() {
     let mut app = screen("", (100, 30), "");
     app.render();
-    // Sidebar items sit two rows apart starting at row 7.
-    click(&mut app, 8, 7 + 3 * 2);
+    // Sidebar items sit two rows apart starting at row 8 (7-row wordmark above the panels).
+    click(&mut app, 8, 8 + 3 * 2);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
     // The second row is the Blink toggle: its value area toggles it.
     app.render();
