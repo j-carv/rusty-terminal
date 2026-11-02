@@ -6,6 +6,7 @@ include!(concat!(env!("OUT_DIR"), "/width_table.rs"));
 
 /// Number of terminal cells `c` occupies: 0 (controls, combining marks,
 /// format characters), 1 (most characters) or 2 (East Asian wide, emoji).
+#[inline(always)]
 pub fn char_width(c: char) -> u8 {
     let cp = c as u32;
     if cp < 0x20 || (0x7F..0xA0).contains(&cp) {

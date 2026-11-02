@@ -13,6 +13,205 @@ const ICO: &[u8] = include_bytes!("../res/rterm-rusted.ico");
 const ICO_FORGED: &[u8] = include_bytes!("../res/rterm-forged.ico");
 const MANIFEST: &str = include_str!("../res/rterm.manifest");
 
+/// Inflate (RFC 1951: stored, fixed and dynamic blocks) for the PNG frames of the icons.
+fn inflate(z: &[u8]) -> Vec<u8> {
+    const LEN_BASE: [u16; 29] = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258,
+    ];
+    const LEN_EXTRA: [u8; 29] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+    ];
+    const DIST_BASE: [u16; 30] = [
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+        2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    ];
+    const DIST_EXTRA: [u8; 30] = [
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+        13, 13,
+    ];
+    const CL_ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+    struct R<'a>(&'a [u8], usize);
+    impl R<'_> {
+        fn bit(&mut self) -> u32 {
+            let b = (self.0[self.1 / 8] >> (self.1 % 8)) & 1;
+            self.1 += 1;
+            b as u32
+        }
+        fn bits(&mut self, n: u32) -> u32 {
+            (0..n).map(|i| self.bit() << i).sum()
+        }
+        /// Canonical Huffman symbol for the code lengths `lens` (bit by bit, slow and obvious).
+        fn sym(&mut self, lens: &[u8]) -> usize {
+            let (mut code, mut first) = (0i32, 0i32);
+            for len in 1..16u8 {
+                code |= self.bit() as i32;
+                let count = lens.iter().filter(|&&l| l == len).count() as i32;
+                if code - count < first {
+                    let mut seen = code - first;
+                    for (i, &l) in lens.iter().enumerate() {
+                        if l == len {
+                            if seen == 0 {
+                                return i;
+                            }
+                            seen -= 1;
+                        }
+                    }
+                }
+                first = (first + count) << 1;
+                code <<= 1;
+            }
+            panic!("bad Huffman code");
+        }
+    }
+    let mut r = R(z, 0);
+    let mut out = Vec::new();
+    loop {
+        let last = r.bit();
+        let (lit, dist): (Vec<u8>, Vec<u8>) = match r.bits(2) {
+            0 => {
+                r.1 = r.1.div_ceil(8) * 8;
+                let n = u16::from_le_bytes([z[r.1 / 8], z[r.1 / 8 + 1]]) as usize;
+                out.extend_from_slice(&z[r.1 / 8 + 4..r.1 / 8 + 4 + n]);
+                r.1 += 8 * (4 + n);
+                if last == 1 {
+                    return out;
+                }
+                continue;
+            }
+            1 => {
+                let mut lit = vec![8u8; 288];
+                lit[144..256].fill(9);
+                lit[256..280].fill(7);
+                (lit, vec![5u8; 30])
+            }
+            2 => {
+                let hlit = r.bits(5) as usize + 257;
+                let hdist = r.bits(5) as usize + 1;
+                let hclen = r.bits(4) as usize + 4;
+                let mut cl = [0u8; 19];
+                for &s in &CL_ORDER[..hclen] {
+                    cl[s] = r.bits(3) as u8;
+                }
+                let mut lens: Vec<u8> = Vec::new();
+                while lens.len() < hlit + hdist {
+                    match r.sym(&cl) {
+                        s @ 0..=15 => lens.push(s as u8),
+                        16 => {
+                            let (v, n) = (*lens.last().unwrap(), 3 + r.bits(2));
+                            lens.extend((0..n).map(|_| v));
+                        }
+                        17 => lens.extend((0..3 + r.bits(3)).map(|_| 0)),
+                        _ => lens.extend((0..11 + r.bits(7)).map(|_| 0)),
+                    }
+                }
+                let (lit, dist) = lens.split_at(hlit);
+                (lit.to_vec(), dist.to_vec())
+            }
+            _ => panic!("reserved deflate block type"),
+        };
+        loop {
+            let s = r.sym(&lit);
+            if s < 256 {
+                out.push(s as u8);
+            } else if s == 256 {
+                break;
+            } else {
+                let li = s - 257;
+                let len = LEN_BASE[li] as usize + r.bits(LEN_EXTRA[li] as u32) as usize;
+                let di = r.sym(&dist);
+                let d = DIST_BASE[di] as usize + r.bits(DIST_EXTRA[di] as u32) as usize;
+                for _ in 0..len {
+                    out.push(out[out.len() - d]);
+                }
+            }
+        }
+        if last == 1 {
+            return out;
+        }
+    }
+}
+
+/// Decodes an 8-bit RGBA, non-interlaced PNG (any number of IDAT chunks) to `(width, height,
+/// RGBA bytes)`; checks the signature, IHDR format, adler32 of the zlib stream and IEND.
+fn decode_png_rgba(png: &[u8]) -> (u32, u32, Vec<u8>) {
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "PNG signature");
+    let (mut at, mut idat, mut ihdr) = (8, Vec::new(), None);
+    loop {
+        let len = u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as usize;
+        let kind = &png[at + 4..at + 8];
+        let body = &png[at + 8..at + 8 + len];
+        match kind {
+            b"IHDR" => ihdr = Some(body.to_vec()),
+            b"IDAT" => idat.extend_from_slice(body),
+            b"IEND" => break,
+            _ => {}
+        }
+        at += 12 + len;
+    }
+    assert_eq!(at + 12, png.len(), "nothing after IEND");
+    let ihdr = ihdr.expect("IHDR");
+    let (w, h) = (rd32_be(&ihdr, 0), rd32_be(&ihdr, 4));
+    assert_eq!(&ihdr[8..], &[8, 6, 0, 0, 0], "8-bit RGBA, no interlace");
+    assert_eq!(&idat[..2], &[0x78, 0xDA], "zlib header");
+    let raw = inflate(&idat[2..idat.len() - 4]);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + x as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    assert_eq!(
+        (b << 16 | a).to_be_bytes(),
+        idat[idat.len() - 4..],
+        "adler32"
+    );
+    let stride = w as usize * 4;
+    assert_eq!(raw.len(), (stride + 1) * h as usize, "decoded IDAT length");
+    let mut px = vec![0u8; stride * h as usize];
+    for y in 0..h as usize {
+        let f = raw[y * (stride + 1)];
+        for i in 0..stride {
+            let left = if i >= 4 { px[y * stride + i - 4] } else { 0 };
+            let up = if y > 0 { px[(y - 1) * stride + i] } else { 0 };
+            let ul = if y > 0 && i >= 4 {
+                px[(y - 1) * stride + i - 4]
+            } else {
+                0
+            };
+            let pred = match f {
+                0 => 0,
+                1 => left,
+                2 => up,
+                3 => ((left as u16 + up as u16) / 2) as u8,
+                4 => {
+                    let p = left as i32 + up as i32 - ul as i32;
+                    let (pa, pb, pc) = (
+                        (p - left as i32).abs(),
+                        (p - up as i32).abs(),
+                        (p - ul as i32).abs(),
+                    );
+                    if pa <= pb && pa <= pc {
+                        left
+                    } else if pb <= pc {
+                        up
+                    } else {
+                        ul
+                    }
+                }
+                _ => panic!("bad PNG filter {f}"),
+            };
+            px[y * stride + i] = raw[y * (stride + 1) + 1 + i].wrapping_add(pred);
+        }
+    }
+    (w, h, px)
+}
+
+fn rd32_be(b: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes(b[at..at + 4].try_into().unwrap())
+}
+
 fn rd16(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes(b[at..at + 2].try_into().unwrap())
 }
@@ -243,12 +442,20 @@ fn icon_group_lists_every_size_and_images_match() {
         assert_eq!(rd16(group, e + 6), 32, "bit count");
         let image = blob(rsrc::RT_ICON, rd16(group, e + 12));
         assert_eq!(image.len() as u32, rd32(group, e + 8));
-        if dim < 256 {
+        if &image[1..4] == b"PNG" {
+            // PNG frames (supported in .ico since Vista): the IHDR is the 32-bit RGBA image the
+            // directory entry announces, and the pixels decode (adler32 checked) with the
+            // transparent corner and opaque centre every size of the mark has.
+            let (w, h, px) = decode_png_rgba(image);
+            assert_eq!((w, h), (dim, dim));
+            assert_eq!(px[3], 0, "transparent corner at {dim} px");
+            let centre = ((dim / 2 * dim + dim / 2) * 4 + 3) as usize;
+            assert_eq!(px[centre], 255, "opaque centre at {dim} px");
+        } else {
+            assert!(dim < 256, "the 256 px image must be a PNG");
             // BITMAPINFOHEADER of a DIB: width, then height doubled (XOR + AND masks).
             assert_eq!(rd32(image, 4), dim);
             assert_eq!(rd32(image, 8), dim * 2);
-        } else {
-            assert_eq!(&image[1..4], b"PNG");
         }
     }
     assert_eq!(sizes, [16, 20, 24, 32, 48, 256]);
@@ -525,6 +732,42 @@ mod win {
         };
         assert_eq!(got as usize, buf.len(), "bitmap bits at {size} px");
         buf
+    }
+
+    /// What the loader makes of every PNG frame: the pixels `LoadImageW` hands back for each
+    /// group and size equal the pixels decoded here from the `.ico` (alpha exactly; colour
+    /// exactly where the pixel is opaque, and within the premultiplication rounding elsewhere).
+    #[test]
+    fn loaded_icon_pixels_match_the_decoded_png_frames() {
+        let m = Module::open();
+        for (group, ico) in [(1usize, super::ICO), (2, super::ICO_FORGED)] {
+            for i in 0..6 {
+                let e = 6 + 16 * i;
+                let rd =
+                    |at: usize| u32::from_le_bytes(ico[at..at + 4].try_into().unwrap()) as usize;
+                let (len, off) = (rd(e + 8), rd(e + 12));
+                let image = &ico[off..off + len];
+                if &image[1..4] != b"PNG" {
+                    continue;
+                }
+                let (w, _, rgba) = super::decode_png_rgba(image);
+                let loaded = icon_pixels(&m, group, w as i32);
+                assert_eq!(loaded.len(), rgba.len());
+                for (px, (l, r)) in loaded.chunks(4).zip(rgba.chunks(4)).enumerate() {
+                    // GetBitmapBits is BGRA.
+                    let (b, g, rr, a) = (l[0] as i32, l[1] as i32, l[2] as i32, l[3]);
+                    assert_eq!(a, r[3], "group {group} {w} px: alpha of pixel {px}");
+                    let tol = if r[3] == 255 { 0 } else { 3 };
+                    for (got, want) in [(rr, r[0]), (g, r[1]), (b, r[2])] {
+                        assert!(
+                            (got - want as i32 * a as i32 / 255).abs() <= tol
+                                || (got - want as i32).abs() <= tol,
+                            "group {group} {w} px: colour of pixel {px}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

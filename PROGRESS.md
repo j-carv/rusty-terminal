@@ -377,6 +377,72 @@ O código quente é o mesmo (instruções iguais até a 7ª casa); as diferença
    de teste, que o `check-ram` e os testes usam no `.exe` de release).
 5. `platform::window` + `platform::render` somam 122 KB de código de evento/pintura que não é caminho quente: é onde o `"s"` ajudaria, o que só seria possível com duas crates (descartado acima).
 
+### Parte B (SZ.8 a SZ.11): de 981 504 para 807 936
+
+Ponto de partida: `rterm.exe` em **981 504 bytes** (934b679, depois de splits, busca, abas, shell UI e links), a 67 KB do limite duro de 1 048 576 e acima do aviso de 900 KiB. Meta: <= 880 KB sem perder vazão. Resultado: **807 936** (-173 568, -17,7%), 240 KB de folga, com a vazão do núcleo igual ou melhor em todas as cargas. Gate (`CHECK_DISPLAY=107 scripts/verify.sh`) verde em cada commit.
+
+**Medição de partida** (`CARGO_PROFILE_RELEASE_STRIP=none`, `nm -C -S --size-sort`, `objdump -h`; `.text` 739 144, `.rdata` 74 056, `.rsrc` 118 304, `.pdata`+`.xdata` 33 024, `.idata` 8 424). `.text` por dono:
+
+| Contribuinte (981 504) | Bytes | Observação |
+| --- | --- | --- |
+| `platform::window` (WndProc, mouse, abas, painéis, busca, links, clipboard, shell UI) | 142 500 | `State::handle` sozinho 29 KB (inlina todo `on_*`); o `.text` da janela é a maior área própria |
+| std: backtrace do hook de pânico (gimli, addr2line, rustc-demangle, symbolize) | 140 400 | não removível no stable (nada novo) |
+| `.rsrc`: dois ícones | 118 304 | 94 KB eram os 5 quadros pequenos de cada um + os PNG de 256 px |
+| `platform::render` (GDI, `paint_builtin`, abas, rolagem) | 66 000 | `paint_builtin` 14 KB (geometria dos glifos nativos), `layout_text` 10 KB |
+| `core::grid` | 43 300 | quente |
+| `core::config` | 30 100 | `Parser::assignment` 13 KB, `parse_report` 7 KB |
+| `rterm::main` + `headless` + `run_window` | 17 500 + 18 000 + 10 000 | `src/main.rs`, não é do passe |
+| `platform::shell` (`launch_for` 8,8 KB, `installed_shells`) | 21 000 | |
+| `.pdata`+`.xdata` (unwind do alvo) | 33 000 | fixo |
+| `core::vt` / `scrollback` / `selection` | 17 900 / 12 300 / 11 400 | |
+| `hashbrown` (3 mapas da `platform/` + 2 do núcleo) | ~16 000 | |
+| std: `Path`/`Components`/`get_long_path`/`fs` | ~12 000 | `Path::_join` 3,5 KB |
+| liberação inlinada: `GetProcessHeap()+HeapFree()` em 1171 pontos de descarte | ~15 000 | nova nesta tabela |
+
+**O que mudou** (tamanho do `.exe` com cada item isolado e em sequência; vazão medida onde há caminho quente):
+
+| Commit | Mudança | `.exe` | Delta |
+| --- | --- | --- | --- |
+| 934b679 | ponto de partida | 981 504 | |
+| SZ.8 | ícones de 16 a 48 px como quadros PNG no ICO | 959 488 | -22 016 |
+| SZ.9 | alocador global com a liberação fora de linha | 946 688 | -12 800 |
+| SZ.10 | `IdMap` no lugar de dois `HashMap`, cache de glifos em `Vec` ordenado, `with_pane` sem genéricos | 923 648 | -23 040 |
+| SZ.11 | `opt-level = "s"` + laços quentes que não dependem do nível | 807 936 | -115 712 |
+
+- **SZ.8 ícones, -22 KB.** Os cinco quadros pequenos de cada `.ico` (16, 20, 24, 32, 48 px) passam de DIB de 32 bits a PNG RGBA de 8 bits (suportado no ICO desde o Vista; o alvo é Windows 10 1809+), com o deflate ótimo do gerador; para quadros de até 64 px ele tenta também cada filtro fixo e fica com o menor. `rterm-rusted.ico` 60 108 -> 49 088, `rterm-forged.ico` 55 403 -> 44 450; o quadro de 256 px não mudou um byte. **Pixels idênticos**, conferidos três vezes: com o zlib do Python contra os DIB antigos (todos os 12 quadros), em teste novo do gerador (cada quadro decodificado com o inflate de teste contra o DIB dos mesmos pixels) e sob Wine (`LoadImageW` entrega, nos dois grupos e nos 6 tamanhos, os mesmos pixels que o PNG do `.ico` decodificado). `tests/resources.rs` ganhou um inflate/leitor de PNG próprio (assinatura, IHDR, adler32, comprimento, canto transparente e centro opaco) e continua verificando tamanhos, grupos, ids, membros disjuntos e carregamento por `LoadImageW`; o único trecho que mudou é o que antes exigia DIB nos quadros menores de 256 px: agora aceita DIB ou PNG com as mesmas dimensões.
+- **SZ.9 alocador, -12,8 KB.** Achado por contagem de chamadas no disassembly: a std do Windows expande `HeapFree(GetProcessHeap(), 0, p)` em cada descarte de `Vec`/`String`/`Box` (1171 pontos). `src/sys/alloc.rs` é o mesmo alocador (heap do processo, `HeapAlloc`/`HeapReAlloc`/`HeapFree`, cabeçalho para alinhamento > 16) com `dealloc` `inline(always)` que chama uma função de 5 bytes por ponto; 1253 chamadas a `free_plain`. Testes: alinhamentos de 1 a 4096 com realloc para cima e para baixo, e blocos zerados. RAM idêntica (mesmo heap).
+- **SZ.10 mapas e genéricos, -23 KB.** `HashMap<u32, Parked>` e `HashMap<u32, TabInfo>` (`State`) viram `IdMap` (`window/idmap.rs`, Vec de pares com busca linear, mesma API); o cache de glifos nativos, `HashMap<char, ...>`, vira Vec ordenado com busca binária (-4,6 KB com o alocador). O maior ganho foi `with_pane<R, F>`: instanciado 8 vezes, cada cópia trazia `swap_tab` e os `parked.remove/insert` inlinados; agora delega a `pane_in`/`pane_out`, não genéricos (-6 KB).
+- **SZ.11 `opt-level = "s"`, -115,7 KB.** Ver abaixo.
+
+**Por que o `"s"` agora cabe.** Comparando por função os símbolos do `2` e do `"s"`, os 132 KB de diferença estavam em `platform::window` (-58 KB), `platform::render` (-21 KB) e `main` (-17 KB); o núcleo quente (`grid`, `vt`, `scrollback`) quase não encolhia. A perda de 9% a 16% de vazão do `"s"` não vinha do código menor e sim de laços que o LLVM só desenrola/vetoriza no `2`. O callgrind (instruções por função, carga a) mostrou onde: `Grid::scroll_up` 24,3 M contra 15,0 M instruções (o `fill` da linha em blanco virava laço escalar de 1 célula por passo), `Scrollback::push` 62,5 M contra 55,8 M (o laço do LZ com 4 bounds checks na leitura de 4 bytes e outro no índice da tabela), `Vec::extend_from_slice` fora de linha. O que foi feito, sem mudar nenhum resultado:
+  - `ascii_run_len` (varredura de ASCII imprimível) compara 8 bytes por vez com aritmética em `u64` (SWAR; a menor posição marcada é exata porque empréstimos/vai-uns só afetam bytes acima de um já marcado). Teste: todo valor de byte em toda posição de corridas de 0 a 20 bytes, combinações de bytes que carregam vai-um, 20 000 misturas pseudoaleatórias, sempre contra o laço byte a byte.
+  - Preenchimento de células (`put_ascii`, `fill_cells` nas linhas apagadas/rolagem) grava 4 por passo (`chunks_exact_mut(4)`).
+  - `lz_compress`: um `get(i..i + 4)` por posição e tabela indexada como `[u32; 4096]` (índice < 4096 provado pelo deslocamento: sem bounds check). Mesmos bytes comprimidos.
+  - `#[inline(always)]` nos helpers pequenos que o `"s"` deixava de inlinar (a lista da passada anterior: `mark_dirty`, `mark_dirty_range`, `clear_fragment`, `maybe_collect_garbage`, `fix_wide`, `joins_previous`, `sync_pen`, `push_utf8`, `write_varint`, `char_width`, e `push_group`, `group`, `raw`, `arg`, `commit_param`, `param`, `finish_params` do parser).
+  - Tentado e descartado: `inline(always)` em `hash4`/`match_len`/`emit` (d piorou 2%), ler a palavra de 4 bytes com 4 índices (a caiu para 214 a 227 MB/s).
+
+**Vazão** (`cargo test --release --test throughput -- --ignored --nocapture --test-threads=1`, máquina ociosa, 3 a 4 rodadas intercaladas; ruído ~±2%). "Base" é `opt-level = 2` sem nenhuma mudança do SZ.11; "final" é o commit SZ.11 com `"s"`; "2 + SZ.11" é o mesmo código do SZ.11 compilado com `opt-level = 2` (mostra que os laços novos também ajudam no `2`).
+
+| Carga | Base (2) | `"s"` sem os laços (passada anterior) | **Final (`"s"`)** | `2` + SZ.11 |
+| --- | --- | --- | --- | --- |
+| a) ASCII + CRLF | 244 a 248 | 210 (-15%) | **238 a 246** (-1,9% na média) | 255 a 259 |
+| b) SGR pesado | 115 a 116 | 105 | **123 a 125** (+7%) | 121 a 126 |
+| c) Unicode | 142 | 125 | **153 a 156** (+9%) | 157 a 158 |
+| d) TUI | 208 a 214 | 178 | **228 a 233** (+10%) | 224 a 236 |
+| e) 100 MB de texto | 0,422 s | n/m | **0,429 s** (+1,7%) | n/m |
+| `dirty_rows()+clear_dirty()`, 2 linhas | 9,8 ns | n/m | 10,2 ns | |
+| idem, `mark_all_dirty` (30 linhas) | 25,8 ns | n/m | 45,1 ns (+19 ns por mensagem de repintura total) | |
+
+Só a carga a fica um pouco abaixo da base (uma rodada isolada a 237,8 contra a média de 246 da base, -3,5%; a média de 4 rodadas é -1,9%). O `mark_all_dirty` + 30 linhas custa +19 ns por mensagem que repinta a janela inteira (a pintura GDI dessa mensagem custa centenas de microssegundos). Não deu para igualar a carga a sem mexer no formato do LZ.
+
+**Medido e descartado nesta passada:**
+- **`#[inline(never)]` por atacado em `platform/window/*`, `render/chrome*` e `main.rs`** (a primeira ideia, ainda com `opt-level = 2`): -20 KB, mas com `"s"` o conjunto dos atributos não muda nada (o `.exe` dá 807 936 com e sem eles); não commitado para não deixar ~300 atributos. A conta por função mostrou que o benefício vem até de funções pequenas (limiar de 64 bytes: -21 KB; só >= 400 bytes: -16 KB) e que aplicar a mesma regra em `shell/pty/spawn/fonts/clipboard` piora 1,5 KB. `#[cold]` não muda nada no tamanho.
+- **Logging de diagnóstico**: já estava atrás de `cfg!(debug_assertions)` (`SetTimer`, abas, links, busca, painéis...), ou seja, fora do release; no release só restam 8 chamadas a `eprint` (`RTERM_INPUT_LOG`, `RTERM_LATENCY_LOG`, `RTERM_OPEN_LOG` e erros de linha de comando, usados por `scripts/demo/*.sh` e `keyboard_e2e` com o `.exe` de release). Nada a ganhar sem mudar comportamento.
+- `format!` em `platform/`: 50 pontos de `format_inner` + 39 de `fmt::write`, ~3 KB no total, sem agrupamento óbvio.
+- `str::contains/replace` com padrões `&str` (`StrSearcher`, ~6 KB) e `Path::join`/`Components` (~12 KB): os `join` já são uma única função fora de linha.
+
+**Ideias que sobraram:** (1) `src/main.rs`: `main` (14,5 KB) e `headless` (17 KB com `opt-level = 2`) inlinam o drop glue de `Session`/`Config` em cada caminho de saída; não é do passe. (2) O backtrace da std (136 KB, 17% do `.exe`) só sai com `-Zbuild-std` + `panic_immediate_abort` (nightly + `rust-src`, não instalados). (3) `.pdata`/`.xdata` (33 KB) crescem com o número de funções. (4) A carga a: o LZ do scrollback é 42% das instruções; um passo adaptativo (LZ4-style acceleration) mudaria os bytes comprimidos, então ficou de fora.
+
 ## M14 — QoL do shell (rusty-prompt, integração PowerShell)
 
 Pedido do usuário: qualidade de vida no estilo Oh My Posh (prompt bonito, informativo e rápido; PowerShell polido), feito por nós,

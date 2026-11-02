@@ -520,11 +520,13 @@ impl Scrollback {
     }
 }
 
+#[inline(always)]
 fn push_utf8(out: &mut Vec<u8>, ch: char) {
     let mut tmp = [0u8; 4];
     out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
 }
 
+#[inline(always)]
 fn write_varint(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         out.push((v as u8 & 0x7F) | 0x80);
@@ -673,11 +675,6 @@ fn decode_record(rec: &[u8], out: &mut Vec<Cell>) -> bool {
 
 // ----- LZ77 block coder (LZ4-style sequences) -----
 
-fn hash4(b: &[u8]) -> usize {
-    let v = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-    (v.wrapping_mul(2_654_435_761) >> (32 - HASH_BITS)) as usize
-}
-
 fn write_len_ext(out: &mut Vec<u8>, mut n: usize) {
     while n >= 255 {
         out.push(255);
@@ -725,15 +722,18 @@ fn match_len(a: &[u8], b: &[u8]) -> usize {
 
 fn lz_compress(src: &[u8], out: &mut Vec<u8>, table: &mut [u32]) {
     out.clear();
+    let table: &mut [u32; 1 << HASH_BITS] = table.try_into().expect("hash table size");
     table.fill(0);
     let (mut i, mut anchor) = (0, 0);
-    while i + 4 <= src.len() {
-        let h = hash4(&src[i..]);
+    // One range check per position (`get`) instead of one per byte read.
+    while let Some(&[b0, b1, b2, b3]) = src.get(i..i + 4) {
+        let word = u32::from_le_bytes([b0, b1, b2, b3]);
+        let h = (word.wrapping_mul(2_654_435_761) >> (32 - HASH_BITS)) as usize;
         let cand = table[h] as usize;
         table[h] = i as u32 + 1;
         if cand != 0 {
             let c = cand - 1;
-            if i - c <= MAX_DISTANCE && src[c..c + 4] == src[i..i + 4] {
+            if i - c <= MAX_DISTANCE && src[c..c + 4] == [b0, b1, b2, b3] {
                 let m = 4 + match_len(&src[c + 4..], &src[i + 4..]);
                 emit(out, &src[anchor..i], Some((i - c, m)));
                 i += m;

@@ -44,6 +44,7 @@ impl Params {
         self.groups = 0;
     }
 
+    #[inline(always)]
     fn push_group(&mut self, v: u16) {
         if self.used < MAX_PARAMS {
             self.values[self.used] = v;
@@ -72,6 +73,7 @@ impl Params {
     }
 
     /// Values of group `i` (first value, then subparameters); empty if there is no such group.
+    #[inline(always)]
     pub fn group(&self, i: usize) -> &[u16] {
         if i >= self.groups {
             return &[];
@@ -90,11 +92,13 @@ impl Params {
     }
 
     /// First value of group `i`, 0 when missing.
+    #[inline(always)]
     pub fn raw(&self, i: usize) -> u16 {
         self.group(i).first().copied().unwrap_or(0)
     }
 
     /// First value of group `i`, or `default` when missing or 0 (the usual VT convention).
+    #[inline(always)]
     pub fn arg(&self, i: usize, default: usize) -> usize {
         match self.raw(i) {
             0 => default,
@@ -204,10 +208,26 @@ fn decode_whole(bytes: &[u8]) -> Option<(u32, usize)> {
 
 /// Length of the leading run of printable ASCII (0x20..=0x7E).
 fn ascii_run_len(bytes: &[u8]) -> usize {
-    bytes
-        .iter()
-        .position(|&b| !(0x20..=0x7E).contains(&b))
-        .unwrap_or(bytes.len())
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let mut i = 0;
+    // Eight bytes at a time. In `x`, a byte is flagged (its high bit set in `bad`) when it is
+    // below 0x20 (the subtraction wraps to 0xE0 or more and the byte has no high bit) or when
+    // it is 0x7F or more (0x80 or more have the high bit; 0x7F plus one has it). A borrow or a
+    // carry only reaches bytes above one that is already flagged, so the lowest flagged byte
+    // is exact.
+    while let Some(chunk) = bytes.get(i..i + 8) {
+        let x = u64::from_le_bytes(chunk.try_into().expect("eight bytes"));
+        let bad = ((x.wrapping_sub(ONES * 0x20) & !x) | x | x.wrapping_add(ONES)) & HIGH;
+        if bad != 0 {
+            return i + (bad.trailing_zeros() / 8) as usize;
+        }
+        i += 8;
+    }
+    while i < bytes.len() && (0x20..=0x7E).contains(&bytes[i]) {
+        i += 1;
+    }
+    i
 }
 
 impl Default for Parser {
@@ -293,6 +313,7 @@ impl Parser {
         }
     }
 
+    #[inline(always)]
     fn commit_param(&mut self) {
         let v = self.acc.min(u16::MAX as u32) as u16;
         match self.next_sep {
@@ -303,6 +324,7 @@ impl Parser {
     }
 
     /// Handles `0-9 ; :` in a parameter state.
+    #[inline(always)]
     fn param(&mut self, b: u8) {
         self.started = true;
         match b {
@@ -319,6 +341,7 @@ impl Parser {
     }
 
     /// Finishes the parameter list before a dispatch.
+    #[inline(always)]
     fn finish_params(&mut self) {
         if self.started {
             self.commit_param();
@@ -655,6 +678,67 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The byte-at-a-time definition `ascii_run_len` replaces.
+    fn ascii_run_len_reference(bytes: &[u8]) -> usize {
+        bytes
+            .iter()
+            .position(|&b| !(0x20..=0x7E).contains(&b))
+            .unwrap_or(bytes.len())
+    }
+
+    #[test]
+    fn ascii_run_len_matches_the_byte_loop_for_every_byte_everywhere() {
+        // Every byte value at every offset of runs of every length up to 20 (so the 8-byte
+        // chunks, their boundaries and the tail all see it), over printable filler.
+        for len in 0..=20usize {
+            for at in 0..len {
+                for b in 0..=255u8 {
+                    let mut v = vec![b'a'; len];
+                    v[at] = b;
+                    assert_eq!(
+                        ascii_run_len(&v),
+                        ascii_run_len_reference(&v),
+                        "{len} {at} {b}"
+                    );
+                }
+            }
+            let v = vec![b'~'; len];
+            assert_eq!(ascii_run_len(&v), len);
+        }
+        // Bytes that carry borrows and carries into their neighbours, and pseudo-random mixes.
+        for a in [0x00u8, 0x1F, 0x20, 0x7E, 0x7F, 0x80, 0xFF] {
+            for b in [0x00u8, 0x1F, 0x20, 0x21, 0x7E, 0x7F, 0x80, 0xFF] {
+                for c in [0x00u8, 0x20, 0x7E, 0xFF] {
+                    let v = [b'x', a, b, c, b' ', a, c, b, b'y', a, b, c, b'z'];
+                    for from in 0..v.len() {
+                        assert_eq!(
+                            ascii_run_len(&v[from..]),
+                            ascii_run_len_reference(&v[from..])
+                        );
+                    }
+                }
+            }
+        }
+        let mut seed = 0x1234_5678_9ABC_DEF0u64;
+        for _ in 0..20_000 {
+            let len = (seed >> 60) as usize + 8;
+            let v: Vec<u8> = (0..len)
+                .map(|_| {
+                    seed = seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    // Mostly printable, sometimes anything.
+                    if seed >> 61 == 0 {
+                        (seed >> 33) as u8
+                    } else {
+                        0x20 + ((seed >> 33) % 0x5F) as u8
+                    }
+                })
+                .collect();
+            assert_eq!(ascii_run_len(&v), ascii_run_len_reference(&v));
+        }
+    }
 
     #[derive(Debug, PartialEq, Clone)]
     enum Ev {
