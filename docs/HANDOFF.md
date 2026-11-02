@@ -81,7 +81,7 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M11 | concluído (partes A e B; validar tempos no Windows real) |
 | M10, M12 | parciais (M10a/M10b, M12 A/ícones/robustez) |
 
-**Última atualização:** 2026-11-02 (sessão 2) — orquestrador.
+**Última atualização:** 2026-11-02 (sessão 3, pausada) — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
@@ -178,7 +178,28 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- Retomado em 2026-11-02 (sessão 3, orquestrador da sessão 1): **win32-input-mode (?9001) + PSReadLine** e **paridade Windows** (scripts `.ps1` iguais aos `.sh`, checador estático, crash log, `docs/WINDOWS-CHECKLIST.md`) rodando em worktrees. Se a sessão cair, relançar a partir da descrição abaixo.
+- **PAUSADO de novo a pedido do usuário (2026-11-02, sessão 3).** Nenhum subagente rodando. Três frentes ficaram pela
+  metade, cada uma salva numa branch própria no GitHub (base: esta branch de integração). Nada delas foi mergeado aqui.
+  Retomar cada uma num worktree: `git checkout -b <nova> origin/<wip>`, rodar `scripts/verify.sh`, terminar o que falta,
+  e só então mergear na `claude/rusty-terminal-handoff-5tehp2`. Para gates em paralelo, usar `CHECK_DISPLAY` distinto.
+  - **`wip/win32-input-mode`** (1 commit WIP, NÃO verificado): modo ?9001 no núcleo (rastreamento, DECRQM, RIS),
+    codificador puro `CSI Vk;Sc;Uc;Kd;Cs;Rc _`, eventos de tecla com scan code/estado de controle na janela, `docs/KEYS.md`.
+    O agente estava prestes a rodar o gate. Falta: gate verde, extensão do `scripts/demo/check-keys.sh` para ?9001
+    (validar via `RTERM_INPUT_LOG=1`), seção "Win32-input-mode" no PROGRESS.md. PSReadLine só se valida no Windows real.
+  - **`wip/windows-parity`**: 2 commits verificados (`8d28fc8` scripts `.ps1` iguais aos `.sh` — verify, bench, ram, size,
+    deps, stress — compatíveis com PS 5.1 e 7; `d232a94` `check-ps1-parity` estático dentro do `verify.sh`) + 1 WIP NÃO
+    verificado (crash log: panic hook → `%LOCALAPPDATA%\Rusty\crash.log` com rotação em 256 KB + MessageBoxW; faltava o
+    gancho no `main.rs`, teste `RTERM_TEST_PANIC=1`/`RTERM_NO_DIALOG=1`). Falta também `docs/WINDOWS-CHECKLIST.md`
+    (checklist de tudo que diz "validar no Windows real" em HANDOFF/PROGRESS/BLOCKED).
+  - **`wip/terminal-images`** (1 commit WIP grande, ~6,8k linhas, NÃO verificado): decisão do usuário = imagens em
+    **alta resolução**. Contém `core/graphics/` (protocolo gráfico do kitty via APC: transmit/display/query/delete, f=24/32/100,
+    o=z, chunks, z-index; sixel via DCS; inflate/zlib e PNG próprios; orçamento de memória com LRU; placements por linha
+    absoluta), render GDI das imagens, `[graphics] enabled/memory_mb` no config + schema, `tests/graphics.rs`, goldens do
+    rusty-config atualizados, e o logo RUSTY em alta resolução (gerador procedural original, 780×280, paleta escura) embutido
+    no `rusty-config` com detecção de suporte e fallback para o logo em texto. Falta: gate verde, conferir tamanho do `.exe`
+    (< 1 MB; estava ~836 KB antes), prints `ui-images-logo.png`, `ui-images-kitty.png`, `ui-images-sixel.png`
+    (mandar ao usuário), seção "Imagens no terminal" no PROGRESS.md.
+- (Histórico) Retomado em 2026-11-02 (sessão 3, orquestrador da sessão 1): **win32-input-mode (?9001) + PSReadLine** e **paridade Windows** (scripts `.ps1` iguais aos `.sh`, checador estático, crash log, `docs/WINDOWS-CHECKLIST.md`) rodando em worktrees. Se a sessão cair, relançar a partir da descrição abaixo.
 - (Histórico) Pausado a pedido do usuário (2026-11-02, "pode parar"). Próximas frentes já planejadas, sem nenhum commit
   feito (relançar do zero quando o usuário retomar): **win32-input-mode (?9001) + PSReadLine** (codificador puro no
   núcleo, key up/down com scan code e estado de controle na janela, `docs/KEYS.md`) — maior bloqueio para usar o Rusty
