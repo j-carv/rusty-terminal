@@ -168,16 +168,15 @@ impl Span {
         ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
     }
 
-    /// Snaps to the step grid and keeps the value inside the range.
+    /// Snaps to the step grid (multiples of the step) and keeps the value inside the range.
     pub fn snap(&self, value: f64) -> f64 {
-        let steps = ((value - self.min) / self.step).round();
-        (self.min + steps * self.step).clamp(self.min, self.max)
+        ((value / self.step).round() * self.step).clamp(self.min, self.max)
     }
 
     /// One step (or a big step) up or down.
     pub fn nudge(&self, value: f64, direction: i32, big: bool) -> f64 {
         let amount = if big { self.big } else { self.step };
-        (value + f64::from(direction) * amount).clamp(self.min, self.max)
+        self.snap(value + f64::from(direction) * amount)
     }
 
     /// The value under column `x` of a track that spans `first..=last`.

@@ -403,7 +403,7 @@ impl Painter<'_> {
             ("Enter  Space", "Edit or toggle"),
             ("Backspace", "Reset to default"),
             ("/", "Search all settings"),
-            ("1 – 8", "Jump to a category"),
+            ("1 – 0", "Jump to a category"),
             ("Ctrl+S", "Save"),
             ("Esc  q", "Quit"),
             ("?  F1", "This list"),

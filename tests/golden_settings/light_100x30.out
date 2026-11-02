@@ -20,13 +20,13 @@ cursor 29,99 pending-wrap
  │                      │ │                                                                       │
  │  ↕ Scrolling         │ │                                                                       │
  │                      │ │                                                                       │
+ │  ↗ Mouse & selection │ │                                                                       │
+ │                      │ │                                                                       │
+ │  ▣ Clipboard         │ │                                                                       │
+ │                      │ │                                                                       │
  │  ◇ Shortcuts      ◆1 │ │                                                                       │
  │                      │ │                                                                       │
- │  › Shell             │ │                                                                       │
- │                      │ │                                                                       │
- │                      │ │                                                                       │
- │                      │ │                                                                       │
- │                      │ │                                          ╭───────────────────────────╮│
+ │  › Shell             │ │                                          ╭───────────────────────────╮│
  │                      │ ├──────────────────────────────────────────│ Theme Rusty Light applied │┤
  │                      │ │ Color scheme, with live preview.         ╰───────────────────────────╯│
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
@@ -289,9 +289,7 @@ r19 c1 fg=#d0d4db bg=#e6e8ec
 r19 c2-3 fg=#e6e8ec bg=#e6e8ec
 r19 c4 fg=#5b6370 bg=#e6e8ec
 r19 c5 fg=#e6e8ec bg=#e6e8ec
-r19 c6-14 fg=#5b6370 bg=#e6e8ec
-r19 c15-20 fg=#e6e8ec bg=#e6e8ec
-r19 c21-22 fg=#c4521a bg=#e6e8ec
+r19 c6-22 fg=#5b6370 bg=#e6e8ec
 r19 c23 fg=#e6e8ec bg=#e6e8ec
 r19 c24 fg=#d0d4db bg=#e6e8ec
 r19 c25 fg=#fafaf8 bg=#fafaf8
@@ -313,8 +311,8 @@ r21 c1 fg=#d0d4db bg=#e6e8ec
 r21 c2-3 fg=#e6e8ec bg=#e6e8ec
 r21 c4 fg=#5b6370 bg=#e6e8ec
 r21 c5 fg=#e6e8ec bg=#e6e8ec
-r21 c6-10 fg=#5b6370 bg=#e6e8ec
-r21 c11-23 fg=#e6e8ec bg=#e6e8ec
+r21 c6-14 fg=#5b6370 bg=#e6e8ec
+r21 c15-23 fg=#e6e8ec bg=#e6e8ec
 r21 c24 fg=#d0d4db bg=#e6e8ec
 r21 c25 fg=#fafaf8 bg=#fafaf8
 r21 c26 fg=#c4521a bg=#e6e8ec
@@ -332,7 +330,13 @@ r22 c98 fg=#c4521a bg=#e6e8ec
 r22 c99 fg=#fafaf8 bg=#fafaf8
 r23 c0 fg=#fafaf8 bg=#fafaf8
 r23 c1 fg=#d0d4db bg=#e6e8ec
-r23 c2-23 fg=#e6e8ec bg=#e6e8ec
+r23 c2-3 fg=#e6e8ec bg=#e6e8ec
+r23 c4 fg=#5b6370 bg=#e6e8ec
+r23 c5 fg=#e6e8ec bg=#e6e8ec
+r23 c6-14 fg=#5b6370 bg=#e6e8ec
+r23 c15-20 fg=#e6e8ec bg=#e6e8ec
+r23 c21-22 fg=#c4521a bg=#e6e8ec
+r23 c23 fg=#e6e8ec bg=#e6e8ec
 r23 c24 fg=#d0d4db bg=#e6e8ec
 r23 c25 fg=#fafaf8 bg=#fafaf8
 r23 c26 fg=#c4521a bg=#e6e8ec
@@ -350,7 +354,11 @@ r24 c98 fg=#c4521a bg=#e6e8ec
 r24 c99 fg=#fafaf8 bg=#fafaf8
 r25 c0 fg=#fafaf8 bg=#fafaf8
 r25 c1 fg=#d0d4db bg=#e6e8ec
-r25 c2-23 fg=#e6e8ec bg=#e6e8ec
+r25 c2-3 fg=#e6e8ec bg=#e6e8ec
+r25 c4 fg=#5b6370 bg=#e6e8ec
+r25 c5 fg=#e6e8ec bg=#e6e8ec
+r25 c6-10 fg=#5b6370 bg=#e6e8ec
+r25 c11-23 fg=#e6e8ec bg=#e6e8ec
 r25 c24 fg=#d0d4db bg=#e6e8ec
 r25 c25 fg=#fafaf8 bg=#fafaf8
 r25 c26 fg=#c4521a bg=#e6e8ec

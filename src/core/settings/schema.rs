@@ -6,7 +6,8 @@
 //! `#e8743b`, `Cascadia Mono`. [`Setting::literal`] turns plain text into what is written to the
 //! INI file, and [`Setting::validate`] checks and canonicalises user input.
 
-use crate::core::config::Rgb;
+use super::chords::parse_chord;
+use crate::core::config::{KeyChord, Rgb};
 
 /// Sidebar category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,6 +24,10 @@ pub enum Category {
     Window,
     /// Scrollback history.
     Scrollback,
+    /// Mouse behaviour.
+    Mouse,
+    /// Clipboard integration.
+    Clipboard,
     /// Key bindings.
     Keys,
     /// Shell program.
@@ -31,13 +36,15 @@ pub enum Category {
 
 impl Category {
     /// Every category, in sidebar order.
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 10] = [
         Category::Theme,
         Category::Palette,
         Category::Font,
         Category::Cursor,
         Category::Window,
         Category::Scrollback,
+        Category::Mouse,
+        Category::Clipboard,
         Category::Keys,
         Category::Shell,
     ];
@@ -51,6 +58,8 @@ impl Category {
             Category::Cursor => "Cursor",
             Category::Window => "Window",
             Category::Scrollback => "Scrolling",
+            Category::Mouse => "Mouse & selection",
+            Category::Clipboard => "Clipboard",
             Category::Keys => "Shortcuts",
             Category::Shell => "Shell",
         }
@@ -65,6 +74,8 @@ impl Category {
             Category::Cursor => '▮',
             Category::Window => '▢',
             Category::Scrollback => '↕',
+            Category::Mouse => '↗',
+            Category::Clipboard => '▣',
             Category::Keys => '◇',
             Category::Shell => '›',
         }
@@ -137,7 +148,7 @@ pub enum Kind {
 }
 
 /// One setting. For [`Kind::Chord`] the `key` is empty (the chord is the key) and `default` holds
-/// the default chord, or is empty when the action has none.
+/// the default chords separated by spaces, or is empty when the action has none.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Setting {
     pub section: &'static str,
@@ -156,6 +167,13 @@ pub const CURSOR_STYLES: &[(&str, &str)] = &[
     ("block", "Block"),
     ("bar", "Bar"),
     ("underline", "Underline"),
+];
+
+/// What a right click does.
+pub const RIGHT_CLICK: &[(&str, &str)] = &[
+    ("copy_or_paste", "Copy or paste"),
+    ("paste", "Paste"),
+    ("none", "Nothing"),
 ];
 
 /// Monospace families offered by the font picker.
@@ -424,6 +442,82 @@ pub static SETTINGS: &[Setting] = &[
         Category::Scrollback,
         Apply::NewTab,
     ),
+    setting(
+        "mouse",
+        "alternate_scroll",
+        Kind::Bool,
+        "true",
+        "Alternate scroll",
+        "Full-screen apps without mouse support get arrow keys from the wheel.",
+        Category::Mouse,
+        Apply::Live,
+    ),
+    setting(
+        "mouse",
+        "right_click",
+        Kind::Choice(RIGHT_CLICK),
+        "copy_or_paste",
+        "Right click",
+        "What it does when the program does not use the mouse.",
+        Category::Mouse,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
+        "smart_ctrl_c",
+        Kind::Bool,
+        "true",
+        "Smart Ctrl+C",
+        "Copies the selection when there is one, otherwise interrupts.",
+        Category::Clipboard,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
+        "ctrl_v_paste",
+        Kind::Bool,
+        "true",
+        "Ctrl+V pastes",
+        "Pastes instead of sending Ctrl+V to the program.",
+        Category::Clipboard,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
+        "osc52_write",
+        Kind::Bool,
+        "true",
+        "Programs can write",
+        "Lets programs set the clipboard (OSC 52).",
+        Category::Clipboard,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
+        "osc52_read",
+        Kind::Bool,
+        "false",
+        "Programs can read",
+        "Lets programs read the clipboard (OSC 52). Off is safer.",
+        Category::Clipboard,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
+        "osc52_max_bytes",
+        Kind::Int {
+            min: 1,
+            max: 16_777_216,
+            step: 10_000,
+            big: 1_000_000,
+            unit: "bytes",
+        },
+        "1000000",
+        "Max OSC 52 size",
+        "Largest clipboard text accepted through OSC 52.",
+        Category::Clipboard,
+        Apply::Live,
+    ),
     chord(
         "new_tab",
         "ctrl+shift+t",
@@ -523,11 +617,16 @@ pub static SETTINGS: &[Setting] = &[
     ),
     chord(
         "copy",
-        "ctrl+shift+c",
+        "ctrl+shift+c ctrl+insert",
         "Copy",
         "Copies the selection to the clipboard.",
     ),
-    chord("paste", "ctrl+shift+v", "Paste", "Pastes the clipboard."),
+    chord(
+        "paste",
+        "ctrl+shift+v shift+insert",
+        "Paste",
+        "Pastes the clipboard.",
+    ),
     chord("search", "ctrl+shift+f", "Search", "Opens the search box."),
     chord(
         "font_increase",
@@ -587,6 +686,17 @@ impl Setting {
     /// True for the key-binding rows.
     pub fn is_chord(&self) -> bool {
         matches!(self.kind, Kind::Chord { .. })
+    }
+
+    /// The default chords of a key-binding row (none for actions without a default).
+    pub fn default_chords(&self) -> Vec<KeyChord> {
+        if !self.is_chord() {
+            return Vec::new();
+        }
+        self.default
+            .split_whitespace()
+            .filter_map(parse_chord)
+            .collect()
     }
 
     /// The action name of a key-binding row.

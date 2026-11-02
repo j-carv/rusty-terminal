@@ -20,13 +20,13 @@ cursor 29,99 pending-wrap
  │                      │ ││    Hack                                    │                         │
  │  ↕ Scrolling         │ ││    Iosevka                                 │                         │
  │                      │ ││    IBM Plex Mono                           │                         │
- │  ◇ Shortcuts      ◆1 │ ││    Roboto Mono                             │                         │
+ │  ↗ Mouse & selection │ ││    Roboto Mono                             │                         │
  │                      │ ││    Ubuntu Mono                             │                         │
- │  › Shell             │ ││    DejaVu Sans Mono                        │                         │
+ │  ▣ Clipboard         │ ││    DejaVu Sans Mono                        │                         │
  │                      │ ││    Victor Mono                             │                         │
- │                      │ ││    Inconsolata                             │                         │
+ │  ◇ Shortcuts      ◆1 │ ││    Inconsolata                             │                         │
  │                      │ │╰────────────────────────────────────────────╯                         │
- │                      │ │                                                                       │
+ │  › Shell             │ │                                                                       │
  │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Preferred font; the fallback is used if it is missing.                │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
@@ -327,9 +327,7 @@ r19 c1 fg=#16191e bg=#08090b
 r19 c2-3 fg=#08090b bg=#08090b
 r19 c4 fg=#4a4e55 bg=#08090b
 r19 c5 fg=#08090b bg=#08090b
-r19 c6-14 fg=#4a4e55 bg=#08090b
-r19 c15-20 fg=#08090b bg=#08090b
-r19 c21-22 fg=#7b3d1f bg=#08090b
+r19 c6-22 fg=#4a4e55 bg=#08090b
 r19 c23 fg=#08090b bg=#08090b
 r19 c24 fg=#16191e bg=#08090b
 r19 c25 fg=#0c0d0f bg=#0c0d0f
@@ -361,8 +359,8 @@ r21 c1 fg=#16191e bg=#08090b
 r21 c2-3 fg=#08090b bg=#08090b
 r21 c4 fg=#4a4e55 bg=#08090b
 r21 c5 fg=#08090b bg=#08090b
-r21 c6-10 fg=#4a4e55 bg=#08090b
-r21 c11-23 fg=#08090b bg=#08090b
+r21 c6-14 fg=#4a4e55 bg=#08090b
+r21 c15-23 fg=#08090b bg=#08090b
 r21 c24 fg=#16191e bg=#08090b
 r21 c25 fg=#0c0d0f bg=#0c0d0f
 r21 c26 fg=#16191e bg=#08090b
@@ -390,7 +388,13 @@ r22 c98 fg=#16191e bg=#08090b
 r22 c99 fg=#0c0d0f bg=#0c0d0f
 r23 c0 fg=#0c0d0f bg=#0c0d0f
 r23 c1 fg=#16191e bg=#08090b
-r23 c2-23 fg=#08090b bg=#08090b
+r23 c2-3 fg=#08090b bg=#08090b
+r23 c4 fg=#4a4e55 bg=#08090b
+r23 c5 fg=#08090b bg=#08090b
+r23 c6-14 fg=#4a4e55 bg=#08090b
+r23 c15-20 fg=#08090b bg=#08090b
+r23 c21-22 fg=#7b3d1f bg=#08090b
+r23 c23 fg=#08090b bg=#08090b
 r23 c24 fg=#16191e bg=#08090b
 r23 c25 fg=#0c0d0f bg=#0c0d0f
 r23 c26 fg=#16191e bg=#08090b
@@ -414,7 +418,11 @@ r24 c98 fg=#16191e bg=#08090b
 r24 c99 fg=#0c0d0f bg=#0c0d0f
 r25 c0 fg=#0c0d0f bg=#0c0d0f
 r25 c1 fg=#16191e bg=#08090b
-r25 c2-23 fg=#08090b bg=#08090b
+r25 c2-3 fg=#08090b bg=#08090b
+r25 c4 fg=#4a4e55 bg=#08090b
+r25 c5 fg=#08090b bg=#08090b
+r25 c6-10 fg=#4a4e55 bg=#08090b
+r25 c11-23 fg=#08090b bg=#08090b
 r25 c24 fg=#16191e bg=#08090b
 r25 c25 fg=#0c0d0f bg=#0c0d0f
 r25 c26 fg=#16191e bg=#08090b

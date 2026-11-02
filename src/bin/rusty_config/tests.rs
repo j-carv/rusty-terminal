@@ -94,15 +94,17 @@ fn golden_screens_at_both_sizes() {
         ("cursor", "4"),
         ("window", "5"),
         ("scrolling", "6"),
-        ("shortcuts", "7"),
-        ("shell", "8"),
+        ("mouse", "7"),
+        ("clipboard", "8,down,down"),
+        ("shortcuts", "9"),
+        ("shell", "0"),
         ("palette", "2,down,down"),
         ("themes", "enter"),
         ("color", "down,enter"),
         ("fonts", "3,enter"),
         ("edit", "5,enter,backspace,text:9x"),
-        ("capture", "7,enter"),
-        ("conflict", "7,enter,ctrl+shift+w"),
+        ("capture", "9,enter"),
+        ("conflict", "9,enter,ctrl+shift+w"),
         ("search", "/,text:col"),
         ("search_empty", "/,text:zzzz"),
         ("confirm", "4,right,esc"),
@@ -147,7 +149,7 @@ fn frames_diffed_across_a_whole_session_equal_fresh_paints() {
     let mut presenter = Presenter::new();
     let mut screen = Terminal::new(100, 30);
     let session = "down,down,right,right,enter,down,enter,esc,/,text:size,enter,right,\
-                   left,end,pageup,7,enter,esc,esc,?,x,3,enter,text:fira,esc,tab,down";
+                   left,end,pageup,9,enter,esc,esc,?,x,3,enter,text:fira,esc,tab,down";
     for event in script::parse(session).unwrap() {
         app.handle(event);
         let frame = app.render();
@@ -162,7 +164,7 @@ fn frames_diffed_across_a_whole_session_equal_fresh_paints() {
 fn rendering_works_at_every_size_down_to_the_minimum() {
     for w in 60..=120 {
         for h in 18..=34 {
-            for keys in ["", "enter", "7,enter", "/,text:a", "?"] {
+            for keys in ["", "enter", "9,enter", "/,text:a", "?"] {
                 let mut app = screen(SAMPLE, (w, h), keys);
                 let frame = app.render();
                 assert_eq!((frame.w, frame.h), (w, h));
@@ -243,7 +245,7 @@ fn typing_an_exact_number_validates_it() {
 
 #[test]
 fn text_settings_are_edited_inline() {
-    let mut app = screen("", (100, 30), "8,enter");
+    let mut app = screen("", (100, 30), "0,enter");
     run(&mut app, "ctrl+u,text:pwsh.exe -NoLogo,enter");
     assert_eq!(
         app.store.plain(setting("shell", "program")),
@@ -314,7 +316,7 @@ fn the_font_picker_filters_and_accepts_free_text() {
 
 #[test]
 fn shortcut_capture_binds_replaces_and_removes() {
-    let mut app = screen("", (100, 30), "7,enter,ctrl+t");
+    let mut app = screen("", (100, 30), "9,enter,ctrl+t");
     assert_eq!(
         app.store.bindings("new_tab"),
         [rterm::core::settings::chords::parse_chord("ctrl+t").unwrap()]
@@ -384,11 +386,11 @@ fn navigation_between_sidebar_and_panel() {
 #[test]
 fn left_on_a_row_without_a_slider_goes_back_to_the_sidebar() {
     let mut app = screen("", (100, 30), "enter,esc,left,up");
-    assert_eq!(app.cats.len(), 8);
+    assert_eq!(app.cats.len(), 10);
     assert_eq!(app.cat, 0);
     assert_eq!(app.focus, super::app::Focus::Sidebar);
     run(&mut app, "k,j,end");
-    assert_eq!(app.cat, 7);
+    assert_eq!(app.cat, 9);
 }
 
 // ----- save and quit -----------------------------------------------------------------------------
@@ -564,7 +566,7 @@ fn dragging_a_slider_sets_the_value() {
 
 #[test]
 fn the_wheel_moves_the_selection_and_the_categories() {
-    let mut app = screen("", (100, 30), "7");
+    let mut app = screen("", (100, 30), "9");
     app.render();
     app.handle(mouse(MouseKind::ScrollDown, 60, 12));
     assert_eq!(app.sel, 3);
@@ -628,7 +630,7 @@ fn resizing_keeps_the_state() {
 
 #[test]
 fn long_lists_scroll_to_keep_the_selection_visible() {
-    let mut app = screen("", (100, 18), "7");
+    let mut app = screen("", (100, 18), "9");
     let list = app.layout().unwrap().list;
     run(&mut app, "end");
     app.render();
@@ -647,7 +649,7 @@ fn the_sidebar_collapses_into_tabs_when_narrow() {
     app.render();
     assert!(app.layout().unwrap().compact);
     // The dots at the right edge select categories.
-    click(&mut app, 60 - 17 + 2 * 3, 1);
+    click(&mut app, 60 - 21 + 2 * 3, 1);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
 }
 
@@ -658,4 +660,56 @@ fn help_closes_on_any_key() {
     run(&mut app, "x");
     assert!(matches!(app.mode, Mode::Browse));
     assert!(!app.store.is_dirty());
+}
+
+#[test]
+fn digit_keys_reach_all_ten_categories_and_mouse_and_clipboard_settings_edit() {
+    let mut app = screen("", (100, 30), "0");
+    assert_eq!(app.cats[app.cat].label(), "Shell");
+    run(&mut app, "7");
+    assert_eq!(app.cats[app.cat].label(), "Mouse & selection");
+    run(&mut app, "down,right");
+    assert_eq!(app.store.plain(setting("mouse", "right_click")), "paste");
+    run(&mut app, "right,right");
+    assert_eq!(
+        app.store.plain(setting("mouse", "right_click")),
+        "copy_or_paste"
+    );
+    run(&mut app, "up,left");
+    assert_eq!(
+        app.store.plain(setting("mouse", "alternate_scroll")),
+        "false"
+    );
+    run(&mut app, "8,end,enter");
+    assert!(matches!(&app.mode, Mode::Edit(s) if s.input.text() == "1000000"));
+    run(&mut app, "esc,right,right");
+    assert_eq!(
+        app.store.plain(setting("clipboard", "osc52_max_bytes")),
+        "1020000"
+    );
+    run(&mut app, "pagedown");
+    assert_eq!(
+        app.store.plain(setting("clipboard", "osc52_max_bytes")),
+        "20000"
+    );
+    assert!(app.store.text().contains("osc52_max_bytes = 20000"));
+}
+
+#[test]
+fn an_action_with_two_default_chords_keeps_both_until_rebound() {
+    let mut app = screen("", (100, 30), "9");
+    assert_eq!(
+        app.store.bindings("copy"),
+        [chord("ctrl+shift+c"), chord("ctrl+insert")]
+    );
+    let copy = SETTINGS
+        .iter()
+        .find(|s| s.action() == Some("copy"))
+        .unwrap();
+    assert!(!app.store.is_modified(copy));
+    app.store.bind("copy", chord("ctrl+shift+x"));
+    assert_eq!(app.store.bindings("copy"), [chord("ctrl+shift+x")]);
+    assert!(app.store.owner(&chord("ctrl+insert")).is_none());
+    app.store.reset(copy);
+    assert!(!app.store.is_modified(copy));
 }

@@ -8,7 +8,7 @@ cursor 29,99 pending-wrap
 
  ╭──────────────────────╮ ╭─ Search ──────────────────────────────────────────────────────────────╮
  │                      │ │                                                                       │
- │▌ ◐ Theme & colors    │ │  / col                                                       29 found │
+ │▌ ◐ Theme & colors    │ │  / col                                                       32 found │
  │                      │ │                                                                       │
  │  ▦ ANSI palette      │ │▌   Columns                                                    Window  │
  │                      │ │    Cursor color                                       Theme & colors  │
@@ -20,13 +20,13 @@ cursor 29,99 pending-wrap
  │                      │ │    1 · Red                                              ANSI palette  │
  │  ↕ Scrolling         │ │    2 · Green                                            ANSI palette  │
  │                      │ │    3 · Yellow                                           ANSI palette  │
- │  ◇ Shortcuts      ◆1 │ │    4 · Blue                                             ANSI palette  │
+ │  ↗ Mouse & selection │ │    4 · Blue                                             ANSI palette  │
  │                      │ │    5 · Magenta                                          ANSI palette  │
- │  › Shell             │ │    6 · Cyan                                             ANSI palette  │
+ │  ▣ Clipboard         │ │    6 · Cyan                                             ANSI palette  │
  │                      │ │    7 · White                                            ANSI palette  │
- │                      │ │    8 · Bright black                                     ANSI palette  │
+ │  ◇ Shortcuts      ◆1 │ │    8 · Bright black                                     ANSI palette  │
  │                      │ │    9 · Bright red                                       ANSI palette  │
- │                      │ │    10 · Bright green                                    ANSI palette  │
+ │  › Shell             │ │    10 · Bright green                                    ANSI palette  │
  │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Initial window width in columns (10 to 1000).                         │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
@@ -298,9 +298,7 @@ r19 c1 fg=#2a2f38 bg=#0f1115
 r19 c2-3 fg=#0f1115 bg=#0f1115
 r19 c4 fg=#8b93a1 bg=#0f1115
 r19 c5 fg=#0f1115 bg=#0f1115
-r19 c6-14 fg=#8b93a1 bg=#0f1115
-r19 c15-20 fg=#0f1115 bg=#0f1115
-r19 c21-22 fg=#e8743b bg=#0f1115
+r19 c6-22 fg=#8b93a1 bg=#0f1115
 r19 c23 fg=#0f1115 bg=#0f1115
 r19 c24 fg=#2a2f38 bg=#0f1115
 r19 c25 fg=#16181d bg=#16181d
@@ -330,8 +328,8 @@ r21 c1 fg=#2a2f38 bg=#0f1115
 r21 c2-3 fg=#0f1115 bg=#0f1115
 r21 c4 fg=#8b93a1 bg=#0f1115
 r21 c5 fg=#0f1115 bg=#0f1115
-r21 c6-10 fg=#8b93a1 bg=#0f1115
-r21 c11-23 fg=#0f1115 bg=#0f1115
+r21 c6-14 fg=#8b93a1 bg=#0f1115
+r21 c15-23 fg=#0f1115 bg=#0f1115
 r21 c24 fg=#2a2f38 bg=#0f1115
 r21 c25 fg=#16181d bg=#16181d
 r21 c26 fg=#e8743b bg=#0f1115
@@ -357,7 +355,13 @@ r22 c98 fg=#e8743b bg=#0f1115
 r22 c99 fg=#16181d bg=#16181d
 r23 c0 fg=#16181d bg=#16181d
 r23 c1 fg=#2a2f38 bg=#0f1115
-r23 c2-23 fg=#0f1115 bg=#0f1115
+r23 c2-3 fg=#0f1115 bg=#0f1115
+r23 c4 fg=#8b93a1 bg=#0f1115
+r23 c5 fg=#0f1115 bg=#0f1115
+r23 c6-14 fg=#8b93a1 bg=#0f1115
+r23 c15-20 fg=#0f1115 bg=#0f1115
+r23 c21-22 fg=#e8743b bg=#0f1115
+r23 c23 fg=#0f1115 bg=#0f1115
 r23 c24 fg=#2a2f38 bg=#0f1115
 r23 c25 fg=#16181d bg=#16181d
 r23 c26 fg=#e8743b bg=#0f1115
@@ -383,7 +387,11 @@ r24 c98 fg=#e8743b bg=#0f1115
 r24 c99 fg=#16181d bg=#16181d
 r25 c0 fg=#16181d bg=#16181d
 r25 c1 fg=#2a2f38 bg=#0f1115
-r25 c2-23 fg=#0f1115 bg=#0f1115
+r25 c2-3 fg=#0f1115 bg=#0f1115
+r25 c4 fg=#8b93a1 bg=#0f1115
+r25 c5 fg=#0f1115 bg=#0f1115
+r25 c6-10 fg=#8b93a1 bg=#0f1115
+r25 c11-23 fg=#0f1115 bg=#0f1115
 r25 c24 fg=#2a2f38 bg=#0f1115
 r25 c25 fg=#16181d bg=#16181d
 r25 c26 fg=#e8743b bg=#0f1115

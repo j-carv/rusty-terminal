@@ -14,10 +14,17 @@ fn defaults_ini() -> String {
     let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
     for s in SETTINGS {
         let line = match s.action() {
-            Some(action) if !s.default.is_empty() => format!("{} = {action}", s.default),
-            Some(_) => continue,
+            Some(action) => s
+                .default
+                .split_whitespace()
+                .map(|chord| format!("{chord} = {action}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
             None => format!("{} = {}", s.key, s.literal(s.default)),
         };
+        if line.is_empty() {
+            continue;
+        }
         match sections.iter_mut().find(|(name, _)| *name == s.section) {
             Some((_, lines)) => lines.push(line),
             None => sections.push((s.section, vec![line])),
@@ -56,7 +63,8 @@ fn every_key_of_the_example_file_is_in_the_schema_and_vice_versa() {
                 let action = entry.plain();
                 assert!(
                     SETTINGS.iter().any(|s| s.action() == Some(action.as_str())
-                        && parse_chord(s.default) == parse_chord(&entry.key)),
+                        && parse_chord(&entry.key)
+                            .is_some_and(|c| s.default_chords().contains(&c))),
                     "binding {} = {action} is not in the schema",
                     entry.key
                 );
@@ -80,16 +88,14 @@ fn every_key_of_the_example_file_is_in_the_schema_and_vice_versa() {
             s.key
         );
     }
-    for s in SETTINGS
-        .iter()
-        .filter(|s| !s.default.is_empty() && s.is_chord())
-    {
-        assert!(
-            seen.iter()
-                .any(|(sec, key)| sec == "keys" && parse_chord(key) == parse_chord(s.default)),
-            "default chord {} is missing from config.example.ini",
-            s.default
-        );
+    for s in SETTINGS.iter().filter(|s| s.is_chord()) {
+        for chord in s.default.split_whitespace() {
+            assert!(
+                seen.iter()
+                    .any(|(sec, key)| sec == "keys" && parse_chord(key) == parse_chord(chord)),
+                "default chord {chord} is missing from config.example.ini"
+            );
+        }
     }
 }
 
@@ -103,12 +109,11 @@ fn every_default_validates_to_itself() {
             s.label
         );
     }
-    for s in SETTINGS
-        .iter()
-        .filter(|s| s.is_chord() && !s.default.is_empty())
-    {
-        let chord = parse_chord(s.default).unwrap_or_else(|| panic!("{}", s.default));
-        assert_eq!(chord_text(&chord), s.default);
+    for s in SETTINGS.iter().filter(|s| s.is_chord()) {
+        for text in s.default.split_whitespace() {
+            let chord = parse_chord(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(chord_text(&chord), text);
+        }
     }
 }
 
@@ -116,7 +121,12 @@ fn every_default_validates_to_itself() {
 fn default_key_bindings_match_config_exactly() {
     let from_schema: Vec<(KeyChord, String)> = SETTINGS
         .iter()
-        .filter_map(|s| Some((parse_chord(s.default)?, s.action()?.to_string())))
+        .flat_map(|s| {
+            let action = s.action().unwrap_or_default().to_string();
+            s.default_chords()
+                .into_iter()
+                .map(move |c| (c, action.clone()))
+        })
         .collect();
     let defaults = Config::default().keys;
     assert_eq!(from_schema.len(), defaults.len());
@@ -289,4 +299,41 @@ fn editing_the_example_keeps_every_comment() {
     assert_eq!(comments(&after), comments(EXAMPLE));
     assert!(after.contains("size = 14"));
     assert!(store.problems().is_empty(), "{:?}", store.problems());
+}
+
+/// Every section and key `config.rs` has, found through the `Debug` form of `Config::default()`:
+/// a new field there fails this test until the schema (and the example file) know it.
+#[test]
+fn every_section_and_key_of_config_is_in_the_schema() {
+    let dump = format!("{:#?}", Config::default());
+    let mut section = String::new();
+    let mut seen = 0;
+    for line in dump.lines().skip(1) {
+        let indent = line.len() - line.trim_start().len();
+        let Some((name, _)) = line.trim().split_once(": ") else {
+            continue;
+        };
+        match indent {
+            4 => {
+                assert!(
+                    SETTINGS.iter().any(|s| s.section == name),
+                    "config.rs has a section `{name}` the schema does not know"
+                );
+                section = name.to_string();
+            }
+            8 if section == "keys" => {}
+            8 if section == "colors" && name == "palette" => {
+                assert!((0..16).all(|i| Setting::find("colors", &format!("palette{i}")).is_some()));
+            }
+            8 => {
+                seen += 1;
+                assert!(
+                    Setting::find(&section, name).is_some(),
+                    "config.rs has the key [{section}] {name} the schema does not know"
+                );
+            }
+            _ => {}
+        }
+    }
+    assert!(seen > 20, "the Debug walk found only {seen} keys");
 }

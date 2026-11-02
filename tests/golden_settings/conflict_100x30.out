@@ -20,13 +20,13 @@ cursor 29,99 pending-wrap
  │                      │           Enter replaces · Esc cancels           │                      ┃
  │  ↕ Scrolling         │                                                  │                      ┃
  │                      ╰──────────────────────────────────────────────────╯                      ┃
- │▌ ◇ Shortcuts      ◆1 │ │    Focus down                          Alt   ↓                        ┃
+ │  ↗ Mouse & selection │ │    Focus down                          Alt   ↓                        ┃
  │                      │ │    Resize left                         Alt   Shift   ←                │
- │  › Shell             │ │    Resize right                        Alt   Shift   →                │
+ │  ▣ Clipboard         │ │    Resize right                        Alt   Shift   →                │
  │                      │ │    Resize up                           Alt   Shift   ↑                │
- │                      │ │    Resize down                         Alt   Shift   ↓                │
- │                      │ │    Copy                                Ctrl   Shift   C               │
- │                      │ │    Paste                               Ctrl   Shift   V               │
+ │▌ ◇ Shortcuts      ◆1 │ │    Resize down                         Alt   Shift   ↓                │
+ │                      │ │    Copy                                Ctrl   Shift   C  +1           │
+ │  › Shell             │ │    Paste                               Ctrl   Shift   V  +1           │
  │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Opens a new tab with the configured shell.                            │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
@@ -282,14 +282,11 @@ r18 c98 fg=#4a4e55 bg=#08090b
 r18 c99 fg=#0c0d0f bg=#0c0d0f
 r19 c0 fg=#0c0d0f bg=#0c0d0f
 r19 c1 fg=#16191e bg=#08090b
-r19 c2 fg=#7b3d1f bg=#101316
-r19 c3 fg=#08090b bg=#101316
-r19 c4 fg=#7b3d1f bg=#101316
-r19 c5 fg=#08090b bg=#101316
-r19 c6-14 fg=#727377 bg=#101316 bold
-r19 c15-20 fg=#08090b bg=#101316
-r19 c21-22 fg=#7b3d1f bg=#101316
-r19 c23 fg=#08090b bg=#101316
+r19 c2-3 fg=#08090b bg=#08090b
+r19 c4 fg=#4a4e55 bg=#08090b
+r19 c5 fg=#08090b bg=#08090b
+r19 c6-22 fg=#4a4e55 bg=#08090b
+r19 c23 fg=#08090b bg=#08090b
 r19 c24 fg=#16191e bg=#08090b
 r19 c25 fg=#0c0d0f bg=#0c0d0f
 r19 c26 fg=#16191e bg=#08090b
@@ -324,8 +321,8 @@ r21 c1 fg=#16191e bg=#08090b
 r21 c2-3 fg=#08090b bg=#08090b
 r21 c4 fg=#4a4e55 bg=#08090b
 r21 c5 fg=#08090b bg=#08090b
-r21 c6-10 fg=#4a4e55 bg=#08090b
-r21 c11-23 fg=#08090b bg=#08090b
+r21 c6-14 fg=#4a4e55 bg=#08090b
+r21 c15-23 fg=#08090b bg=#08090b
 r21 c24 fg=#16191e bg=#08090b
 r21 c25 fg=#0c0d0f bg=#0c0d0f
 r21 c26 fg=#16191e bg=#08090b
@@ -359,7 +356,14 @@ r22 c98 fg=#16191e bg=#08090b
 r22 c99 fg=#0c0d0f bg=#0c0d0f
 r23 c0 fg=#0c0d0f bg=#0c0d0f
 r23 c1 fg=#16191e bg=#08090b
-r23 c2-23 fg=#08090b bg=#08090b
+r23 c2 fg=#7b3d1f bg=#101316
+r23 c3 fg=#08090b bg=#101316
+r23 c4 fg=#7b3d1f bg=#101316
+r23 c5 fg=#08090b bg=#101316
+r23 c6-14 fg=#727377 bg=#101316 bold
+r23 c15-20 fg=#08090b bg=#101316
+r23 c21-22 fg=#7b3d1f bg=#101316
+r23 c23 fg=#08090b bg=#101316
 r23 c24 fg=#16191e bg=#08090b
 r23 c25 fg=#0c0d0f bg=#0c0d0f
 r23 c26 fg=#16191e bg=#08090b
@@ -388,12 +392,18 @@ r24 c72 fg=#08090b bg=#08090b
 r24 c73-79 fg=#727377 bg=#151618
 r24 c80 fg=#08090b bg=#08090b
 r24 c81-83 fg=#727377 bg=#151618
-r24 c84-97 fg=#08090b bg=#08090b
+r24 c84 fg=#08090b bg=#08090b
+r24 c85-86 fg=#4a4e55 bg=#08090b
+r24 c87-97 fg=#08090b bg=#08090b
 r24 c98 fg=#16191e bg=#08090b
 r24 c99 fg=#0c0d0f bg=#0c0d0f
 r25 c0 fg=#0c0d0f bg=#0c0d0f
 r25 c1 fg=#16191e bg=#08090b
-r25 c2-23 fg=#08090b bg=#08090b
+r25 c2-3 fg=#08090b bg=#08090b
+r25 c4 fg=#4a4e55 bg=#08090b
+r25 c5 fg=#08090b bg=#08090b
+r25 c6-10 fg=#4a4e55 bg=#08090b
+r25 c11-23 fg=#08090b bg=#08090b
 r25 c24 fg=#16191e bg=#08090b
 r25 c25 fg=#0c0d0f bg=#0c0d0f
 r25 c26 fg=#16191e bg=#08090b
@@ -405,7 +415,9 @@ r25 c72 fg=#08090b bg=#08090b
 r25 c73-79 fg=#727377 bg=#151618
 r25 c80 fg=#08090b bg=#08090b
 r25 c81-83 fg=#727377 bg=#151618
-r25 c84-97 fg=#08090b bg=#08090b
+r25 c84 fg=#08090b bg=#08090b
+r25 c85-86 fg=#4a4e55 bg=#08090b
+r25 c87-97 fg=#08090b bg=#08090b
 r25 c98 fg=#16191e bg=#08090b
 r25 c99 fg=#0c0d0f bg=#0c0d0f
 r26 c0 fg=#0c0d0f bg=#0c0d0f

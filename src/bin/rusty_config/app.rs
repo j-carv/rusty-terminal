@@ -367,8 +367,9 @@ impl App {
             Key::Char('/') => self.open_search(),
             Key::Char('?') | Key::F(1) => self.mode = Mode::Help,
             Key::Tab => self.toggle_focus(),
-            Key::Char(c @ '1'..='9') if !m.ctrl && !m.alt => {
-                self.select_cat(usize::from(c as u8 - b'1'));
+            Key::Char(c @ '0'..='9') if !m.ctrl && !m.alt => {
+                // 1 to 9 are the first nine categories, 0 is the tenth.
+                self.select_cat(usize::from((c as u8 + 9 - b'0') % 10));
             }
             _ if self.focus == Focus::Sidebar => self.key_sidebar(k),
             _ => self.key_panel(k),

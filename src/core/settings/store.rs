@@ -5,7 +5,7 @@
 use super::chords::{action_name, chord_text, parse_chord};
 use super::ini::{unquote, IniDoc};
 use super::presets::{self, BUILTIN};
-use super::schema::{hex, Category, Kind, Setting};
+use super::schema::{hex, Category, Kind, Setting, SETTINGS};
 use crate::core::config::{self, Colors, Config, ConfigError, KeyChord, Rgb, Severity};
 
 /// A theme as shown in the picker.
@@ -148,8 +148,11 @@ impl Store {
     pub fn is_modified(&self, setting: &Setting) -> bool {
         match setting.kind {
             Kind::Chord { action } => {
-                let default: Vec<KeyChord> = parse_chord(setting.default).into_iter().collect();
-                self.bindings(action) != default
+                let mut have = self.bindings(action);
+                let mut want = setting.default_chords();
+                have.sort();
+                want.sort();
+                have != want
             }
             Kind::Color => {
                 let base = color_of(&self.base, setting.key).map(hex);
@@ -180,7 +183,7 @@ impl Store {
     /// chord).
     pub fn reset(&mut self, setting: &Setting) {
         match setting.action() {
-            Some(action) => self.reset_binding(action, setting.default),
+            Some(action) => self.reset_binding(action, &setting.default_chords()),
             None => {
                 self.doc.unset(setting.section, setting.key);
                 self.refresh();
@@ -263,14 +266,27 @@ impl Store {
 
     // ----- key bindings -------------------------------------------------------------------
 
-    /// Chords currently bound to `action`.
+    /// Chords currently bound to `action`, the default ones first and in their default order.
     pub fn bindings(&self, action: &str) -> Vec<KeyChord> {
-        self.cfg
+        let defaults = SETTINGS
+            .iter()
+            .find(|s| s.action() == Some(action))
+            .map(Setting::default_chords)
+            .unwrap_or_default();
+        let mut chords: Vec<KeyChord> = self
+            .cfg
             .keys
             .iter()
             .filter(|(_, a)| action_name(**a) == action)
             .map(|(chord, _)| *chord)
-            .collect()
+            .collect();
+        chords.sort_by_key(|c| {
+            (
+                defaults.iter().position(|d| d == c).unwrap_or(usize::MAX),
+                *c,
+            )
+        });
+        chords
     }
 
     /// The action `chord` is bound to.
@@ -325,8 +341,8 @@ impl Store {
         }
     }
 
-    /// Brings `action` back to its default chord (`default` is empty when it has none).
-    fn reset_binding(&mut self, action: &str, default: &str) {
+    /// Brings `action` back to its default chords (none when it has no default).
+    fn reset_binding(&mut self, action: &str, defaults: &[KeyChord]) {
         let lines: Vec<usize> = self
             .doc
             .entries("keys")
@@ -337,8 +353,8 @@ impl Store {
         for line in lines.into_iter().rev() {
             self.doc.remove_line(line);
         }
-        if let Some(chord) = parse_chord(default) {
-            self.drop_lines_for(&chord);
+        for chord in defaults {
+            self.drop_lines_for(chord);
         }
         self.refresh();
     }
@@ -541,7 +557,10 @@ mod tests {
         assert_eq!(store.plain(binding("copy")), "");
         assert!(store.is_modified(binding("copy")));
         store.reset(binding("copy"));
-        assert_eq!(store.bindings("copy"), [chord("ctrl+shift+c")]);
+        assert_eq!(
+            store.bindings("copy"),
+            [chord("ctrl+shift+c"), chord("ctrl+insert")]
+        );
     }
 
     #[test]

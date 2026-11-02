@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
-  ‹ ▮ Cursor ›                             ○ ○ ○ ● ○ ○ ○ ○
+  ‹ ▮ Cursor ›                         ○ ○ ○ ● ○ ○ ○ ○ ○ ○
  ╭─ Cursor ───────────────────────────────────────── 1/2 ─╮
  │▌ ◆ Shape                     ‹ Bar ›                   │
  │                                                        │
@@ -35,14 +35,18 @@ r1 c5 fg=#0c0d0f bg=#0c0d0f
 r1 c6-11 fg=#727377 bg=#0c0d0f bold
 r1 c12 fg=#0c0d0f bg=#0c0d0f
 r1 c13 fg=#727377 bg=#0c0d0f
-r1 c14-42 fg=#0c0d0f bg=#0c0d0f
+r1 c14-38 fg=#0c0d0f bg=#0c0d0f
+r1 c39 fg=#4a4e55 bg=#0c0d0f
+r1 c40 fg=#0c0d0f bg=#0c0d0f
+r1 c41 fg=#4a4e55 bg=#0c0d0f
+r1 c42 fg=#0c0d0f bg=#0c0d0f
 r1 c43 fg=#4a4e55 bg=#0c0d0f
 r1 c44 fg=#0c0d0f bg=#0c0d0f
-r1 c45 fg=#4a4e55 bg=#0c0d0f
+r1 c45 fg=#7b3d1f bg=#0c0d0f
 r1 c46 fg=#0c0d0f bg=#0c0d0f
 r1 c47 fg=#4a4e55 bg=#0c0d0f
 r1 c48 fg=#0c0d0f bg=#0c0d0f
-r1 c49 fg=#7b3d1f bg=#0c0d0f
+r1 c49 fg=#4a4e55 bg=#0c0d0f
 r1 c50 fg=#0c0d0f bg=#0c0d0f
 r1 c51 fg=#4a4e55 bg=#0c0d0f
 r1 c52 fg=#0c0d0f bg=#0c0d0f

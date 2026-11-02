@@ -17,16 +17,16 @@ cursor 29,99 pending-wrap
  │  ▮ Cursor         ◆1│  Enter  Space    Edit or toggle                    │fff                  │
  │                     │  Backspace       Reset to default                  │                     │
  │  ▢ Window           │  /               Search all settings               │f78                  │
- │                     │  1 – 8           Jump to a category                │                     │
+ │                     │  1 – 0           Jump to a category                │                     │
  │  ↕ Scrolling        │  Ctrl+S          Save                              │                     │
  │                     │  Esc  q          Quit                              │                     │
- │  ◇ Shortcuts      ◆1│  ?  F1           This list                         │                     │
+ │  ↗ Mouse & selection│  ?  F1           This list                         │                     │
  │                     │  Mouse           Click, drag sliders, wheel        │                     │
- │  › Shell            │                                                    │                     │
+ │  ▣ Clipboard        │                                                    │                     │
  │                     ╰────────────────────────────────────────────────────╯                     │
+ │  ◇ Shortcuts      ◆1 │ │                                                                       │
  │                      │ │                                                                       │
- │                      │ │                                                                       │
- │                      │ │                                                                       │
+ │  › Shell             │ │                                                                       │
  │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Color scheme, with live preview.                                      │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
@@ -296,9 +296,7 @@ r19 c1 fg=#16191e bg=#08090b
 r19 c2-3 fg=#08090b bg=#08090b
 r19 c4 fg=#4a4e55 bg=#08090b
 r19 c5 fg=#08090b bg=#08090b
-r19 c6-14 fg=#4a4e55 bg=#08090b
-r19 c15-20 fg=#08090b bg=#08090b
-r19 c21-22 fg=#7b3d1f bg=#08090b
+r19 c6-22 fg=#4a4e55 bg=#08090b
 r19 c23 fg=#e8743b bg=#0f1115
 r19 c24-25 fg=#0f1115 bg=#0f1115
 r19 c26-30 fg=#d7dae0 bg=#0f1115 bold
@@ -327,8 +325,8 @@ r21 c1 fg=#16191e bg=#08090b
 r21 c2-3 fg=#08090b bg=#08090b
 r21 c4 fg=#4a4e55 bg=#08090b
 r21 c5 fg=#08090b bg=#08090b
-r21 c6-10 fg=#4a4e55 bg=#08090b
-r21 c11-22 fg=#08090b bg=#08090b
+r21 c6-14 fg=#4a4e55 bg=#08090b
+r21 c15-22 fg=#08090b bg=#08090b
 r21 c23 fg=#e8743b bg=#0f1115
 r21 c24-75 fg=#0f1115 bg=#0f1115
 r21 c76 fg=#e8743b bg=#0f1115
@@ -344,7 +342,13 @@ r22 c98 fg=#16191e bg=#08090b
 r22 c99 fg=#0c0d0f bg=#0c0d0f
 r23 c0 fg=#0c0d0f bg=#0c0d0f
 r23 c1 fg=#16191e bg=#08090b
-r23 c2-23 fg=#08090b bg=#08090b
+r23 c2-3 fg=#08090b bg=#08090b
+r23 c4 fg=#4a4e55 bg=#08090b
+r23 c5 fg=#08090b bg=#08090b
+r23 c6-14 fg=#4a4e55 bg=#08090b
+r23 c15-20 fg=#08090b bg=#08090b
+r23 c21-22 fg=#7b3d1f bg=#08090b
+r23 c23 fg=#08090b bg=#08090b
 r23 c24 fg=#16191e bg=#08090b
 r23 c25 fg=#0c0d0f bg=#0c0d0f
 r23 c26 fg=#16191e bg=#08090b
@@ -362,7 +366,11 @@ r24 c98 fg=#16191e bg=#08090b
 r24 c99 fg=#0c0d0f bg=#0c0d0f
 r25 c0 fg=#0c0d0f bg=#0c0d0f
 r25 c1 fg=#16191e bg=#08090b
-r25 c2-23 fg=#08090b bg=#08090b
+r25 c2-3 fg=#08090b bg=#08090b
+r25 c4 fg=#4a4e55 bg=#08090b
+r25 c5 fg=#08090b bg=#08090b
+r25 c6-10 fg=#4a4e55 bg=#08090b
+r25 c11-23 fg=#08090b bg=#08090b
 r25 c24 fg=#16191e bg=#08090b
 r25 c25 fg=#0c0d0f bg=#0c0d0f
 r25 c26 fg=#16191e bg=#08090b

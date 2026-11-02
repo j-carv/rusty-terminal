@@ -43,22 +43,22 @@ Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
 ## Telas e controles
 
 Categorias (só aparecem as que têm chaves no `config.rs`): Theme & colors, ANSI palette, Font, Cursor, Window, Scrolling,
-Shortcuts, Shell. Cada linha mostra o rótulo, o valor e `◆` quando difere do padrão; a categoria mostra quantas linhas mudaram.
+Mouse & selection, Clipboard, Shortcuts, Shell. Cada linha mostra o rótulo, o valor e `◆` quando difere do padrão; a categoria mostra quantas linhas mudaram.
 A descrição (uma linha) aparece só para a configuração com foco.
 
 | Controle | Onde | Teclas |
 | --- | --- | --- |
 | Interruptor `●━━` / `━━●` | Cursor › Blink | `←`/`→` desliga/liga, `Enter`/`Space` alterna |
 | Slider `━━●────  12 pt` | Font › Size, Window, Scrolling › History | `←`/`→` um passo, `Shift+←/→` ou `PgUp/PgDn` passo grande, `Enter` digita o valor exato, clique/arrasto |
-| Chips `Block Bar Underline` | Cursor › Shape | `←`/`→`/`Space` trocam, clique escolhe |
+| Chips `Block Bar Underline` | Cursor › Shape | `←`/`→`/`Space` trocam, clique escolhe (se não couberem, `‹ Copy or paste ›`) |
 | Cor `▐████▌ #e8743b` | Theme & colors, ANSI palette | `Enter` abre o editor (R, G, B com degradê, campo hex, amostra) |
 | Tema | Theme & colors › Theme | `Enter` abre o seletor com **pré-visualização ao vivo** (prompt, `ls`, `git status`, seleção, cursor, 16 cores ANSI) |
 | Fonte `Cascadia Mono ▾` | Font › Family/Fallback | `Enter` abre lista com filtro; texto livre vira "Use “…”" |
-| Atalho (keycaps) | Shortcuts | `Enter`: "Press the shortcut…"; conflito pede confirmação; `Backspace` remove |
+| Atalho (keycaps) | Shortcuts | `Enter`: "Press the shortcut…"; conflito pede confirmação; `Backspace` remove. Ação com dois atalhos padrão (copy, paste) mostra o primeiro e `+1` |
 | Texto | Shell › Program | `Enter` edita no lugar, com cursor |
 
 Globais: `/` busca difusa em todas as configurações (sem acento, por rótulo, categoria, chave e descrição), `Tab`/`Shift+Tab` ou
-`←`/`→` alternam barra lateral e lista, `↑↓`/`jk` movem, `1`–`8` pulam de categoria, `Backspace`/`Delete` restauram o padrão da
+`←`/`→` alternam barra lateral e lista, `↑↓`/`jk` movem, `1`–`9` e `0` pulam de categoria, `Backspace`/`Delete` restauram o padrão da
 linha, `Ctrl+S` salva, `Esc`/`q`/`Ctrl+C` saem (com "Unsaved changes" se houver mudança), `?` mostra todas as teclas. Mouse:
 clique em categorias, linhas, chips e botões, arrasto de sliders, roda. Toast "Saved ✓" depois de salvar.
 
@@ -125,9 +125,23 @@ saem como quadradinhos.
 
 ## Faltando no `config.rs` (não editado aqui)
 
-- Chaves de ícone (`[window] icon`), opacidade, mouse/seleção, área de transferência e avançadas: o esquema só tem o que o
-  `config.rs` aceita; categorias vazias não aparecem e entram como linhas novas em `schema.rs` quando as chaves existirem
-  (o teste de sincronia falha até o esquema e o `config.example.ini` concordarem).
+- Chaves de ícone (`[window] icon`), opacidade e avançadas: o esquema só tem o que o `config.rs` aceita (hoje inclui `[mouse]`
+  e `[clipboard]`). Veja "Como estender".
 - API pública: `parse_chord`, nomes de ação (`Action` ↔ texto) e a tabela de temas embutidos. Hoje o `settings` reimplementa
   `parse_chord` (com teste de equivalência) e deriva o nome da ação do `Debug`.
 - Temas embutidos `rusty-dark`/`rusty-light`: o seletor escreve a seção `[themes.<nome>]`, o que continua valendo quando existirem.
+
+## Como estender o esquema (chave nova no `config.rs`)
+
+1. Em `src/core/settings/schema.rs`, acrescente uma linha em `SETTINGS` (na ordem em que deve aparecer): seção, chave, tipo
+   (`Kind::Bool`, `Int`, `Float`, `Choice(&[(valor, rótulo)])`, `Color`, `Font`, `Text`...), padrão em texto, rótulo, uma linha de
+   descrição, categoria e quando aplica. Categoria nova: variante em `Category` (com `ALL`, `label`, `glyph`); a categoria só
+   aparece na barra lateral quando tem linhas.
+2. Atalho com dois padrões: `default` guarda os atalhos separados por espaço (`"ctrl+shift+c ctrl+insert"`).
+3. Acrescente a chave também ao `config.example.ini`. `tests/settings_sync.rs` falha enquanto o esquema, o exemplo e o
+   `config.rs` não concordarem: ele percorre a forma `Debug` de `Config::default()` (toda seção e chave nova do `config.rs`
+   precisa estar no esquema), compara padrões, faixas, opções e atalhos padrão, e confere o exemplo nos dois sentidos.
+4. Rode `UPDATE_GOLDEN=1 cargo test --bin rusty-config`, revise o diff dos goldens e refaça as capturas com
+   `scripts/demo/config-shots.sh`.
+Temas embutidos novos entram em `presets.rs` (e, se o `config.rs` os embutir, o seletor continua gravando a seção
+`[themes.<nome>]`, que vale do mesmo jeito).

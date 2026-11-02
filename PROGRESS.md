@@ -312,7 +312,7 @@ Pedido do usuário: mudar as configurações dentro do terminal, sem editar o ar
 Documentação: `docs/CONFIG-TUI.md`. Interface em inglês e sem barra de dicas (mudança de requisito do usuário no meio
 do trabalho). Commits CFG.1 a CFG.3.
 
-- [x] CFG.1 `core/settings`: esquema de todas as chaves do `config.rs` (31 chaves + 27 ações de atalho; tipo, padrão, rótulo,
+- [x] CFG.1 `core/settings`: esquema de todas as chaves do `config.rs` (38 chaves + 27 ações de atalho; tipo, padrão, rótulo,
   descrição, categoria, quando aplica), edição de INI no lugar (comentários, ordem, chaves desconhecidas, BOM, CRLF, chaves
   duplicadas, chave antes de seção, arquivo ausente, somente leitura), gravação atômica, 10 temas (Campbell, Rusty Dark/Light,
   One Dark, Tokyo Night, Dracula, Nord, Gruvbox, Solarized), atalhos como texto/keycaps, busca difusa, `Store` (lê pelo
@@ -333,5 +333,10 @@ do trabalho). Commits CFG.1 a CFG.3.
 - O seletor de tema grava `[themes.<nome>]` e remove as cores diretas de `[colors]` (teriam prioridade sobre o tema).
 
 **Fica para a integração no terminal:** `Ctrl+,` abrindo uma janela pequena com o `rusty-config`, `rusty config`, recarga a
-quente do arquivo, glifos `╭╮╰╯` nativos, instalar o `.exe` ao lado do `rterm.exe`, e o ícone/opacidade/mouse/clipboard quando o
+quente do arquivo, glifos `╭╮╰╯` nativos, instalar o `.exe` ao lado do `rterm.exe`, e o ícone/opacidade quando o
 `config.rs` tiver essas chaves (ver `docs/CONFIG-TUI.md`).
+- [x] CFG.4 sincronia com o M5 mergeado: `[mouse]` (alternate_scroll, right_click) e `[clipboard]` (smart_ctrl_c, ctrl_v_paste,
+  osc52_write/read/max_bytes) viram as categorias Mouse & selection e Clipboard; atalhos padrão `ctrl+insert = copy` e
+  `shift+insert = paste` (uma ação pode ter vários padrões; o primeiro aparece na linha); teclas `1`-`9` e `0` para as 10 categorias;
+  `tests/settings_sync.rs` ganhou a varredura da forma `Debug` de `Config::default()`, que falha se o `config.rs` ganhar seção ou
+  chave que o esquema não tem. Como estender: `docs/CONFIG-TUI.md`.

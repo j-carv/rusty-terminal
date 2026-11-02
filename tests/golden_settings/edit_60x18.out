@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
-  ‹ ▢ Window ›                             ○ ○ ○ ○ ● ○ ○ ○
+  ‹ ▢ Window ›                         ○ ○ ○ ○ ● ○ ○ ○ ○ ○
  ╭─ Window ───────────────────────────────────────── 1/3 ─╮
  │▌   Columns                    129x                     │
  │                                                        │
@@ -35,16 +35,20 @@ r1 c5 fg=#16181d bg=#16181d
 r1 c6-11 fg=#d7dae0 bg=#16181d bold
 r1 c12 fg=#16181d bg=#16181d
 r1 c13 fg=#d7dae0 bg=#16181d
-r1 c14-42 fg=#16181d bg=#16181d
+r1 c14-38 fg=#16181d bg=#16181d
+r1 c39 fg=#8b93a1 bg=#16181d
+r1 c40 fg=#16181d bg=#16181d
+r1 c41 fg=#8b93a1 bg=#16181d
+r1 c42 fg=#16181d bg=#16181d
 r1 c43 fg=#8b93a1 bg=#16181d
 r1 c44 fg=#16181d bg=#16181d
 r1 c45 fg=#8b93a1 bg=#16181d
 r1 c46 fg=#16181d bg=#16181d
-r1 c47 fg=#8b93a1 bg=#16181d
+r1 c47 fg=#e8743b bg=#16181d
 r1 c48 fg=#16181d bg=#16181d
 r1 c49 fg=#8b93a1 bg=#16181d
 r1 c50 fg=#16181d bg=#16181d
-r1 c51 fg=#e8743b bg=#16181d
+r1 c51 fg=#8b93a1 bg=#16181d
 r1 c52 fg=#16181d bg=#16181d
 r1 c53 fg=#8b93a1 bg=#16181d
 r1 c54 fg=#16181d bg=#16181d
