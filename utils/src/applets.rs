@@ -1,0 +1,75 @@
+//! The table of commands (kept sorted: `--list` prints it in this order).
+
+use crate::args::Glob;
+use crate::cmds::*;
+use crate::ctx::Ctx;
+use crate::opts::Opt;
+
+pub struct Applet {
+    pub name: &'static str,
+    pub run: fn(&mut Ctx, Vec<String>) -> i32,
+    pub glob: Glob,
+    /// Option table, only needed by `Glob::SkipFirstOperand`.
+    pub spec: &'static [Opt],
+}
+
+const fn a(name: &'static str, run: fn(&mut Ctx, Vec<String>) -> i32) -> Applet {
+    Applet {
+        name,
+        run,
+        glob: Glob::All,
+        spec: &[],
+    }
+}
+
+const fn g(name: &'static str, run: fn(&mut Ctx, Vec<String>) -> i32, glob: Glob) -> Applet {
+    Applet {
+        name,
+        run,
+        glob,
+        spec: &[],
+    }
+}
+
+pub static APPLETS: &[Applet] = &[
+    a("basename", misc::basename),
+    a("cat", cat::run),
+    a("clear", misc::clear),
+    a("cp", fileops::cp),
+    a("dirname", misc::dirname),
+    a("echo", misc::echo),
+    g("env", misc::env, Glob::No),
+    a("false", misc::false_),
+    a("head", headtail::head),
+    a("ls", ls::run),
+    a("mkdir", fileops::mkdir),
+    a("mv", fileops::mv),
+    a("pwd", misc::pwd),
+    a("realpath", misc::realpath),
+    a("rm", fileops::rm),
+    a("seq", misc::seq),
+    a("sleep", misc::sleep),
+    a("tail", headtail::tail),
+    a("touch", fileops::touch),
+    a("true", misc::true_),
+    a("wc", wc::run),
+    a("which", misc::which),
+    a("yes", misc::yes),
+];
+
+/// Looks an applet up by name (exact, lower case).
+pub fn find(name: &str) -> Option<&'static Applet> {
+    APPLETS.iter().find(|a| a.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn table_is_sorted_and_unique() {
+        let names: Vec<&str> = super::APPLETS.iter().map(|a| a.name).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(names, sorted);
+    }
+}

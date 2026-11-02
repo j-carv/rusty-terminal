@@ -340,3 +340,21 @@ quente do arquivo, glifos `╭╮╰╯` nativos, instalar o `.exe` ao lado do `
   `shift+insert = paste` (uma ação pode ter vários padrões; o primeiro aparece na linha); teclas `1`-`9` e `0` para as 10 categorias;
   `tests/settings_sync.rs` ganhou a varredura da forma `Debug` de `Config::default()`, que falha se o `config.rs` ganhar seção ou
   chave que o esquema não tem. Como estender: `docs/CONFIG-TUI.md`.
+
+## M13 — Comandos Unix nativos (pedido do usuário)
+
+Pedido do usuário: `ls`, `grep`, `cat`... disponíveis no Rusty como executáveis nativos do Windows (sem WSL, sem Git-Bash, sem
+binários de terceiros). Pacote novo `utils/` (`rusty-utils`, zero crates), um binário multi-call; referência em `docs/UNIX.md`.
+Não mexe em `src/` (a integração no terminal está descrita no fim desta seção).
+
+- [x] Esqueleto: workspace (`[workspace] members = ["utils"]` no `Cargo.toml` raiz), `utils/build.rs` (ícone + manifesto UTF-8 + versão
+      "Rusty Unix utilities" pelo `build/rsrc.rs` da raiz via `#[path]`), `unsafe` só em `utils/src/sys/`
+- [x] Núcleo comum: parser de opções GNU, glob + parser da linha de comando do Windows (aspas decidem o que expande), ordem de nomes,
+      cores (`LS_COLORS`, `NO_COLOR`, VT no console), `strftime`/datas, `PATH`/`PATHEXT`, erros no texto do GNU
+- [x] Grupo 1 (M13.1): `ls cat head tail wc pwd echo touch mkdir rm cp mv which clear true false basename dirname realpath env sleep yes seq`
+- [x] `scripts/verify.sh` (workspace nativo + Windows, clippy, fmt `--all`, `install-check`), `check-deps.sh` (lê `utils/Cargo.toml`),
+      `check-size.sh` (`rusty-utils.exe` < 1,5 MB)
+- [ ] Grupo 2: `grep` (regex próprio, Pike VM) `sort uniq cut tr tee nl rev`
+- [ ] Grupo 3: `find xargs du df ln stat date tree`
+- [ ] Grupo 4: `diff sed less`
+- [ ] Instalação: `install.ps1`/`uninstall.ps1` (hard links em `bin\`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`

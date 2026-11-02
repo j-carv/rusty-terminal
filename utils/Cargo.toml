@@ -1,0 +1,20 @@
+[package]
+name = "rusty-utils"
+version = "0.1.0"
+edition = "2021"
+description = "Comandos Unix nativos para Windows (multi-call), em Rust puro (std + FFI Win32 escrito a mao)"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "rusty_utils"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rusty-utils"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+
+[build-dependencies]

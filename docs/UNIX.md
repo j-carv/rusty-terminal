@@ -1,0 +1,109 @@
+# Comandos Unix nativos no Rusty (`rusty-utils`)
+
+`ls`, `grep`, `cat`, `find`... como **executáveis nativos do Windows** (nada de WSL, Git-Bash/MSYS nem binários de terceiros),
+escritos em Rust puro, sem crates, dentro deste repositório (`utils/`, pacote `rusty-utils`). São implementações originais:
+o objetivo é **compatibilidade de comportamento** com o GNU coreutils (conferida por testes diferenciais, ver o fim deste
+arquivo), não cópia de código.
+
+## Como funciona
+
+Um único binário *multi-call*, `rusty-utils.exe` (~0,6 MB). Ele escolhe o comando pelo nome com que foi chamado:
+
+- `ls.exe`, `grep.exe`... (hard links ou cópias de `rusty-utils.exe`, criados pelo `install.ps1`) rodam `ls`, `grep`...;
+- `rusty-utils ls -l` faz o mesmo sem links; `rusty-utils --list` imprime os comandos; `--version`, `--help`.
+- Dentro de `find -exec` e `xargs`, os comandos daqui são executados pelo próprio binário (não dependem dos links no PATH).
+
+No Linux o mesmo código compila e roda (`cargo build -p rusty-utils`): foi assim que ele foi comparado com o GNU coreutils 9.4.
+
+## Comandos e opções suportadas
+
+Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, opções longas aceitam prefixo único
+(`--col` = `--color`), `--` termina as opções e opções e operandos podem ser misturados (como no GNU).
+
+### Grupo 1: o conjunto básico
+
+| Comando | Opções |
+| --- | --- |
+| `ls` | `-l -a -A -h --si -R -1 -C -x -m -t -S -X -v -U -r -d -F -p --file-type -i -s -n -g -o -G -L -H -B -I PAT --hide=PAT -f -q -b -Q -N -k -w COLS -T COLS`, `-u -c --time=WORD`, `--time-style=long-iso\|full-iso\|iso\|+FMT`, `--full-time`, `--group-directories-first`, `--color[=WHEN]`, `--quoting-style=literal\|shell\|shell-always\|shell-escape\|shell-escape-always\|c\|escape`, `--sort=WORD`, `--format=WORD` |
+| `cat` | `-n -b -s -E -T -v -A -e -t -u` |
+| `head` | `-n [-]N`, `-c [-]N`, `-NUM`, `-q -v`, sufixos `b kB K MB M GB G` |
+| `tail` | `-n [+]N`, `-c [+]N`, `-NUM`, `-q -v`, `-f -F --follow[=name] -s SEG` |
+| `wc` | `-l -w -m -c -L` |
+| `pwd` | `-L -P` |
+| `echo` | `-n -e -E` (escapes `\a \b \c \e \f \n \r \t \v \\ \0NNN \xHH \uHHHH \UHHHHHHHH`) |
+| `touch` | `-a -m -c -d STR -t STAMP -r FILE` (funciona também em diretórios) |
+| `mkdir` | `-p -v -m MODO` (octal) |
+| `rm` | `-r -R -f -i -I -v -d`, `--no-preserve-root` (recusa `/` e `X:\` por padrão) |
+| `cp` | `-r -R -a -f -i -n -v -p -u --update[=none\|older] -T -t DIR -L -P -H -d --preserve` |
+| `mv` | `-f -i -n -v -u --update -T -t DIR` (entre volumes: copia e apaga) |
+| `which` | `-a -s`; procura em `PATH` com `PATHEXT` |
+| `clear` | `-x` (não limpa o scrollback); emite `ESC[H ESC[2J ESC[3J` |
+| `true`, `false` | |
+| `basename` | `-a -s SUF -z` e `basename NOME [SUFIXO]` |
+| `dirname` | `-z` |
+| `realpath` | `-e -m -s -q -z -L -P --relative-to=DIR` |
+| `env` | `-i -0 -u NOME -C DIR`, `NOME=VALOR...`, `env CMD ARGS` |
+| `sleep` | `NUM[smhd]...` (decimais) |
+| `yes` | |
+| `seq` | `-s SEP -w -f FORMATO` (inteiros e decimais exatos, passos negativos) |
+
+## Diferenças em relação ao GNU
+
+- **Texto de erro**: `No such file or directory`, `Permission denied`, `File exists`, `Is a directory`, `Not a directory`,
+  `Directory not empty` valem em todos os sistemas (no Windows também), para os scripts não dependerem do idioma do Windows.
+- **Ordem dos nomes** (`ls`, glob): `LC_ALL`/`LC_COLLATE`/`LANG` = `C`/`POSIX` dá ordem por bytes. Sem locale, o Linux usa
+  bytes (como o GNU) e o Windows usa ordem sem distinção de maiúsculas (`a`, `A`, `b`), como o Explorer.
+- **Windows**: `ls` esconde arquivos com atributo oculto/sistema (como `$Recycle.Bin`) sem `-a`/`-A`; permissões vêm do
+  atributo somente-leitura (`r--r--r--`) e da extensão (`.exe .com .bat .cmd .ps1 .msi` ganham `x`); o dono é o usuário
+  (`USERNAME`) e o grupo `None`; contagem de links e inode vêm de `GetFileInformationByHandle`; `rm` apaga arquivos
+  somente-leitura (o Windows se recusaria); `mv` e `cp` trocam `\` e `/` livremente; `realpath` e `pwd` não mostram o prefixo
+  `\\?\`; `ln -s` precisa do privilégio de link simbólico (ou modo desenvolvedor), senão dá um erro claro.
+- Nomes de arquivo e argumentos são tratados como UTF-8 (`String`): nomes com bytes inválidos (Linux) ou *surrogates*
+  soltos (Windows) são convertidos com perda.
+- Não há `--help` detalhado (`rusty-utils --list` e este documento são a referência), nem tradução de mensagens.
+- `ls` não implementa `-D`, `-Z`, `--dired`, `--hyperlink`; `cp`/`mv` não têm `--backup`, `--reflink`, `-l`/`-s`.
+
+## Wildcards (globbing)
+
+O cmd e o PowerShell **não expandem** `*.txt`; aqui o programa expande. Para saber o que foi digitado entre aspas, o
+programa lê a linha de comando crua (`GetCommandLineW`) com as regras do MSVCRT/UCRT:
+
+- `*`, `?` e `[...]` (com `!`/`^` para negar, intervalos e classes `[:alpha:]`) só valem **fora de aspas**; dentro de
+  aspas são caracteres comuns: `ls "*.txt"` procura um arquivo chamado `*.txt`. Misturar funciona: `"a"*` expande `a*`.
+- `\` separa caminhos, então **não** serve de escape; use aspas.
+- `**` como componente inteiro percorre diretórios recursivamente (`ls **\*.rs`).
+- Arquivos que começam com `.` só casam com um componente que também começa com `.`.
+- Resultado ordenado, com os separadores como foram digitados (`src\*.rs` dá `src\a.rs`, `src/*.rs` dá `src/a.rs`).
+- Sem correspondência o argumento fica como foi digitado (como o bash).
+- `RUSTY_NOGLOB=1` no ambiente desliga a expansão (os programas que o `find -exec` e o `xargs` iniciam já recebem isso).
+- Argumentos que são padrões ou expressões não são expandidos: o padrão do `grep` e o script do `sed`, tudo que está depois
+  do primeiro predicado do `find` (`-name *.rs`), os conjuntos do `tr`, os argumentos de `xargs` e `env`.
+- **PowerShell** tira as aspas simples antes de chamar o programa (`'*.txt'` chega como `*.txt`, sem aspas). Para passar um
+  curinga literal use `'"*.txt"'` ou defina `RUSTY_NOGLOB`. No cmd as aspas chegam como foram digitadas.
+
+## Cores
+
+`--color=auto` (padrão do `ls` quando stdout é um terminal) só colore se stdout é um console (no Windows,
+`GetConsoleMode` funciona e `ENABLE_VIRTUAL_TERMINAL_PROCESSING` é ligado; no Linux, `isatty`), `NO_COLOR` não está definido
+e `TERM` não é `dumb`. `--color=always` e `--color=never` valem sempre. Paleta: `LS_COLORS` refina a paleta padrão do GNU
+(`di=01;34`, `ln=01;36`, `ex=01;32`...); no Windows, executáveis (`.exe .bat .cmd .com .ps1 .msi`) contam como `ex` e há
+cores padrão extras para arquivos compactados e mídia. No Linux, sem `LS_COLORS` e sem `TERM` útil o GNU não usa paleta e
+nós também não.
+
+## Saída e sinais
+
+- A saída é UTF-8 (o manifesto embutido liga a página de código UTF-8; o Rust escreve UTF-16 no console e bytes crus em pipes).
+- **Pipe fechado** (`ls | head`): o programa sai em silêncio (141 no Linux, 1 no Windows).
+- **Ctrl+C**: comportamento padrão do sistema, sem mensagem.
+- **Códigos de saída** como no GNU (`ls` 2 para erro grave, 1 para pequeno; `cp`/`mv` 1 em falha ou recusa em `-i`;
+  `rm -f` ignora o que não existe; `env` 125/126/127; `xargs` 123-125/127...).
+
+## Testes
+
+- **Diferenciais** (`utils/tests/gnu_*.rs`, só no Linux): o mesmo comando roda com o GNU coreutils 9.4 e com o `rusty-utils`
+  em fixtures idênticas; compara-se stdout byte a byte, stderr e código de saída (e, para `cp`/`mv`/`rm`/`touch`/`mkdir`,
+  a árvore final de arquivos).
+- **Unitários** em `utils/src/**` (glob, parser de linha de comando, formatação de datas, regex...) rodam nativo e sob Wine.
+- **Windows** (`utils/tests/windows.rs`, sob Wine): expansão de curingas e aspas, separadores, UTF-8, `PATHEXT`, cores, códigos
+  de saída, hard link como `ls.exe`.
+- `utils/tests/basic.rs`: ponto de entrada multi-call, `clear`, `tail -f`.
