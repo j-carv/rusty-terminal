@@ -224,6 +224,14 @@ fn start_window(ms: &str, cmd: &str) -> (std::process::Child, user32::Hwnd) {
     (child, hwnd)
 }
 
+/// A child that waits two seconds and then runs `body` once a second for a minute. Under
+/// Wine, `>CON` and `<CON` fail while the pseudo console is still starting ("Invalid function.")
+/// and the failure ends the whole command, so the child must not touch CON right away; the
+/// repetition keeps the child (and its window) alive and lets a test miss a round.
+fn repeating(body: &str) -> String {
+    format!("cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do ({body} & ping.exe -n 2 127.0.0.1 >nul)\"")
+}
+
 fn post(hwnd: user32::Hwnd, msg: u32, wparam: usize, lparam: isize) {
     // SAFETY: valid window handle; posting plain messages.
     unsafe { user32::PostMessageW(hwnd, msg, wparam, lparam) };
@@ -398,6 +406,8 @@ fn sweep_copy(
     budget: Duration,
     accept: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    // Past the double-click time, so the clicks below start a new series.
+    std::thread::sleep(Duration::from_millis(700));
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
         for y in (6..110).step_by(6) {
@@ -425,7 +435,7 @@ fn give_up(mut child: std::process::Child, what: &str) -> ! {
 
 /// The child prints a marker line and stays alive; `>CON` writes to the console even under
 /// Wine (see BLOCKED.md).
-const MARKER_CMD: &str = "cmd.exe /c \"echo MARKERWORD tail>CON & ping.exe -n 40 127.0.0.1 >CON\"";
+const MARKER_BODY: &str = "echo MARKERWORD tail>CON";
 
 #[test]
 fn double_click_selects_a_word_and_right_click_copies_it() {
@@ -437,7 +447,7 @@ fn double_click_selects_a_word_and_right_click_copies_it() {
         return;
     }
     let owner = clipboard_owner();
-    let (child, hwnd) = start_window("40000", MARKER_CMD);
+    let (child, hwnd) = start_window("40000", &repeating(MARKER_BODY));
     // Column 1 of the marker row: the word, without the blank or the rest of the line.
     let Some(word) = copy_by_sweeping(hwnd, owner, 14, 2, |t| t.contains("MARKERWORD")) else {
         give_up(child, "double click never reached the clipboard");
@@ -467,7 +477,7 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
         return;
     }
     let owner = clipboard_owner();
-    let (child, hwnd) = start_window("40000", MARKER_CMD);
+    let (child, hwnd) = start_window("40000", &repeating(MARKER_BODY));
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut copied = None;
     'sweep: while Instant::now() < deadline {
@@ -509,7 +519,7 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
 
 /// Reads one line from the console, then prints it behind a prefix and stays alive.
 const ECHO_CMD: &str =
-    "cmd.exe /v:on /c \"set /p LINE=<CON & echo GOT:!LINE!>CON & ping.exe -n 40 127.0.0.1 >CON\"";
+    "cmd.exe /v:on /c \"ping.exe -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do (set LINE=& set /p LINE=<CON & if defined LINE (echo GOT:!LINE!>CON) else (ping.exe -n 2 127.0.0.1 >nul))\"";
 
 #[test]
 fn right_click_pastes_the_clipboard_into_the_child() {
@@ -559,8 +569,8 @@ fn osc_52_from_the_program_sets_the_clipboard() {
     let owner = clipboard_owner();
     clipboard::set_text(owner, "before").expect("set the clipboard");
     // The child prints an OSC 52 sequence ("osc52-ok" in base64, ended by BEL) to its console.
-    let cmd = "cmd.exe /c \"echo \x1b]52;c;b3NjNTItb2s=\x07>CON & ping.exe -n 30 127.0.0.1 >CON\"";
-    let (child, hwnd) = start_window("30000", cmd);
+    let cmd = repeating("echo \x1b]52;c;b3NjNTItb2s=\x07>CON");
+    let (child, hwnd) = start_window("30000", &cmd);
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen = None;
     while seen.is_none() && Instant::now() < deadline {
@@ -595,10 +605,7 @@ fn resizing_with_long_scrollback_rewraps_it_on_a_short_timer_that_then_goes_away
         .map(|i| format!("reflow test line {i}\n"))
         .collect();
     std::fs::write(&file, text).expect("write the scrollback source");
-    let cmd = format!(
-        "cmd.exe /c \"type {} >CON & ping.exe -n 12 127.0.0.1 >CON\"",
-        file.display()
-    );
+    let cmd = repeating(&format!("type {} >CON", file.display()));
     let (child, hwnd) = start_window("10000", &cmd);
     std::thread::sleep(Duration::from_millis(3000));
     let mut rect = user32::Rect::default();
@@ -639,4 +646,38 @@ fn resizing_with_long_scrollback_rewraps_it_on_a_short_timer_that_then_goes_away
             "stderr: {stderr}"
         );
     }
+}
+
+#[test]
+fn focus_changes_with_focus_reporting_on_are_handled_without_trouble() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    // The child turns on focus reporting (mode 1004): each focus change then writes CSI I / CSI O
+    // to it (the bytes themselves are covered by the encoder's tests; a console program cannot
+    // read them back, because the console turns them into focus events).
+    let cmd = repeating("echo \x1b[?1004h>CON");
+    let (child, hwnd) = start_window("3500", &cmd);
+    for _ in 0..3 {
+        post(hwnd, user32::WM_KILLFOCUS, 0, 0);
+        post(hwnd, user32::WM_SETFOCUS, 0, 0);
+    }
+    post(hwnd, user32::WM_KILLFOCUS, 0, 0);
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    // The blink timer follows the focus: every arm is matched by a kill and the last event is a kill.
+    let blink: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.contains("Timer id=1"))
+        .collect();
+    assert_eq!(
+        blink.last(),
+        Some(&"rterm: KillTimer id=1"),
+        "stderr: {stderr}"
+    );
 }
