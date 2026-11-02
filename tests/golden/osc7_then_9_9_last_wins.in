@@ -1,0 +1,3 @@
+# Both marks at every prompt: the later one decides.
+# size 20x2
+\e]9;9;"C:\\one"\x07\e]7;file://MYPC/C:/two\x07\e]9;9;"C:\\three"\x07

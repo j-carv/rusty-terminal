@@ -7,6 +7,7 @@
 //! region 2-10                    (0-based inclusive scroll region, only when not full screen)
 //! title "text"                   (only when set)
 //! bell 2                         (only when BEL was received)
+//! cwd "C:\\Users\\x"              (only when the shell reported a directory; `cwd-host` too)
 //! --- text
 //! <one line per row, trailing spaces trimmed, wide spacers omitted>
 //! --- attrs
@@ -172,6 +173,12 @@ impl Grid {
         }
         if self.bell_count > 0 {
             let _ = writeln!(out, "bell {}", self.bell_count);
+        }
+        if let Some(cwd) = &self.cwd {
+            let _ = writeln!(out, "cwd {cwd:?}");
+        }
+        if let Some(host) = &self.cwd_host {
+            let _ = writeln!(out, "cwd-host {host:?}");
         }
         out.push_str("--- text\n");
         for r in 0..self.rows {

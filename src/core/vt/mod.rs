@@ -1,5 +1,6 @@
 //! VT/ANSI escape sequence processing: the parser, and the handler that applies it to a grid.
 
+mod cwd;
 pub mod handler;
 pub(crate) mod kitty;
 mod osc;

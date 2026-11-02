@@ -320,6 +320,23 @@ pub struct Grid {
     pub command_started: Vec<CommandStarted>,
     /// Commands that ended (OSC 133 `D`) since the host last drained the queue.
     pub command_finished: Vec<CommandFinished>,
+    /// Working directory reported by the shell (OSC 7, OSC 9;9), as a native path.
+    pub cwd: Option<String>,
+    /// Host of the OSC 7 URL that set `cwd` (`None` for no host or `localhost`).
+    pub cwd_host: Option<String>,
+    /// Set when `cwd` changed; the host clears it.
+    pub cwd_changed: bool,
+    /// Desktop notifications requested with OSC 9 and OSC 777; the host drains the queue.
+    pub notifications: Vec<Notification>,
+    pub(crate) local_host: String,
+}
+
+/// A desktop notification requested by the program (OSC 9 text or OSC 777;notify).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Notification {
+    /// Empty for OSC 9, which only has a body.
+    pub title: String,
+    pub body: String,
 }
 
 /// Ascending dirty row numbers, found a word of the bitmap at a time.
@@ -421,6 +438,11 @@ impl Grid {
             marks: ShellMarks::default(),
             command_started: Vec::new(),
             command_finished: Vec::new(),
+            cwd: None,
+            cwd_host: None,
+            cwd_changed: false,
+            notifications: Vec::new(),
+            local_host: String::new(),
         };
         grid.mark_all_dirty();
         grid

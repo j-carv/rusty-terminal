@@ -97,9 +97,12 @@ impl Perform for Grid {
         };
         match cmd {
             0 | 2 => self.set_title(&params[1..]),
+            7 => self.osc_cwd_url(&params[1..]),
             8 => self.set_hyperlink(&params[1..]),
+            9 => self.osc_9(&params[1..]),
             52 => self.request_clipboard(&params[1..]),
             133 => self.osc_shell_mark(&params[1..]),
+            777 => self.osc_777(&params[1..]),
             _ => {}
         }
     }

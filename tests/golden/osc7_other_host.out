@@ -1,0 +1,8 @@
+size 20x2
+cursor 0,0
+cwd "/srv/data"
+cwd-host "server.example"
+--- text
+
+
+--- attrs
