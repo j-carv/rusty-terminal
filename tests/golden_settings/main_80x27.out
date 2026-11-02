@@ -55,7 +55,7 @@ r1 c23-24 fg=#16181d bg=#16181d
 r1 c25 fg=#9f9a9f bg=#493e3f
 r1 c26-79 fg=#16181d bg=#16181d
 r2 c0-1 fg=#16181d bg=#16181d
-r2 c2 fg=#6f3420 bg=#c8744d
+r2 c2 fg=#6f3420 bg=#c97851
 r2 c3 fg=#d78861 bg=#16181d
 r2 c4 fg=#e39d76 bg=#16181d
 r2 c5 fg=#804630 bg=#16181d
@@ -85,10 +85,10 @@ r3 c3 fg=#16181d bg=#16181d
 r3 c4 fg=#b57c51 bg=#16181d
 r3 c5 fg=#ffd7a5 bg=#16181d
 r3 c6 fg=#16181d bg=#16181d
-r3 c7 fg=#cf8a57 bg=#16181d
+r3 c7 fg=#d08e5b bg=#16181d
 r3 c8 fg=#e0af7d bg=#16181d
 r3 c9 fg=#fccc99 bg=#16181d
-r3 c10 fg=#cf8957 bg=#16181d
+r3 c10 fg=#cf8c5b bg=#16181d
 r3 c11 fg=#16181d bg=#16181d
 r3 c12 fg=#ffdda9 bg=#16181d
 r3 c13 fg=#ffdca9 bg=#16181d

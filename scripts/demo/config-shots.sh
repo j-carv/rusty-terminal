@@ -8,7 +8,7 @@
 # exatamente o que o Rusty desenha para aqueles bytes (fonte, glifos, cores).
 #
 # Uso: scripts/demo/config-shots.sh   (WINEPREFIX isolado: ver docs/ENVIRONMENT.md)
-# Telas: 100x30 (letreiro de 6 linhas), 80x27 (letreiro de 3 linhas) e 60x18 (cabecalho de texto).
+# Telas: 100x30 (letreiro de 7 linhas), 80x27 (letreiro de 3 linhas) e 60x18 (cabecalho de texto).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/docs/screenshots"
@@ -16,6 +16,7 @@ WORK="$ROOT/target/shots"
 WIN=x86_64-pc-windows-gnu
 SHOT="$ROOT/target/$WIN/release/examples/config_shot.exe"
 BIN="$ROOT/target/debug/rusty-config"
+SHOWN_PATH='C:\Users\dev\AppData\Roaming\Rusty\rusty.conf'   # caminho neutro no titulo das capturas
 mkdir -p "$OUT" "$WORK"
 cd "$ROOT"
 
@@ -49,7 +50,8 @@ EOF
 shot() {
   local name=$1 demo=$2 size=$3
   local cols=${size%x*} rows=${size#*x}
-  "$BIN" --config "$WORK/user.conf" --demo "$demo" --script "" --size "$size" --dump-vt >"$WORK/$name.vt"
+  "$BIN" --config "$WORK/user.conf" --demo "$demo" --script "" --size "$size" \
+    --shown-path "$SHOWN_PATH" --dump-vt >"$WORK/$name.vt"
   WINEDEBUG=-all wine "$SHOT" "$WORK/rterm.conf" "$WORK/$name.vt" "$WORK/$name.bmp" "$cols" "$rows"
   convert "$WORK/$name.bmp" "$OUT/config-tui-$name.png"
   echo "config-shots: $OUT/config-tui-$name.png"
@@ -70,12 +72,12 @@ shot compact main 80x27
 shot narrow main 60x18
 shot narrow-themes themes 60x18
 
-# Ampliacao so do letreiro RUSTY (cabecalho de 40 colunas x 6 linhas do 100x30), para conferir o detalhe:
+# Ampliacao so do letreiro RUSTY (cabecalho de 40 colunas x 7 linhas do 100x30), para conferir o detalhe:
 # LOGO_PREVIEW=/caminho/logo.png scripts/demo/config-shots.sh
 if [ -n "${LOGO_PREVIEW:-}" ]; then
   img_w=$(identify -format '%w' "$OUT/config-tui-main.png")
   img_h=$(identify -format '%h' "$OUT/config-tui-main.png")
-  convert "$OUT/config-tui-main.png" -crop "$((img_w * 43 / 100))x$((img_h * 6 / 30))+0+0" +repage \
+  convert "$OUT/config-tui-main.png" -crop "$((img_w * 43 / 100))x$((img_h * 7 / 30))+0+0" +repage \
     -filter point -resize 400% "$LOGO_PREVIEW"
   echo "config-shots: $LOGO_PREVIEW"
 fi

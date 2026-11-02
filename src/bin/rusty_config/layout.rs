@@ -9,9 +9,9 @@
 //!   status line (unsaved mark, `? help`)
 //! ```
 //!
-//! The wordmark is 6 rows in windows of 28+ rows and 80+ columns, else 3 rows (24+ rows). The 6-row
+//! The wordmark is 7 rows in windows of 28+ rows and 80+ columns, else 3 rows (24+ rows). The 7-row
 //! header has no blank row above and no banner row below: the lettering keeps half a row of air at
-//! each end itself, and a file warning goes to the status line instead.
+//! the top and an ember glow row at the bottom itself, and a file warning goes to the status line.
 
 use super::logo::Size;
 use super::screen::Rect;
@@ -64,7 +64,7 @@ pub fn compute(w: usize, h: usize) -> Option<Layout> {
         (true, false) => Some(Size::Compact),
     };
     let (header, banner, mut body_y) = match wordmark {
-        Some(Size::Large) => (Rect::new(0, 0, w, 6), None, 6),
+        Some(Size::Large) => (Rect::new(0, 0, w, 7), None, 7),
         Some(Size::Compact) => (Rect::new(0, 1, w, 3), Some(Rect::new(0, 4, w, 1)), 5),
         None => (Rect::new(0, 0, w, 1), None, 1),
     };
@@ -134,21 +134,21 @@ mod tests {
         let l = compute(100, 30).unwrap();
         assert!(!l.compact && l.tall);
         assert_eq!(l.wordmark, Some(Size::Large));
-        assert_eq!(l.header, Rect::new(0, 0, 100, 6));
+        assert_eq!(l.header, Rect::new(0, 0, 100, 7));
         assert_eq!(l.banner, None);
-        assert_eq!(l.sidebar, Some(Rect::new(1, 6, 24, 23)));
-        assert_eq!(l.panel, Rect::new(26, 6, 73, 23));
+        assert_eq!(l.sidebar, Some(Rect::new(1, 7, 24, 22)));
+        assert_eq!(l.panel, Rect::new(26, 7, 73, 22));
         assert_eq!(l.status, Rect::new(0, 29, 100, 1));
         assert_eq!(l.tabs, None);
-        // 23 rows of panel: border, padding, rows, divider, description, border.
-        assert_eq!(l.list.h, 18);
+        // 22 rows of panel: border, padding, rows, divider, description, border.
+        assert_eq!(l.list.h, 17);
         assert_eq!(l.detail.bottom() + 1, l.panel.bottom());
         assert_eq!(l.list.bottom() + l.detail.h, l.panel.bottom() - 1);
     }
 
     #[test]
     fn the_header_has_three_sizes() {
-        // 6-row wordmark: 28+ rows and 80+ columns.
+        // 7-row wordmark: 28+ rows and 80+ columns.
         assert_eq!(compute(80, 28).unwrap().wordmark, Some(Size::Large));
         // 3-row wordmark (with a banner row): 24+ rows, or narrow.
         let l = compute(80, 27).unwrap();

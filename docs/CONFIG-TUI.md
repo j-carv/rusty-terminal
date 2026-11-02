@@ -45,11 +45,11 @@ Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
 O cabeçalho desenha o nome em pixel art original (`src/bin/rusty_config/logo.rs`), letras de ferro forjado e enferrujado: cada
 letra é um bitmap em sub-pixels (2x2 por célula) e um sombreador procedural pinta o degradê vertical (aço frio em cima, ferrugem
 no meio, âmbar e uma borda quase branca de brasa embaixo), o chanfro iluminado de cima à esquerda (claro) e de baixo à direita
-(escuro), e algumas manchas de oxidação e riscos determinísticos. Um codificador dobra cada bloco 2x2 numa célula com as duas
+(escuro), um núcleo mais quente no meio das hastes, rebites, algumas manchas de oxidação e riscos determinísticos e um brilho dim de brasa na linha logo abaixo das letras. As letras têm serifas e pés forjados. Um codificador dobra cada bloco 2x2 numa célula com as duas
 melhores cores: espaço com fundo, meio bloco `▀ ▌` ou quadrante `▘▝▖▗▚▞▛▜▙▟`. Só blocos Unicode comuns, sem sextantes: se o
 terminal não os desenhar nativamente, a fonte desenha e só perde um pouco de nitidez. Há uma variante para o tema claro
-(metal mais escuro sobre o fundo claro). Tamanhos: 39x6 células (janela com 28+ linhas e 80+ colunas, como os 100x30 do
-`Ctrl+,`), 24x3 (24+ linhas ou janela estreita) e texto simples numa linha (abaixo de 24 linhas). Sem texto extra.
+(metal mais escuro sobre o fundo claro). Tamanhos: 39x7 células (janela com 28+ linhas e 80+ colunas, como os 100x30 do
+`Ctrl+,`; a barra lateral perde a linha de folga em cima), 24x3 (24+ linhas ou janela estreita) e texto simples numa linha (abaixo de 24 linhas). Sem texto extra.
 
 ![letreiro compacto](screenshots/config-tui-compact.png)
 
@@ -116,7 +116,7 @@ tela mostra a linha e o erro, e depois de salvar avisa se o erro continua.
   (o binário de verdade em `--script`; no alvo Windows roda sob o Wine no gate).
 - Goldens de renderização: `tests/golden_settings/<tela>_<LxA>.out` (100x30 e 60x18 para todas as telas; 80x27 e 60x24, os dois do letreiro de 3 linhas, para `main`, `light` e `file_error`): o quadro vira bytes VT, entra no
   `vt::Terminal` e o `snapshot()` é comparado. `UPDATE_GOLDEN=1 cargo test --bin rusty-config` reescreve; revise o diff à mão.
-- Modos de depuração: `rusty-config --config x.conf --demo themes --script "" --dump` (tela como texto), `--dump-vt` (bytes).
+- Modos de depuração: `rusty-config --config x.conf --demo themes --script "" --dump` (tela como texto), `--dump-vt` (bytes), `--shown-path <texto>` (caminho mostrado no título, usado nas capturas).
 
 ## Capturas de tela
 

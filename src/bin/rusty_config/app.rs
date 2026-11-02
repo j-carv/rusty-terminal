@@ -160,6 +160,8 @@ enum Next {
 pub struct App {
     pub store: Store,
     pub path: PathBuf,
+    /// Text shown in the header instead of `path` (for screenshots: `--shown-path`).
+    pub shown_path: Option<String>,
     pub cats: Vec<Category>,
     pub cat: usize,
     pub sel: usize,
@@ -183,6 +185,7 @@ impl App {
         App {
             store,
             path,
+            shown_path: None,
             cats,
             cat: 0,
             sel: 0,

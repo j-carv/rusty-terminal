@@ -8,7 +8,7 @@
 //! the block. Spaces, half blocks and quadrants are plain Unicode block elements: a terminal that
 //! draws them natively gets crisp edges, and a font fallback only loses a little sharpness.
 //!
-//! Two sizes share the shader: [`Size::Large`] (6 rows) and [`Size::Compact`] (3 rows). Below
+//! Two sizes share the shader: [`Size::Large`] (7 rows) and [`Size::Compact`] (3 rows). Below
 //! that the header falls back to plain text (see `view.rs`).
 
 use super::palette::Forge;
@@ -18,7 +18,8 @@ use rterm::core::config::Rgb;
 /// Which wordmark to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Size {
-    /// 39 x 6 cells: the full-detail lettering (10 sub-pixel rows, a blank one above and below).
+    /// 39 x 7 cells: the full-detail lettering (12 sub-pixel rows, a blank one above and an ember
+    /// glow row below).
     Large,
     /// 24 x 3 cells: the same lettering at half the height, for short or narrow windows.
     Compact,
@@ -28,7 +29,7 @@ impl Size {
     /// Height in cells.
     pub fn rows(self) -> usize {
         match self {
-            Size::Large => 6,
+            Size::Large => 7,
             Size::Compact => 3,
         }
     }
@@ -53,12 +54,14 @@ impl Size {
 /// Sub-pixels between two letters.
 const GAP: usize = 2;
 
-/// R, U, S, T, Y: 14 x 10 sub-pixels each. Stems are 4 wide and bars 2 tall (16 screen pixels
-/// either way), outer corners are chamfered and the leg of the R kicks out a little.
-const LARGE: [[&str; 10]; 5] = [
+/// R, U, S, T, Y: 14 x 12 sub-pixels each. Stems are 4 wide and bars 2 tall (16 screen pixels
+/// either way). Outer corners are chamfered, the T and Y stand on forged feet, the T has drop
+/// serifs and the leg of the R kicks out. `o` is a lit sub-pixel with a rivet.
+const LARGE: [[&str; 12]; 5] = [
     [
         ".###########..",
-        "##############",
+        "##o###########",
+        "####......####",
         "####......####",
         "####......####",
         "##############",
@@ -66,9 +69,12 @@ const LARGE: [[&str; 10]; 5] = [
         "####....####..",
         "####....####..",
         "####.....####.",
+        "####.....####.",
         "####......####",
     ],
     [
+        "#####....#####",
+        "#o##......##o#",
         "####......####",
         "####......####",
         "####......####",
@@ -82,31 +88,35 @@ const LARGE: [[&str; 10]; 5] = [
     ],
     [
         ".############.",
-        "##############",
+        "##o###########",
+        "####..........",
         "####..........",
         "####..........",
         ".############.",
         "..############",
         "..........####",
         "..........####",
+        "..........####",
         "##############",
         ".############.",
     ],
     [
-        "##############",
-        "##############",
+        ".############.",
+        "#o##########o#",
+        "###..####..###",
+        "##...####...##",
         ".....####.....",
         ".....####.....",
         ".....####.....",
         ".....####.....",
         ".....####.....",
         ".....####.....",
-        ".....####.....",
-        ".....####.....",
+        "....######....",
+        "...########...",
     ],
     [
         "####......####",
-        "####......####",
+        "#o##......##o#",
         ".####....####.",
         "..####..####..",
         "...########...",
@@ -115,6 +125,8 @@ const LARGE: [[&str; 10]; 5] = [
         ".....####.....",
         ".....####.....",
         ".....####.....",
+        "....######....",
+        "...########...",
     ],
 ];
 
@@ -137,8 +149,8 @@ const COMPACT: [[&str; 6]; 5] = [
     ],
 ];
 
-/// The lit sub-pixels of the whole word, row by row.
-fn mask(size: Size) -> Vec<Vec<bool>> {
+/// The lit sub-pixels of the whole word, row by row: 0 = page, 1 = metal, 2 = a rivet.
+fn mask(size: Size) -> Vec<Vec<u8>> {
     let letters: Vec<Vec<&str>> = match size {
         Size::Large => LARGE.iter().map(|l| l.to_vec()).collect(),
         Size::Compact => COMPACT.iter().map(|l| l.to_vec()).collect(),
@@ -149,9 +161,13 @@ fn mask(size: Size) -> Vec<Vec<bool>> {
             let mut row = Vec::new();
             for (i, letter) in letters.iter().enumerate() {
                 if i > 0 {
-                    row.extend(std::iter::repeat_n(false, GAP));
+                    row.extend(std::iter::repeat_n(0, GAP));
                 }
-                row.extend(letter[y].bytes().map(|b| b == b'#'));
+                row.extend(letter[y].bytes().map(|b| match b {
+                    b'#' => 1,
+                    b'o' => 2,
+                    _ => 0,
+                }));
             }
             row
         })
@@ -185,24 +201,31 @@ fn ramp(stops: &[(i32, Rgb)], t: i32) -> Rgb {
 }
 
 /// The colour of every sub-pixel: `None` where the background shows through.
-fn shade(mask: &[Vec<bool>], forge: &Forge) -> Vec<Vec<Option<Rgb>>> {
+fn shade(mask: &[Vec<u8>], forge: &Forge) -> Vec<Vec<Option<Rgb>>> {
     let (h, w) = (mask.len(), mask[0].len());
     let lit = |x: isize, y: isize| {
-        x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && mask[y as usize][x as usize]
+        x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && mask[y as usize][x as usize] > 0
     };
     let mut out = vec![vec![None; w]; h];
     for (y, row) in out.iter_mut().enumerate() {
         for (x, px) in row.iter_mut().enumerate() {
-            if !mask[y][x] {
+            if mask[y][x] == 0 {
                 continue;
             }
             let (xi, yi) = (x as isize, y as isize);
             let noise = hash(x, y);
             let t = (y * 100 / (h - 1)) as i32;
             let jitter = (noise >> 4) as i32 % 9 - 4;
-            let body = ramp(&forge.stops, (t + jitter).clamp(0, 100));
+            let mut body = ramp(&forge.stops, (t + jitter).clamp(0, 100));
             let (up, down) = (lit(xi, yi - 1), lit(xi, yi + 1));
             let (left, right) = (lit(xi - 1, yi), lit(xi + 1, yi));
+            if up && down && left && right {
+                // The molten core: the middle of a stroke runs hotter than its edges.
+                let depth = (1..=3).take_while(|&k| lit(xi - k, yi)).count();
+                let depth = depth.min((1..=3).take_while(|&k| lit(xi + k, yi)).count()) as i32;
+                let core = 10 + 5 * depth.min(2);
+                body = mix(body, forge.hot, core * (30 + 70 * t / 100) / 100);
+            }
             // Cold steel catches a bluish light, the hot part a warm one.
             let cold = (100 - t * 24 / 10).max(0);
             let light = mix(forge.hi, forge.cool_hi, cold);
@@ -222,6 +245,10 @@ fn shade(mask: &[Vec<bool>], forge: &Forge) -> Vec<Vec<Option<Rgb>>> {
                 c = mix(body, forge.lo, 52);
             } else if !right {
                 c = mix(body, forge.lo, 36);
+            } else if mask[y][x] == 2 {
+                c = mix(c, forge.lo, 55); // a rivet
+            } else if (x > 0 && mask[y][x - 1] == 2) || (y > 0 && mask[y - 1][x] == 2) {
+                c = mix(c, light, 30); // the lit rim of the rivet before it
             } else if up && left && t < 70 && noise.is_multiple_of(13) {
                 c = mix(c, forge.lo, 30); // a rust pit
             } else if up && left && noise % 29 == 1 {
@@ -317,6 +344,25 @@ fn encode_cell(block: [Option<Rgb>; 4], bg: Rgb) -> Option<Glyph> {
     }
 }
 
+/// A dim ember halo in the last row, under every lit sub-pixel above it and a little to each side.
+fn glow(px: &mut [Vec<Option<Rgb>>], forge: &Forge, bg: Rgb) {
+    let (h, w) = (px.len(), px[0].len());
+    let y = h - 1;
+    let lit = |x: isize| x >= 0 && (x as usize) < w && px[y - 1][x as usize].is_some();
+    let halo: Vec<(usize, Rgb)> = (0..w)
+        .filter(|&x| px[y][x].is_none())
+        .filter_map(|x| {
+            let x = x as isize;
+            let s =
+                100 * i32::from(lit(x)) + 45 * i32::from(lit(x - 1)) + 45 * i32::from(lit(x + 1));
+            (s > 0).then(|| (x as usize, mix(bg, forge.glow, (s * 15 / 100).min(22))))
+        })
+        .collect();
+    for (x, c) in halo {
+        px[y][x] = Some(c);
+    }
+}
+
 /// The cells of the wordmark, row by row: `None` where nothing is drawn.
 pub fn cells(size: Size, forge: &Forge, bg: Rgb) -> Vec<Vec<Option<Glyph>>> {
     let mut px = shade(&mask(size), forge);
@@ -325,6 +371,9 @@ pub fn cells(size: Size, forge: &Forge, bg: Rgb) -> Vec<Vec<Option<Glyph>>> {
     for _ in 0..size.pad() {
         px.insert(0, vec![None; width]);
         px.push(vec![None; width]);
+    }
+    if size.pad() > 0 {
+        glow(&mut px, forge, bg);
     }
     (0..px.len() / 2)
         .map(|cy| {
@@ -365,6 +414,7 @@ mod tests {
     #[test]
     fn letters_are_rectangular_and_the_word_fits_its_size() {
         for letter in LARGE {
+            assert_eq!(letter.len(), 12);
             assert!(letter.iter().all(|r| r.len() == 14), "{letter:?}");
         }
         for letter in COMPACT {
@@ -383,7 +433,9 @@ mod tests {
     fn the_word_is_five_separated_letters() {
         for size in [Size::Large, Size::Compact] {
             let m = mask(size);
-            let columns: Vec<bool> = (0..m[0].len()).map(|x| m.iter().any(|r| r[x])).collect();
+            let columns: Vec<bool> = (0..m[0].len())
+                .map(|x| m.iter().any(|r| r[x] > 0))
+                .collect();
             let runs =
                 columns.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(columns[0]);
             assert_eq!(runs, 5, "{size:?}");
@@ -430,7 +482,7 @@ mod tests {
     fn the_bottom_lip_glows_hotter_than_the_cold_top() {
         for ui in both() {
             let px = shade(&mask(Size::Large), &ui.forge);
-            let hot = luminance(px[9][1].unwrap());
+            let hot = luminance(px[11][1].unwrap());
             let cold = luminance(px[1][1].unwrap());
             // Dark: steel (cold) is darker than the glowing lip; light: the same, against paper.
             assert!(hot > cold, "{hot} {cold}");

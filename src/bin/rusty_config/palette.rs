@@ -43,6 +43,9 @@ pub struct Forge {
     pub lo: Rgb,
     /// The glowing lower lip of the letters.
     pub lip: Rgb,
+    /// The molten core of the strokes and the colour of the ember halo under the letters.
+    pub hot: Rgb,
+    pub glow: Rgb,
 }
 
 const fn px(r: u8, g: u8, b: u8) -> Rgb {
@@ -64,6 +67,8 @@ const FORGE_DARK: Forge = Forge {
     cool_hi: px(0xDC, 0xE6, 0xF5),
     lo: px(0x1A, 0x0A, 0x06),
     lip: px(0xFF, 0xF1, 0xDC),
+    hot: px(0xFF, 0xD9, 0xA0),
+    glow: px(0xE8, 0x74, 0x3B),
 };
 
 /// The same piece on paper: darker metal, deeper orange and an amber lip that stays visible.
@@ -80,6 +85,8 @@ const FORGE_LIGHT: Forge = Forge {
     cool_hi: px(0x9F, 0xB0, 0xC8),
     lo: px(0x1E, 0x0C, 0x07),
     lip: px(0xF7, 0xA5, 0x40),
+    hot: px(0xF6, 0xB0, 0x50),
+    glow: px(0xE0, 0x70, 0x1F),
 };
 
 fn from(p: &Palette) -> Ui {

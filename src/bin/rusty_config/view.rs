@@ -91,7 +91,8 @@ impl Painter<'_> {
     fn header(&mut self) {
         let ui = self.ui;
         let r = self.layout.header;
-        let path = self.app.path.display().to_string();
+        let path =
+            (self.app.shown_path.clone()).unwrap_or_else(|| self.app.path.display().to_string());
         if let Some(size) = self.layout.wordmark {
             logo::paint(&mut self.buf, 2, r.y, size, &ui.forge, ui.bg);
             let x = 2 + size.cols() + 3;
@@ -147,9 +148,11 @@ impl Painter<'_> {
         // The whole box answers the wheel, even between items.
         self.hits.push(r, Hit::Category(self.app.cat));
         let count = self.app.cats.len();
-        let spaced = r.h >= 2 * count + 3;
+        // Two rows per item when they fit; with one row less than a full blank row of padding the
+        // first item sits right under the border (a 22-row box under the 7-row wordmark).
+        let spaced = r.h >= 2 * count + 2;
         let step = if spaced { 2 } else { 1 };
-        let top = r.y + if spaced { 2 } else { 1 };
+        let top = r.y + if r.h > 2 * count + 2 { 2 } else { 1 };
         for (i, cat) in self.app.cats.iter().enumerate() {
             let y = top + i * step;
             let item = Rect::new(r.x + 1, y, r.w - 2, 1);

@@ -136,6 +136,16 @@ fn golden_compact_wordmark_sizes() {
 }
 
 #[test]
+fn the_header_can_show_a_neutral_path_instead_of_the_real_one() {
+    let mut app = screen(SAMPLE, (100, 30), "");
+    app.shown_path = Some("C:\\Users\\dev\\AppData\\Roaming\\Rusty\\rusty.conf".into());
+    let frame = app.render();
+    let header: String = (0..7).map(|y| frame.row_text(y)).collect();
+    assert!(header.contains("C:\\Users\\dev\\AppData\\Roaming\\Rusty\\rusty.conf"));
+    assert!(!header.contains("rusty-config-ui-app"));
+}
+
+#[test]
 fn golden_toasts_and_file_errors() {
     let mut app = screen("[font]\nsize = 500\n", (100, 30), "");
     golden("file_error", &mut app);
@@ -534,7 +544,7 @@ fn click(app: &mut App, col: usize, row: usize) {
 fn clicking_categories_rows_and_toggles() {
     let mut app = screen("", (100, 30), "");
     app.render();
-    // Sidebar items sit two rows apart starting at row 8 (6-row wordmark above the panels).
+    // Sidebar items sit two rows apart starting at row 8 (7-row wordmark above the panels).
     click(&mut app, 8, 8 + 3 * 2);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
     // The second row is the Blink toggle: its value area toggles it.
