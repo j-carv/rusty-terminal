@@ -32,6 +32,12 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   (estilo Windows 11, abas na barra de título desenhada pelo próprio Rusty, botões de janela próprios, tema "Rusty Dark"
   com destaque laranja-ferrugem, padding, barra de rolagem fina sobreposta). **Mandar prints ao usuário a cada passo visual**
   (`docs/screenshots/ui-*.png`, enviados também no chat).
+- **Comandos Unix nativos** (pedido do usuário, sessão 2): binário multi-call próprio `rusty-utils` (workspace `utils/`,
+  zero crates, regex própria, testes diferenciais contra o GNU coreutils), instalado com hard links em
+  `%LOCALAPPDATA%\Programs\Rusty\bin`; nas sessões do Rusty o terminal prefixa o PATH e remove os aliases conflitantes
+  do PowerShell (`utils/shell/rusty-unix.ps1`). Ver `docs/UNIX.md` e a seção M13 do `PROGRESS.md`.
+- **Ícone**: original, remetendo a ferrugem/metal oxidado; proibido usar o logo da linguagem Rust (engrenagem com R) ou o
+  Ferris/caranguejo.
 - **Limite de uso:** se o limite de 5h estiver perto de 90%, parar tudo, atualizar este arquivo e
   entregar um resumo ao usuário para continuar em outra sessão.
 
@@ -54,14 +60,15 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
+- M12 parte A: ícone/manifesto/versão embutidos (`build/rsrc.rs`), `install.ps1`/`uninstall.ps1`, `.reg`, `docs/INSTALL.md`.
+  Falta no `src/`: flag `--cwd` (menu de contexto) e `LoadIconW` na classe da janela (linhas propostas no relatório do M12 A).
 - M4.7/M4.8: `scripts/demo/check-keys.sh` (keyecho + injetor `SendInput`, 134 casos, fora do `verify.sh`), prints
   `m4-keyecho.png`/`m4-cmd-history.png`, diagnóstico `RTERM_INPUT_LOG=1`. **M4 concluído; milestone atual = M5.**
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M12 parte A** (Sonnet `high`): ícone + manifesto (DPI v2, UTF-8) + versão embutidos por um `.rsrc` COFF gerado no
-  `build.rs` (sem crates nem windres/rc), scripts `install.ps1`/`uninstall.ps1` (menu de contexto do Explorer, atalho
-  `.lnk` escrito à mão sem COM), `docs/INSTALL.md`. Display 107.
+- **M12.4 ícone novo** (Sonnet `high`, continuação do M12 A): ícone original de metal oxidado com `>_`, 3 variantes. Display 107.
+- **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
 - **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
   Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
   one-shot, focus events, print `m5-selection.png`. Display 106.
