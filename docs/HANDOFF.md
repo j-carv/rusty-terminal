@@ -103,6 +103,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   ordenado no lugar de `HashMap`, `with_pane` sem genéricos, `opt-level = "s"` com laços quentes escritos à mão (SWAR
   `ascii_run_len`, preenchimento de 4 células, `lz_compress` com mesma saída). Vazão: ASCII −2% (borda), SGR +7%,
   Unicode +9%, TUI +10%. `rusty-utils.exe` 983 KB. Fallback documentado: `opt-level = 2` (+116 KB, +3–8% de vazão).
+- **M12 robustez (estresse)**: `tests/stress_core.rs` (28) e `tests/stress_window.rs` (14, Wine), `scripts/stress.sh`
+  (`RTERM_STRESS_FULL=1` = tamanhos cheios). Núcleo: 5 bugs corrigidos (tabela de hyperlinks cheia para sempre, URI OSC 8
+  sem limite, ST em UTF-8 `C2 9C`, OSC de `;`, `set_limit` do scrollback). Plataforma: 2 testes `#[ignore = "BUG: ..."]`
+  — `WM_DPICHANGED` com `lParam = 0` derruba a janela; colar 5 MB bloqueia a thread da UI (precisa de thread escritora
+  por sessão). Release sob flood de 30 s: 84 MiB/s, ping p95 4,2 ms, privada 11,3 MB estável. Gate agora ~9 min.
 - **M10b (fallback de fonte)**: `core/fallback.rs` + `platform/fonts.rs`; caractere ausente (`GetGlyphIndicesW`) → lista
   `[font] fallback` → Nerd Fonts (PUA) → cadeia por script (Segoe UI Symbol, Fluent/MDL2, Segoe UI Emoji monocromático,
   Yu Gothic/YaHei/Malgun/MS Gothic…); fonte criada sob demanda, glifo ajustado e recortado na célula; `.exe` 940 KB (aviso
@@ -164,8 +169,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M12 robustez** (Sonnet `high`): testes de estresse (núcleo e janela sob Wine), objetos GDI/USER, bugs do núcleo
-  corrigidos; bugs da plataforma ficam como testes `#[ignore = "BUG: ..."]` no relatório. Display 108.
 - **M11 parte B** (Sonnet `high`): desempenho da janela — startup até 1º frame (< 50 ms, `RTERM_STARTUP_LOG`), latência
   tecla→pixel, `type` de 100 MB ponta a ponta sem congelar (fatias de tempo, backpressure), vazão do GDI, CPU ociosa,
   linha M11B no `BENCHMARKS.md`. Display 109.
