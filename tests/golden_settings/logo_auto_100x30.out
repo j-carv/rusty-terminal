@@ -1,0 +1,342 @@
+size 100x30
+cursor 0,2
+--- text
+
+
+
+                                            Settings
+                                            ~/.config/rusty/rusty.conf
+
+
+ ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/7 ─╮
+ │  ◐ Theme & colors    │ │                                                                       │
+ │                      │ │▌   Columns                            ━━●─────────────  120 cols      │
+ │  ▦ ANSI palette      │ │                                                                       │
+ │                      │ │    Rows                               ━●──────────────  30 rows       │
+ │  A Font           ◆1 │ │                                                                       │
+ │                      │ │    Padding                            ━●──────────────  8 px          │
+ │  ▮ Cursor         ◆1 │ │                                                                       │
+ │                      │ │    Icon                                Rusted iron   Forged iron      │
+ │▌ ▢ Window            │ │                                                                       │
+ │                      │ │    Inline images                      ━━●  On                         │
+ │  ↕ Scrolling         │ │                                                                       │
+ │                      │ │    Image memory                       ━━●─────────────  32 MB         │
+ │  ↗ Mouse & selection │ │                                                                       │
+ │                      │ │    Header logo                         Auto   Image   Text            │
+ │  ▣ Clipboard         │ │                                                                       │
+ │                      │ │                                                                       │
+ │  ◇ Shortcuts      ◆1 │ │                                                                       │
+ │                      │ │                                                                       │
+ │  › Shell             │ ├───────────────────────────────────────────────────────────────────────┤
+ │                      │ │ Initial window width in columns (10 to 1000).                         │
+ ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
+                                                                                            ? help
+--- attrs
+r0 c0-99 fg=#16181d bg=#16181d
+r1 c0-99 fg=#16181d bg=#16181d
+r2 c0-99 fg=#16181d bg=#16181d
+r3 c0-43 fg=#16181d bg=#16181d
+r3 c44-51 fg=#d7dae0 bg=#16181d bold
+r3 c52-99 fg=#16181d bg=#16181d
+r4 c0-43 fg=#16181d bg=#16181d
+r4 c44-69 fg=#8b93a1 bg=#16181d
+r4 c70-99 fg=#16181d bg=#16181d
+r5 c0-99 fg=#16181d bg=#16181d
+r6 c0-99 fg=#16181d bg=#16181d
+r7 c0 fg=#16181d bg=#16181d
+r7 c1-24 fg=#2a2f38 bg=#0f1115
+r7 c25 fg=#16181d bg=#16181d
+r7 c26-28 fg=#e8743b bg=#0f1115
+r7 c29-34 fg=#d7dae0 bg=#0f1115 bold
+r7 c35-91 fg=#e8743b bg=#0f1115
+r7 c92-96 fg=#8b93a1 bg=#0f1115
+r7 c97-98 fg=#e8743b bg=#0f1115
+r7 c99 fg=#16181d bg=#16181d
+r8 c0 fg=#16181d bg=#16181d
+r8 c1 fg=#2a2f38 bg=#0f1115
+r8 c2-3 fg=#0f1115 bg=#0f1115
+r8 c4 fg=#8b93a1 bg=#0f1115
+r8 c5 fg=#0f1115 bg=#0f1115
+r8 c6-19 fg=#8b93a1 bg=#0f1115
+r8 c20-23 fg=#0f1115 bg=#0f1115
+r8 c24 fg=#2a2f38 bg=#0f1115
+r8 c25 fg=#16181d bg=#16181d
+r8 c26 fg=#e8743b bg=#0f1115
+r8 c27-97 fg=#0f1115 bg=#0f1115
+r8 c98 fg=#e8743b bg=#0f1115
+r8 c99 fg=#16181d bg=#16181d
+r9 c0 fg=#16181d bg=#16181d
+r9 c1 fg=#2a2f38 bg=#0f1115
+r9 c2-23 fg=#0f1115 bg=#0f1115
+r9 c24 fg=#2a2f38 bg=#0f1115
+r9 c25 fg=#16181d bg=#16181d
+r9 c26 fg=#e8743b bg=#0f1115
+r9 c27 fg=#e8743b bg=#5f3828
+r9 c28-30 fg=#0f1115 bg=#5f3828
+r9 c31-37 fg=#d7dae0 bg=#5f3828 bold
+r9 c38-65 fg=#0f1115 bg=#5f3828
+r9 c66-67 fg=#e8743b bg=#5f3828
+r9 c68 fg=#e8743b bg=#5f3828 bold
+r9 c69-81 fg=#6f5853 bg=#5f3828
+r9 c82-83 fg=#0f1115 bg=#5f3828
+r9 c84-91 fg=#d7dae0 bg=#5f3828 bold
+r9 c92-97 fg=#0f1115 bg=#5f3828
+r9 c98 fg=#e8743b bg=#0f1115
+r9 c99 fg=#16181d bg=#16181d
+r10 c0 fg=#16181d bg=#16181d
+r10 c1 fg=#2a2f38 bg=#0f1115
+r10 c2-3 fg=#0f1115 bg=#0f1115
+r10 c4 fg=#8b93a1 bg=#0f1115
+r10 c5 fg=#0f1115 bg=#0f1115
+r10 c6-17 fg=#8b93a1 bg=#0f1115
+r10 c18-23 fg=#0f1115 bg=#0f1115
+r10 c24 fg=#2a2f38 bg=#0f1115
+r10 c25 fg=#16181d bg=#16181d
+r10 c26 fg=#e8743b bg=#0f1115
+r10 c27-97 fg=#0f1115 bg=#0f1115
+r10 c98 fg=#e8743b bg=#0f1115
+r10 c99 fg=#16181d bg=#16181d
+r11 c0 fg=#16181d bg=#16181d
+r11 c1 fg=#2a2f38 bg=#0f1115
+r11 c2-23 fg=#0f1115 bg=#0f1115
+r11 c24 fg=#2a2f38 bg=#0f1115
+r11 c25 fg=#16181d bg=#16181d
+r11 c26 fg=#e8743b bg=#0f1115
+r11 c27-30 fg=#0f1115 bg=#0f1115
+r11 c31-34 fg=#d7dae0 bg=#0f1115
+r11 c35-65 fg=#0f1115 bg=#0f1115
+r11 c66 fg=#e8743b bg=#0f1115
+r11 c67 fg=#e8743b bg=#0f1115 bold
+r11 c68-81 fg=#3b3f46 bg=#0f1115
+r11 c82-83 fg=#0f1115 bg=#0f1115
+r11 c84-90 fg=#d7dae0 bg=#0f1115 bold
+r11 c91-97 fg=#0f1115 bg=#0f1115
+r11 c98 fg=#e8743b bg=#0f1115
+r11 c99 fg=#16181d bg=#16181d
+r12 c0 fg=#16181d bg=#16181d
+r12 c1 fg=#2a2f38 bg=#0f1115
+r12 c2-3 fg=#0f1115 bg=#0f1115
+r12 c4 fg=#8b93a1 bg=#0f1115
+r12 c5 fg=#0f1115 bg=#0f1115
+r12 c6-9 fg=#8b93a1 bg=#0f1115
+r12 c10-20 fg=#0f1115 bg=#0f1115
+r12 c21-22 fg=#e8743b bg=#0f1115
+r12 c23 fg=#0f1115 bg=#0f1115
+r12 c24 fg=#2a2f38 bg=#0f1115
+r12 c25 fg=#16181d bg=#16181d
+r12 c26 fg=#e8743b bg=#0f1115
+r12 c27-97 fg=#0f1115 bg=#0f1115
+r12 c98 fg=#e8743b bg=#0f1115
+r12 c99 fg=#16181d bg=#16181d
+r13 c0 fg=#16181d bg=#16181d
+r13 c1 fg=#2a2f38 bg=#0f1115
+r13 c2-23 fg=#0f1115 bg=#0f1115
+r13 c24 fg=#2a2f38 bg=#0f1115
+r13 c25 fg=#16181d bg=#16181d
+r13 c26 fg=#e8743b bg=#0f1115
+r13 c27-30 fg=#0f1115 bg=#0f1115
+r13 c31-37 fg=#d7dae0 bg=#0f1115
+r13 c38-65 fg=#0f1115 bg=#0f1115
+r13 c66 fg=#e8743b bg=#0f1115
+r13 c67 fg=#e8743b bg=#0f1115 bold
+r13 c68-81 fg=#3b3f46 bg=#0f1115
+r13 c82-83 fg=#0f1115 bg=#0f1115
+r13 c84-87 fg=#d7dae0 bg=#0f1115 bold
+r13 c88-97 fg=#0f1115 bg=#0f1115
+r13 c98 fg=#e8743b bg=#0f1115
+r13 c99 fg=#16181d bg=#16181d
+r14 c0 fg=#16181d bg=#16181d
+r14 c1 fg=#2a2f38 bg=#0f1115
+r14 c2-3 fg=#0f1115 bg=#0f1115
+r14 c4 fg=#8b93a1 bg=#0f1115
+r14 c5 fg=#0f1115 bg=#0f1115
+r14 c6-11 fg=#8b93a1 bg=#0f1115
+r14 c12-20 fg=#0f1115 bg=#0f1115
+r14 c21-22 fg=#e8743b bg=#0f1115
+r14 c23 fg=#0f1115 bg=#0f1115
+r14 c24 fg=#2a2f38 bg=#0f1115
+r14 c25 fg=#16181d bg=#16181d
+r14 c26 fg=#e8743b bg=#0f1115
+r14 c27-97 fg=#0f1115 bg=#0f1115
+r14 c98 fg=#e8743b bg=#0f1115
+r14 c99 fg=#16181d bg=#16181d
+r15 c0 fg=#16181d bg=#16181d
+r15 c1 fg=#2a2f38 bg=#0f1115
+r15 c2-23 fg=#0f1115 bg=#0f1115
+r15 c24 fg=#2a2f38 bg=#0f1115
+r15 c25 fg=#16181d bg=#16181d
+r15 c26 fg=#e8743b bg=#0f1115
+r15 c27-30 fg=#0f1115 bg=#0f1115
+r15 c31-34 fg=#d7dae0 bg=#0f1115
+r15 c35-65 fg=#0f1115 bg=#0f1115
+r15 c66-78 fg=#16181d bg=#e8743b bold
+r15 c79 fg=#0f1115 bg=#0f1115
+r15 c80-92 fg=#8b93a1 bg=#27292d
+r15 c93-97 fg=#0f1115 bg=#0f1115
+r15 c98 fg=#e8743b bg=#0f1115
+r15 c99 fg=#16181d bg=#16181d
+r16 c0 fg=#16181d bg=#16181d
+r16 c1 fg=#2a2f38 bg=#0f1115
+r16 c2 fg=#e8743b bg=#1f232a
+r16 c3 fg=#0f1115 bg=#1f232a
+r16 c4 fg=#e8743b bg=#1f232a
+r16 c5 fg=#0f1115 bg=#1f232a
+r16 c6-11 fg=#d7dae0 bg=#1f232a bold
+r16 c12-23 fg=#0f1115 bg=#1f232a
+r16 c24 fg=#2a2f38 bg=#0f1115
+r16 c25 fg=#16181d bg=#16181d
+r16 c26 fg=#e8743b bg=#0f1115
+r16 c27-97 fg=#0f1115 bg=#0f1115
+r16 c98 fg=#e8743b bg=#0f1115
+r16 c99 fg=#16181d bg=#16181d
+r17 c0 fg=#16181d bg=#16181d
+r17 c1 fg=#2a2f38 bg=#0f1115
+r17 c2-23 fg=#0f1115 bg=#0f1115
+r17 c24 fg=#2a2f38 bg=#0f1115
+r17 c25 fg=#16181d bg=#16181d
+r17 c26 fg=#e8743b bg=#0f1115
+r17 c27-30 fg=#0f1115 bg=#0f1115
+r17 c31-43 fg=#d7dae0 bg=#0f1115
+r17 c44-65 fg=#0f1115 bg=#0f1115
+r17 c66-68 fg=#e8743b bg=#0f1115 bold
+r17 c69-70 fg=#0f1115 bg=#0f1115
+r17 c71-72 fg=#d7dae0 bg=#0f1115
+r17 c73-97 fg=#0f1115 bg=#0f1115
+r17 c98 fg=#e8743b bg=#0f1115
+r17 c99 fg=#16181d bg=#16181d
+r18 c0 fg=#16181d bg=#16181d
+r18 c1 fg=#2a2f38 bg=#0f1115
+r18 c2-3 fg=#0f1115 bg=#0f1115
+r18 c4 fg=#8b93a1 bg=#0f1115
+r18 c5 fg=#0f1115 bg=#0f1115
+r18 c6-14 fg=#8b93a1 bg=#0f1115
+r18 c15-23 fg=#0f1115 bg=#0f1115
+r18 c24 fg=#2a2f38 bg=#0f1115
+r18 c25 fg=#16181d bg=#16181d
+r18 c26 fg=#e8743b bg=#0f1115
+r18 c27-97 fg=#0f1115 bg=#0f1115
+r18 c98 fg=#e8743b bg=#0f1115
+r18 c99 fg=#16181d bg=#16181d
+r19 c0 fg=#16181d bg=#16181d
+r19 c1 fg=#2a2f38 bg=#0f1115
+r19 c2-23 fg=#0f1115 bg=#0f1115
+r19 c24 fg=#2a2f38 bg=#0f1115
+r19 c25 fg=#16181d bg=#16181d
+r19 c26 fg=#e8743b bg=#0f1115
+r19 c27-30 fg=#0f1115 bg=#0f1115
+r19 c31-42 fg=#d7dae0 bg=#0f1115
+r19 c43-65 fg=#0f1115 bg=#0f1115
+r19 c66-67 fg=#e8743b bg=#0f1115
+r19 c68 fg=#e8743b bg=#0f1115 bold
+r19 c69-81 fg=#3b3f46 bg=#0f1115
+r19 c82-83 fg=#0f1115 bg=#0f1115
+r19 c84-88 fg=#d7dae0 bg=#0f1115 bold
+r19 c89-97 fg=#0f1115 bg=#0f1115
+r19 c98 fg=#e8743b bg=#0f1115
+r19 c99 fg=#16181d bg=#16181d
+r20 c0 fg=#16181d bg=#16181d
+r20 c1 fg=#2a2f38 bg=#0f1115
+r20 c2-3 fg=#0f1115 bg=#0f1115
+r20 c4 fg=#8b93a1 bg=#0f1115
+r20 c5 fg=#0f1115 bg=#0f1115
+r20 c6-22 fg=#8b93a1 bg=#0f1115
+r20 c23 fg=#0f1115 bg=#0f1115
+r20 c24 fg=#2a2f38 bg=#0f1115
+r20 c25 fg=#16181d bg=#16181d
+r20 c26 fg=#e8743b bg=#0f1115
+r20 c27-97 fg=#0f1115 bg=#0f1115
+r20 c98 fg=#e8743b bg=#0f1115
+r20 c99 fg=#16181d bg=#16181d
+r21 c0 fg=#16181d bg=#16181d
+r21 c1 fg=#2a2f38 bg=#0f1115
+r21 c2-23 fg=#0f1115 bg=#0f1115
+r21 c24 fg=#2a2f38 bg=#0f1115
+r21 c25 fg=#16181d bg=#16181d
+r21 c26 fg=#e8743b bg=#0f1115
+r21 c27-30 fg=#0f1115 bg=#0f1115
+r21 c31-41 fg=#d7dae0 bg=#0f1115
+r21 c42-65 fg=#0f1115 bg=#0f1115
+r21 c66-71 fg=#16181d bg=#e8743b bold
+r21 c72 fg=#0f1115 bg=#0f1115
+r21 c73-79 fg=#8b93a1 bg=#27292d
+r21 c80 fg=#0f1115 bg=#0f1115
+r21 c81-86 fg=#8b93a1 bg=#27292d
+r21 c87-97 fg=#0f1115 bg=#0f1115
+r21 c98 fg=#e8743b bg=#0f1115
+r21 c99 fg=#16181d bg=#16181d
+r22 c0 fg=#16181d bg=#16181d
+r22 c1 fg=#2a2f38 bg=#0f1115
+r22 c2-3 fg=#0f1115 bg=#0f1115
+r22 c4 fg=#8b93a1 bg=#0f1115
+r22 c5 fg=#0f1115 bg=#0f1115
+r22 c6-14 fg=#8b93a1 bg=#0f1115
+r22 c15-23 fg=#0f1115 bg=#0f1115
+r22 c24 fg=#2a2f38 bg=#0f1115
+r22 c25 fg=#16181d bg=#16181d
+r22 c26 fg=#e8743b bg=#0f1115
+r22 c27-97 fg=#0f1115 bg=#0f1115
+r22 c98 fg=#e8743b bg=#0f1115
+r22 c99 fg=#16181d bg=#16181d
+r23 c0 fg=#16181d bg=#16181d
+r23 c1 fg=#2a2f38 bg=#0f1115
+r23 c2-23 fg=#0f1115 bg=#0f1115
+r23 c24 fg=#2a2f38 bg=#0f1115
+r23 c25 fg=#16181d bg=#16181d
+r23 c26 fg=#e8743b bg=#0f1115
+r23 c27-97 fg=#0f1115 bg=#0f1115
+r23 c98 fg=#e8743b bg=#0f1115
+r23 c99 fg=#16181d bg=#16181d
+r24 c0 fg=#16181d bg=#16181d
+r24 c1 fg=#2a2f38 bg=#0f1115
+r24 c2-3 fg=#0f1115 bg=#0f1115
+r24 c4 fg=#8b93a1 bg=#0f1115
+r24 c5 fg=#0f1115 bg=#0f1115
+r24 c6-14 fg=#8b93a1 bg=#0f1115
+r24 c15-20 fg=#0f1115 bg=#0f1115
+r24 c21-22 fg=#e8743b bg=#0f1115
+r24 c23 fg=#0f1115 bg=#0f1115
+r24 c24 fg=#2a2f38 bg=#0f1115
+r24 c25 fg=#16181d bg=#16181d
+r24 c26 fg=#e8743b bg=#0f1115
+r24 c27-97 fg=#0f1115 bg=#0f1115
+r24 c98 fg=#e8743b bg=#0f1115
+r24 c99 fg=#16181d bg=#16181d
+r25 c0 fg=#16181d bg=#16181d
+r25 c1 fg=#2a2f38 bg=#0f1115
+r25 c2-23 fg=#0f1115 bg=#0f1115
+r25 c24 fg=#2a2f38 bg=#0f1115
+r25 c25 fg=#16181d bg=#16181d
+r25 c26 fg=#e8743b bg=#0f1115
+r25 c27-97 fg=#0f1115 bg=#0f1115
+r25 c98 fg=#e8743b bg=#0f1115
+r25 c99 fg=#16181d bg=#16181d
+r26 c0 fg=#16181d bg=#16181d
+r26 c1 fg=#2a2f38 bg=#0f1115
+r26 c2-3 fg=#0f1115 bg=#0f1115
+r26 c4 fg=#8b93a1 bg=#0f1115
+r26 c5 fg=#0f1115 bg=#0f1115
+r26 c6-10 fg=#8b93a1 bg=#0f1115
+r26 c11-23 fg=#0f1115 bg=#0f1115
+r26 c24 fg=#2a2f38 bg=#0f1115
+r26 c25 fg=#16181d bg=#16181d
+r26 c26-98 fg=#2a2f38 bg=#0f1115
+r26 c99 fg=#16181d bg=#16181d
+r27 c0 fg=#16181d bg=#16181d
+r27 c1 fg=#2a2f38 bg=#0f1115
+r27 c2-23 fg=#0f1115 bg=#0f1115
+r27 c24 fg=#2a2f38 bg=#0f1115
+r27 c25 fg=#16181d bg=#16181d
+r27 c26 fg=#e8743b bg=#0f1115
+r27 c27 fg=#0f1115 bg=#0f1115
+r27 c28-72 fg=#8b93a1 bg=#0f1115
+r27 c73-97 fg=#0f1115 bg=#0f1115
+r27 c98 fg=#e8743b bg=#0f1115
+r27 c99 fg=#16181d bg=#16181d
+r28 c0 fg=#16181d bg=#16181d
+r28 c1-24 fg=#2a2f38 bg=#0f1115
+r28 c25 fg=#16181d bg=#16181d
+r28 c26-98 fg=#e8743b bg=#0f1115
+r28 c99 fg=#16181d bg=#16181d
+r29 c0-91 fg=#16181d bg=#16181d
+r29 c92-97 fg=#8b93a1 bg=#16181d
+r29 c98-99 fg=#16181d bg=#16181d

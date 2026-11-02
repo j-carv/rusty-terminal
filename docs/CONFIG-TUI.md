@@ -54,10 +54,21 @@ a mesma folha de ferro forjado, com chanfro, pátina e brasa). A imagem é envia
 (`a=t,f=100`, em pedaços) e colocada sobre as mesmas células do texto (`a=p,c=39,r=7`): o cabeçalho não cresce. O
 letreiro compacto (24x3) continua em texto.
 
-Quem decide: `--logo image|text` força; senão a variável `RUSTY_GRAPHICS` (o Rusty a define como `1` nas sessões que
-inicia, e `0` quando `[graphics] enabled = false`); se ela não existir, uma consulta kitty de 1 pixel, respondida antes
-do DA1, com espera de 250 ms. Sem imagem, o texto. Com um diálogo aberto a imagem sai (o cabeçalho fica em branco sob o
-escurecimento), porque o terminal não consegue escurecê-la.
+Quem decide: o `--logo auto|image|text` da linha de comando, se foi dado; senão a chave `[graphics] logo` do arquivo
+(padrão `auto`). A chave fica em `[graphics]`, e não em `[window]`, porque é da mesma família de `enabled` e `memory_mb`: o
+letreiro é uma imagem e depende dos mesmos sinais. Na TUI ela aparece como **Header logo** (categoria Window, uma escolha
+Auto / Image / Text, `Enter` cicla).
+
+- `auto`: a variável `RUSTY_GRAPHICS` (o Rusty a define como `1` nas sessões que inicia, e `0` quando
+  `[graphics] enabled = false`); se ela não existir, uma consulta kitty de 1 pixel, respondida antes do DA1, com espera de
+  250 ms. A consulta é feita uma vez e só quando o cabeçalho precisa dela (nunca em `text` ou `image`).
+- `image`: a imagem, sem consultar o terminal; com `RUSTY_GRAPHICS=0` (gráficos desligados no Rusty) vale o texto.
+- `text`: o texto, sem consultar o terminal e sem nenhum comando gráfico.
+
+Trocar o valor na TUI muda o cabeçalho na hora. A imagem sai com a remoção pelo id e volta com a colocação (os dados
+já enviados não são reenviados), sem sobra no terminal. Com `--logo` na linha de comando, o valor do arquivo não muda o
+cabeçalho (o flag vale mais, como manda a regra acima). Sem imagem, o texto. Com um diálogo aberto a imagem sai (o cabeçalho
+fica em branco sob o escurecimento), porque o terminal não consegue escurecê-la.
 
 ## Telas e controles
 
@@ -120,7 +131,7 @@ tela mostra a linha e o erro, e depois de salvar avisa se o erro continua.
 - `cargo test --lib settings`, `tests/settings_sync.rs` (esquema × `config.rs` × `config.example.ini`: padrões, faixas, opções,
   atalhos, temas), `src/bin/rusty_config/tests.rs` (fluxos de teclado e mouse, salvar/sair, goldens), `tests/settings_cli.rs`
   (o binário de verdade em `--script`; no alvo Windows roda sob o Wine no gate).
-- Goldens de renderização: `tests/golden_settings/<tela>_<LxA>.out` (100x30 e 60x18 para todas as telas; 80x27 e 60x24, os dois do letreiro de 3 linhas, para `main`, `light` e `file_error`): o quadro vira bytes VT, entra no
+- Goldens de renderização: `tests/golden_settings/<tela>_<LxA>.out` (100x30 e 60x18 para todas as telas; 80x27 e 60x24, os dois do letreiro de 3 linhas, para `main`, `light` e `file_error`; `logo_text`, `logo_image` e `logo_auto` a 100x30, a tela Window com cada modo do `[graphics] logo`): o quadro vira bytes VT, entra no
   `vt::Terminal` e o `snapshot()` é comparado. `UPDATE_GOLDEN=1 cargo test --bin rusty-config` reescreve; revise o diff à mão.
 - Modos de depuração: `rusty-config --config x.conf --demo themes --script "" --dump` (tela como texto), `--dump-vt` (bytes), `--shown-path <texto>` (caminho mostrado no título, usado nas capturas).
 

@@ -288,6 +288,17 @@ pub struct ShellIntegration {
     pub editor: String,
 }
 
+/// Which header wordmark `rusty-config` draws (`[graphics] logo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogoMode {
+    /// The picture when the terminal draws pictures, else text (default).
+    Auto,
+    /// The picture, unless `RUSTY_GRAPHICS` is 0 (graphics off in Rusty).
+    Image,
+    /// Text, without asking the terminal anything.
+    Text,
+}
+
 /// `[graphics]`: inline images (the kitty graphics protocol and sixel).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Graphics {
@@ -295,6 +306,8 @@ pub struct Graphics {
     pub enabled: bool,
     /// Decoded pixels one terminal keeps, in MiB (4 to 256); the oldest images go first.
     pub memory_mb: u32,
+    /// The header wordmark of `rusty-config`: picture, text, or picked by the terminal.
+    pub logo: LogoMode,
 }
 
 /// `[shell]`: program started in each new tab, and what the terminal prepares for it.
@@ -597,6 +610,7 @@ impl Default for Config {
             graphics: Graphics {
                 enabled: true,
                 memory_mb: 32,
+                logo: LogoMode::Auto,
             },
             profiles: Vec::new(),
         }
@@ -1348,6 +1362,18 @@ fn graphics_key(g: &mut Graphics, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "enabled" => g.enabled = want_bool(v)?,
         "memory_mb" => g.memory_mb = want_int(v, 4, 256)?,
+        "logo" => {
+            g.logo = match want_text(v)?.as_str() {
+                "auto" => LogoMode::Auto,
+                "image" => LogoMode::Image,
+                "text" => LogoMode::Text,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                        "unknown logo `{other}`, expected auto, image or text"
+                    )))
+                }
+            }
+        }
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1973,6 +1999,39 @@ title = "PS 7"
             .message
             .contains("out of range 4..=256"));
         assert!(first_error("[graphics]\nenabled = maybe\n")
+            .message
+            .contains("expected"));
+    }
+
+    #[test]
+    fn graphics_logo_is_auto_image_or_text() {
+        assert_eq!(Config::default().graphics.logo, LogoMode::Auto);
+        assert_eq!(
+            ok("[graphics]\nlogo = auto\n").graphics.logo,
+            LogoMode::Auto
+        );
+        assert_eq!(
+            ok("[graphics]\nlogo = image\n").graphics.logo,
+            LogoMode::Image
+        );
+        assert_eq!(
+            ok("[graphics]\nlogo = text\n").graphics.logo,
+            LogoMode::Text
+        );
+        // Only the word matters; the other graphics keys keep their values.
+        let cfg = ok("[graphics]\nlogo = text\nmemory_mb = 8\n");
+        assert_eq!(
+            (cfg.graphics.logo, cfg.graphics.memory_mb),
+            (LogoMode::Text, 8)
+        );
+        let err = first_error("[graphics]\nlogo = wavy\n");
+        assert!(
+            err.message.contains("unknown logo `wavy`"),
+            "{}",
+            err.message
+        );
+        assert!(err.message.contains("expected auto, image or text"));
+        assert!(first_error("[graphics]\nlogo = 1\n")
             .message
             .contains("expected"));
     }

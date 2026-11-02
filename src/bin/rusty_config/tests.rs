@@ -9,6 +9,7 @@ use super::app::{App, Mode};
 use super::event::{Button, Event, MouseEvent, MouseKind};
 use super::screen::{Buffer, Presenter, Rect};
 use super::script;
+use rterm::core::config::LogoMode;
 use rterm::core::settings::schema::{Setting, SETTINGS};
 use rterm::core::settings::Store;
 use rterm::core::vt::Terminal;
@@ -118,6 +119,23 @@ fn golden_screens_at_both_sizes() {
             golden(name, &mut app);
         }
     }
+}
+
+/// The header wordmark in each `[graphics] logo` mode, on the Window screen where the setting is
+/// listed. Text and image are pinned by the config; auto is pinned with the terminal's yes.
+#[test]
+fn golden_header_logo_modes() {
+    for mode in ["text", "image"] {
+        let mut app = screen(
+            &format!("{SAMPLE}[graphics]\nlogo = {mode}\n"),
+            (100, 30),
+            "5",
+        );
+        golden(&format!("logo_{mode}"), &mut app);
+    }
+    let mut app = screen(SAMPLE, (100, 30), "5");
+    app.answer_picture_query(true);
+    golden("logo_auto", &mut app);
 }
 
 /// The header has three forms: the 5-row wordmark (100x30 above), the 3-row one for shorter or
@@ -400,7 +418,10 @@ fn navigation_between_sidebar_and_panel() {
     run(&mut app, "tab,j,j");
     assert_eq!(app.cats[app.cat].label(), "Window");
     run(&mut app, "l,end");
-    assert_eq!(app.sel, 5, "the Window page has six rows");
+    assert_eq!(
+        app.sel, 6,
+        "the Window page has seven rows (the header logo is the last)"
+    );
     run(&mut app, "home,left");
     // Rows 0 is a slider here, so left adjusts instead of leaving the panel.
     assert!(app.store.is_dirty());
@@ -746,7 +767,7 @@ fn an_action_with_two_default_chords_keeps_both_until_rebound() {
 #[test]
 fn the_header_picture_takes_the_wordmark_cells() {
     let mut app = screen(SAMPLE, (100, 30), "");
-    app.image_logo = true;
+    app.answer_picture_query(true);
     golden("main_picture", &mut app);
     let frame = app.render();
     assert_eq!(frame.picture, Some(Rect::new(2, 0, 39, 7)));
@@ -764,18 +785,167 @@ fn the_header_picture_takes_the_wordmark_cells() {
     assert_eq!(text.render().picture, None);
 }
 
+/// Feeds every frame, in order, into a terminal (each frame is a diff of the one before).
+fn feed_all(term: &mut Terminal, frames: &[Vec<u8>]) {
+    for frame in frames {
+        term.feed(frame);
+    }
+}
+
+/// Sends frames through one presenter, the way the loop does, and returns the bytes of each.
+fn presented(app: &mut App, keys: &str, presenter: &mut Presenter) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for event in script::parse(keys).unwrap() {
+        app.handle(event);
+        out.push(presenter.render(&app.render()));
+    }
+    out
+}
+
+/// `[graphics] logo` with `--logo` left out: `text` never shows the picture and never asks the
+/// terminal, `image` shows it without asking, and `auto` asks once and follows the answer.
+#[test]
+fn the_config_picks_the_header_wordmark() {
+    let with = |mode: &str| format!("{SAMPLE}[graphics]\nlogo = {mode}\n");
+    let mut text = app_with(&with("text"), (100, 30));
+    assert!(!text.wants_picture_query());
+    text.answer_picture_query(true);
+    assert_eq!(text.render().picture, None);
+
+    let mut image = app_with(&with("image"), (100, 30));
+    assert!(!image.wants_picture_query());
+    assert_eq!(image.render().picture, Some(Rect::new(2, 0, 39, 7)));
+
+    let mut auto = app_with(SAMPLE, (100, 30));
+    assert!(auto.wants_picture_query());
+    assert_eq!(auto.render().picture, None);
+    auto.answer_picture_query(true);
+    assert!(!auto.wants_picture_query());
+    assert_eq!(auto.render().picture, Some(Rect::new(2, 0, 39, 7)));
+    let mut auto_no = app_with(SAMPLE, (100, 30));
+    auto_no.answer_picture_query(false);
+    assert_eq!(auto_no.render().picture, None);
+}
+
+/// `RUSTY_GRAPHICS` decides auto without a query, and `image` gives way to it when it says 0.
+#[test]
+fn the_environment_and_the_flag_outrank_the_config_as_documented() {
+    let mut auto = app_with(SAMPLE, (100, 30));
+    auto.graphics_env = Some(true);
+    assert!(!auto.wants_picture_query());
+    auto.resolve_logo();
+    assert!(auto.image_logo);
+    auto.graphics_env = Some(false);
+    auto.answer_picture_query(true);
+    assert!(!auto.image_logo);
+
+    let mut image = app_with(&format!("{SAMPLE}[graphics]\nlogo = image\n"), (100, 30));
+    image.graphics_env = Some(false);
+    assert_eq!(image.render().picture, None);
+    image.graphics_env = None;
+    assert_eq!(image.render().picture, Some(Rect::new(2, 0, 39, 7)));
+
+    // `--logo` wins over the file, both ways, and then nothing asks the terminal.
+    let mut flag = app_with(&format!("{SAMPLE}[graphics]\nlogo = image\n"), (100, 30));
+    flag.logo_flag = Some(LogoMode::Text);
+    assert!(!flag.wants_picture_query());
+    assert_eq!(flag.render().picture, None);
+    let mut flag = app_with(&format!("{SAMPLE}[graphics]\nlogo = text\n"), (100, 30));
+    flag.logo_flag = Some(LogoMode::Image);
+    assert_eq!(flag.render().picture, Some(Rect::new(2, 0, 39, 7)));
+}
+
+/// Text mode never emits kitty graphics; image mode does; the TUI switch between them takes the
+/// placement off by id and puts it back, with no orphan picture left behind.
+#[test]
+fn the_logo_setting_toggles_the_picture_without_orphans() {
+    const DELETE: &[u8] = b"\x1b_Ga=d,d=i,i=7";
+    let logo = || Setting::find("graphics", "logo").unwrap();
+    let mut app = app_with(SAMPLE, (100, 30));
+    app.answer_picture_query(true);
+    let mut presenter = Presenter::new();
+    let mut term = Terminal::new(100, 30);
+    term.grid.set_cell_pixels(8, 16);
+    term.feed(&presenter.render(&app.render()));
+    assert_eq!(term.grid.gfx.placements().len(), 1);
+
+    // Window screen, then the last row (Header logo). Enter cycles auto, image, text, auto.
+    let frames = presented(&mut app, "5,down,down,down,down,down,down", &mut presenter);
+    feed_all(&mut term, &frames);
+    assert_eq!(app.store.plain(logo()), "auto");
+    assert_eq!(term.grid.gfx.placements().len(), 1);
+
+    // Auto -> image: still one picture, the same placement.
+    let frames = presented(&mut app, "enter", &mut presenter);
+    feed_all(&mut term, &frames);
+    assert_eq!(app.store.plain(logo()), "image");
+    assert_eq!(term.grid.gfx.placements().len(), 1);
+
+    // Image -> text: the picture comes off by its id, and the wordmark cells are painted.
+    let frames = presented(&mut app, "enter", &mut presenter);
+    assert_eq!(app.store.plain(logo()), "text");
+    assert!(
+        frames[0].windows(DELETE.len()).any(|w| w == DELETE),
+        "no delete by id"
+    );
+    term.feed(&frames[0]);
+    assert!(term.grid.gfx.placements().is_empty());
+    assert!(app.render().picture.is_none());
+    // The diffed screen shows the same text as a fresh paint of the frame (the wordmark is back).
+    assert_eq!(text_of(&term), fresh_text(&mut app));
+
+    // From here on text emits no graphics at all.
+    let frames = presented(&mut app, "?,esc", &mut presenter);
+    for bytes in &frames {
+        assert!(
+            !bytes.windows(3).any(|w| w == b"\x1b_G"),
+            "{}",
+            String::from_utf8_lossy(bytes)
+        );
+    }
+    feed_all(&mut term, &frames);
+    assert!(term.grid.gfx.placements().is_empty());
+
+    // Text -> image (left goes back one): the picture comes back once, the data is not resent.
+    let frames = presented(&mut app, "left", &mut presenter);
+    assert_eq!(app.store.plain(logo()), "image");
+    let back = String::from_utf8_lossy(&frames[0]).to_string();
+    assert!(!back.contains("a=t,"), "picture data sent again");
+    assert!(
+        back.contains("a=p,i=7,p=1,c=39,r=7"),
+        "no placement: {back:.80}"
+    );
+    term.feed(&frames[0]);
+    assert_eq!(term.grid.gfx.placements().len(), 1);
+    assert_eq!(text_of(&term), fresh_text(&mut app));
+}
+
+/// The text of a terminal from its `--- text` part on (the cursor line before it is left out).
+fn text_of(term: &Terminal) -> String {
+    let s = term.grid.snapshot();
+    s[s.find("--- text").unwrap()..].to_string()
+}
+
+/// The text a fresh paint of the app's current frame gives, as `text_of` reads it.
+fn fresh_text(app: &mut App) -> String {
+    let mut fresh = Terminal::new(100, 30);
+    fresh.grid.set_cell_pixels(8, 16);
+    fresh.feed(&Presenter::new().render(&app.render()));
+    text_of(&fresh)
+}
+
 /// Dialogs cover the header, so the picture goes and the header is blank under the scrim.
 #[test]
 fn a_dialog_takes_the_picture_off_the_header() {
     let mut app = screen(SAMPLE, (100, 30), "?");
-    app.image_logo = true;
+    app.answer_picture_query(true);
     let frame = app.render();
     assert_eq!(frame.picture, None);
     let mut presenter = Presenter::new();
     let mut shown = Terminal::new(100, 30);
     shown.grid.set_cell_pixels(8, 16);
     let mut main = screen(SAMPLE, (100, 30), "");
-    main.image_logo = true;
+    main.answer_picture_query(true);
     shown.feed(&presenter.render(&main.render()));
     assert_eq!(shown.grid.gfx.placements().len(), 1);
     shown.feed(&presenter.render(&frame));
@@ -787,7 +957,7 @@ fn a_dialog_takes_the_picture_off_the_header() {
 #[test]
 fn frames_diffed_with_the_picture_equal_fresh_paints() {
     let mut app = app_with(SAMPLE, (100, 30));
-    app.image_logo = true;
+    app.answer_picture_query(true);
     let mut presenter = Presenter::new();
     let mut screen = Terminal::new(100, 30);
     screen.grid.set_cell_pixels(8, 16);
