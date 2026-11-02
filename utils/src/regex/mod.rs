@@ -51,6 +51,8 @@ enum Kind {
 pub struct Regex {
     kind: Kind,
     icase: bool,
+    /// The parsed pattern, kept to recover capture groups (`sed`'s `\1`).
+    node: Option<Node>,
 }
 
 fn literal_node(s: &str) -> Node {
@@ -73,6 +75,7 @@ impl Regex {
             return Ok(Regex {
                 kind: Kind::Never,
                 icase: o.icase,
+                node: None,
             });
         }
         if patterns.len() == 1
@@ -85,6 +88,7 @@ impl Regex {
             return Ok(Regex {
                 kind: Kind::Literal(patterns[0].as_bytes().to_vec()),
                 icase: false,
+                node: None,
             });
         }
         let mut alts = Vec::new();
@@ -113,6 +117,7 @@ impl Regex {
                 Node::Assert(Assertion::NoWordAfter),
             ]);
         }
+        let kept = node.clone();
         let kind = if node.has_backref() {
             Kind::Backtrack(node, 100)
         } else {
@@ -121,7 +126,21 @@ impl Regex {
         Ok(Regex {
             kind,
             icase: o.icase,
+            node: Some(kept),
         })
+    }
+
+    /// Capture groups (1-based index into the vector, position 0 unused) of a match that spans
+    /// exactly `start..end` of `h`, found with the budgeted backtracking matcher.
+    /// `None` for patterns without groups or when no path ends at `end`.
+    pub fn captures_at(
+        &self,
+        h: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Option<Vec<Option<(usize, usize)>>> {
+        let node = self.node.as_ref()?;
+        backtrack::Backtracker::new(node, self.icase, 100).captures(h, start, end)
     }
 
     pub fn matcher(&self) -> Matcher<'_> {
@@ -301,6 +320,17 @@ mod tests {
         assert_eq!(ere("(a*)*c", &h), None);
         assert_eq!(ere("(a|aa)+$", &"a".repeat(4000)), Some((0, 4000)));
         assert_eq!(ere("(x+x+)+y", &"x".repeat(3000)), None);
+    }
+
+    #[test]
+    fn capture_groups() {
+        let re = Regex::new(&["\\(a*\\)b\\([0-9]\\)".into()], &Options::default()).unwrap();
+        let (s, e) = re.matcher().find_at(b"xaab7y", 0).unwrap();
+        let caps = re.captures_at(b"xaab7y", s, e).unwrap();
+        assert_eq!(caps[1], Some((1, 3)));
+        assert_eq!(caps[2], Some((4, 5)));
+        let plain = Regex::new(&["abc".into()], &Options::default()).unwrap();
+        assert!(plain.captures_at(b"abc", 0, 3).is_none());
     }
 
     #[test]

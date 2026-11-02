@@ -451,3 +451,36 @@ fn stat_date_df_and_hard_links() {
         r.err
     );
 }
+
+#[test]
+fn sed_diff_less_work_on_windows() {
+    let d = Dir::new();
+    d.file("a.txt", "one\ntwo\nthree\n");
+    d.file("b.txt", "one\n2\nthree\n");
+    // The script is not a wildcard; the files after it are expanded.
+    assert_eq!(ru("sed s/o/0/g a.txt", &d.0).out, "0ne\ntw0\nthree\n");
+    assert_eq!(ru("sed -n /on*e/p *.txt", &d.0).out, "one\none\n");
+    assert_eq!(ru("sed -n 2p a.txt b.txt", &d.0).out, "two\n");
+    assert_eq!(ru("sed -e 1d -e $d a.txt", &d.0).out, "two\n");
+    assert_eq!(ru("sed -i s/two/TWO/ a.txt", &d.0).code, 0);
+    assert_eq!(
+        fs::read_to_string(d.0.join("a.txt")).unwrap(),
+        "one\nTWO\nthree\n"
+    );
+    // CRLF text keeps its carriage returns through a substitution.
+    d.file("crlf.txt", "x\r\ny\r\n");
+    let raw = Command::new(BIN)
+        .raw_arg("sed s/x/z/ crlf.txt")
+        .current_dir(&d.0)
+        .output()
+        .unwrap();
+    assert_eq!(raw.stdout, b"z\r\ny\r\n");
+    let r = ru("diff a.txt b.txt", &d.0);
+    assert_eq!((r.code, r.out.as_str()), (1, "2c2\n< TWO\n---\n> 2\n"));
+    let r = ru("diff -u a.txt a.txt", &d.0);
+    assert_eq!((r.code, r.out.as_str()), (0, ""));
+    let r = ru("diff -q a.txt b.txt", &d.0);
+    assert_eq!(r.out, "Files a.txt and b.txt differ\n");
+    // Not a terminal: less is cat.
+    assert_eq!(ru("less b.txt", &d.0).out, "one\n2\nthree\n");
+}

@@ -141,6 +141,7 @@ fn strip_hints(err: &str) -> String {
     err.lines()
         .filter(|l| {
             !l.starts_with("Try '")
+                && !l.starts_with("diff: Try '")
                 && !l.starts_with("Valid arguments are:")
                 && !l.starts_with("  - '")
         })

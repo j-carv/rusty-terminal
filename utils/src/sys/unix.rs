@@ -48,16 +48,7 @@ pub fn restore_console() {}
 
 /// Width in columns of the terminal attached to stdout, if there is one.
 pub fn term_width() -> Option<usize> {
-    #[cfg(target_os = "linux")]
-    {
-        let mut ws = [0u16; 4]; // struct winsize: rows, cols, xpixel, ypixel
-                                // SAFETY: TIOCGWINSZ (0x5413) writes a 8-byte struct winsize into the buffer we own.
-        let rc = unsafe { ioctl(1, 0x5413, ws.as_mut_ptr()) };
-        if rc == 0 && ws[1] > 0 {
-            return Some(ws[1] as usize);
-        }
-    }
-    None
+    term_size().map(|s| s.0)
 }
 
 /// Offset of local time from UTC, in seconds, at the given instant.
@@ -98,10 +89,67 @@ pub fn disk_space(path: &str) -> io::Result<(u64, u64, u64)> {
     Ok((buf[2] * frsize, buf[3] * frsize, buf[4] * frsize))
 }
 
-/// Puts stdin in character-at-a-time mode; not supported natively on Unix here (returns None).
-pub fn stdin_raw() -> Option<u32> {
+/// Size `(columns, rows)` of the terminal attached to stdout, if there is one.
+pub fn term_size() -> Option<(usize, usize)> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut ws = [0u16; 4]; // struct winsize: rows, cols, xpixel, ypixel
+                                // SAFETY: TIOCGWINSZ (0x5413) writes a 8-byte struct winsize into the buffer we own.
+        let rc = unsafe { ioctl(1, 0x5413, ws.as_mut_ptr()) };
+        if rc == 0 && ws[1] > 0 && ws[0] > 0 {
+            return Some((ws[1] as usize, ws[0] as usize));
+        }
+    }
     None
 }
 
-/// Restores the stdin mode returned by `stdin_raw`.
-pub fn stdin_restore(_mode: u32) {}
+extern "C" {
+    fn tcgetattr(fd: c_int, t: *mut u32) -> c_int;
+    fn tcsetattr(fd: c_int, action: c_int, t: *const u32) -> c_int;
+    fn cfmakeraw(t: *mut u32);
+}
+
+/// The controlling terminal in raw mode (keys without echo or line editing); the original mode
+/// comes back when it is dropped.
+pub struct Keys {
+    file: std::fs::File,
+    saved: [u32; 32],
+}
+
+/// Opens `/dev/tty` for reading keys.
+pub fn open_keys() -> Option<Keys> {
+    use std::os::unix::io::AsRawFd;
+    let file = std::fs::File::open("/dev/tty").ok()?;
+    let fd = file.as_raw_fd();
+    let mut saved = [0u32; 32]; // larger than any struct termios, 4-byte aligned
+                                // SAFETY: `saved` is writable memory bigger than struct termios; fd belongs to `file`.
+    if unsafe { tcgetattr(fd, saved.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let mut raw = saved;
+    // SAFETY: `raw` holds a termios filled by tcgetattr; cfmakeraw edits it in place.
+    unsafe {
+        cfmakeraw(raw.as_mut_ptr());
+        if tcsetattr(fd, 0, raw.as_ptr()) != 0 {
+            return None;
+        }
+    }
+    Some(Keys { file, saved })
+}
+
+impl Keys {
+    /// Blocks until at least one byte is available.
+    pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        io::Read::read(&mut self.file, buf)
+    }
+}
+
+impl Drop for Keys {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: restores the attributes read by tcgetattr on the same descriptor.
+        unsafe {
+            tcsetattr(self.file.as_raw_fd(), 0, self.saved.as_ptr());
+        }
+    }
+}

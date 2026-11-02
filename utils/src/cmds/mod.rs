@@ -2,14 +2,17 @@
 
 pub mod cat;
 pub mod date;
+pub mod diff;
 pub mod du;
 pub mod fileops;
 pub mod find;
 pub mod grep;
 pub mod headtail;
+pub mod less;
 pub mod links;
 pub mod ls;
 pub mod misc;
+pub mod sed;
 pub mod sort;
 pub mod stat;
 pub mod textutils;

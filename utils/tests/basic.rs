@@ -29,7 +29,7 @@ fn list_version_and_help() {
         "ls", "cat", "head", "tail", "wc", "pwd", "echo", "touch", "mkdir", "rm", "cp", "mv",
         "which", "clear", "true", "false", "basename", "dirname", "realpath", "env", "sleep",
         "yes", "seq", "grep", "sort", "uniq", "cut", "tr", "tee", "nl", "rev", "find", "xargs",
-        "du", "df", "ln", "stat", "date", "tree",
+        "du", "df", "ln", "stat", "date", "tree", "diff", "sed", "less",
     ] {
         assert!(names.contains(&n), "missing {n}");
     }

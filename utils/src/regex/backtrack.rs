@@ -49,6 +49,28 @@ impl<'a> Backtracker<'a> {
         None
     }
 
+    /// Capture groups of some match of exactly `start..end` (group 0 is not recorded).
+    pub fn captures(
+        &mut self,
+        h: &[u8],
+        start: usize,
+        end: usize,
+    ) -> Option<Vec<Option<(usize, usize)>>> {
+        let root = self.root;
+        self.steps = 0;
+        self.caps.iter_mut().for_each(|c| *c = None);
+        let mut found = None;
+        self.m(root, h, start, &mut |s, e| {
+            if e == end {
+                found = Some(s.caps.clone());
+                true
+            } else {
+                false
+            }
+        });
+        found
+    }
+
     fn m(&mut self, n: &Node, h: &[u8], pos: usize, k: Cont) -> bool {
         self.steps += 1;
         if self.steps > STEP_BUDGET {

@@ -356,5 +356,18 @@ Não mexe em `src/` (a integração no terminal está descrita no fim desta seç
       `check-size.sh` (`rusty-utils.exe` < 1,5 MB)
 - [x] Grupo 2 (M13.3): `grep` (regex próprio: parser BRE/ERE, Pike VM leftmost-longest, backtracking só para `\1`) `sort uniq cut tr tee nl rev`
 - [x] Grupo 3 (M13.4): `find xargs du df ln stat date tree`
-- [ ] Grupo 4: `diff sed less`
+- [x] Grupo 4 (M13.5): `diff` (Myers, normal e unificado, diretórios) `sed` (comandos, endereços, `-i`, grupos `\1`) `less` (paginador nativo; lógica testada, modo bruto do console a validar no Windows real)
 - [x] Instalação (M13.2): `install.ps1`/`uninstall.ps1` (hard links em `bin\`, `-NoUtils`, `-UtilsSource`), `utils/shell/rusty-unix.ps1`, `install-check.py`, `docs/INSTALL.md`; menu do Explorer "Open in Rusty", mensagens dos scripts em inglês
+
+Notas e pendências do M13:
+- Testes: ~600 comparações diferenciais com o GNU (coreutils 9.4, grep 3.11, findutils 4.9, sed 4.9, diff 3.10) em `utils/tests/gnu_*.rs`,
+  unitários em `utils/src/**`, Windows sob Wine em `utils/tests/windows.rs`.
+- Integração no terminal (`src/` é de outros): ao criar o filho PowerShell/cmd, pôr `%LOCALAPPDATA%\Programs\Rusty\bin` na frente do
+  `PATH` do processo filho (`Path`) e, para `pwsh.exe`/`powershell.exe`, iniciar com `-NoLogo -NoExit -Command ". '<instalação>\rusty-unix.ps1'"`
+  (ou `-File` com um perfil que a carregue); `cmd.exe` só precisa do `PATH`. O script remove só os aliases/funções em conflito
+  (`ls cat cp mv rm echo sort tee pwd sleep diff clear mkdir`) e é idempotente.
+- Pendente / limitações conhecidas: `ls -D/-Z/--dired`; `cp --backup/--reflink`; `grep -P -z -T` e cores `sl/cx/rv`; `sed w r l e` e `M`;
+  `diff -c -e -y` e o mesmo script de edição do GNU em casos de empate; `date` com sigla de fuso (`BRT`) e `-s`; `df` com tipos
+  de sistema de arquivos no Windows; `du` no Windows não deduplica hard links (precisa abrir cada arquivo); `less` sem `+cmd`,
+  marcas e múltiplos arquivos navegáveis (`:n`); `tree -s -h -o`; `find -ok -newerXY -user -group -lname`; validação do
+  `install.ps1`/`uninstall.ps1` (hard links, PATH) e do `less` num Windows real.

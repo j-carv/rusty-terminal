@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 type Handle = *mut c_void;
 
-const STD_INPUT_HANDLE: u32 = -10i32 as u32;
 const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
 const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
 const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
@@ -139,14 +138,7 @@ pub fn restore_console() {
 
 /// Width in columns of the console window attached to stdout, if any.
 pub fn term_width() -> Option<usize> {
-    let (h, _) = console_out()?;
-    let mut info = ConsoleScreenBufferInfo::default();
-    // SAFETY: `h` is a console handle and `info` matches CONSOLE_SCREEN_BUFFER_INFO.
-    if unsafe { GetConsoleScreenBufferInfo(h, &mut info) } == 0 {
-        return None;
-    }
-    let w = info.window[2] - info.window[0] + 1;
-    (w > 0).then_some(w as usize)
+    term_size().map(|s| s.0)
 }
 
 /// The raw process command line (UTF-16 decoded; unpaired surrogates become U+FFFD).
@@ -233,28 +225,65 @@ pub fn file_ids(file: &std::fs::File) -> Option<(u32, u64)> {
     ))
 }
 
-/// Puts stdin in character-at-a-time mode with VT input; returns the mode to restore.
-pub fn stdin_raw() -> Option<u32> {
+/// Size `(columns, rows)` of the console window attached to stdout, if any.
+pub fn term_size() -> Option<(usize, usize)> {
+    let (h, _) = console_out()?;
+    let mut info = ConsoleScreenBufferInfo::default();
+    // SAFETY: `h` is a console handle and `info` matches CONSOLE_SCREEN_BUFFER_INFO.
+    if unsafe { GetConsoleScreenBufferInfo(h, &mut info) } == 0 {
+        return None;
+    }
+    let w = info.window[2] - info.window[0] + 1;
+    let rows = info.window[3] - info.window[1] + 1;
+    (w > 0 && rows > 0).then_some((w as usize, rows as usize))
+}
+
+/// The console input in raw mode with virtual terminal sequences for the special keys; the
+/// original mode comes back when it is dropped.
+pub struct Keys {
+    file: std::fs::File,
+    saved: u32,
+}
+
+/// Opens `CONIN$` for reading keys (works even when stdin is a pipe).
+pub fn open_keys() -> Option<Keys> {
+    use std::os::windows::io::AsRawHandle;
     const PROCESSED_INPUT: u32 = 0x1;
     const LINE_INPUT: u32 = 0x2;
     const ECHO_INPUT: u32 = 0x4;
     const VT_INPUT: u32 = 0x200;
-    // SAFETY: constant argument; handle only used with console APIs below.
-    let h = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("CONIN$")
+        .ok()?;
+    let h = file.as_raw_handle();
     let mut mode = 0u32;
-    // SAFETY: an invalid handle just makes the call fail; `mode` is a live local.
-    if h.is_null() || h == INVALID_HANDLE_VALUE || unsafe { GetConsoleMode(h, &mut mode) } == 0 {
+    // SAFETY: `h` belongs to `file`; `mode` is a live local.
+    if unsafe { GetConsoleMode(h, &mut mode) } == 0 {
         return None;
     }
     let raw = (mode & !(LINE_INPUT | ECHO_INPUT | PROCESSED_INPUT)) | VT_INPUT;
     // SAFETY: `h` is a console input handle (GetConsoleMode succeeded).
-    (unsafe { SetConsoleMode(h, raw) } != 0).then_some(mode)
+    if unsafe { SetConsoleMode(h, raw) } == 0 {
+        return None;
+    }
+    Some(Keys { file, saved: mode })
 }
 
-/// Restores the stdin mode returned by `stdin_raw`.
-pub fn stdin_restore(mode: u32) {
-    // SAFETY: constant argument; restores a mode read from the same handle earlier.
-    unsafe {
-        SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), mode);
+impl Keys {
+    /// Blocks until at least one byte is available.
+    pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        io::Read::read(&mut self.file, buf)
+    }
+}
+
+impl Drop for Keys {
+    fn drop(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: restores the mode read in `open_keys` on the same handle.
+        unsafe {
+            SetConsoleMode(self.file.as_raw_handle(), self.saved);
+        }
     }
 }

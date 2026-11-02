@@ -73,6 +73,21 @@ Opções curtas agrupam (`-la`), valores podem vir junto (`-n5`) ou separados, o
 | `date` | `+FORMATO` (flags `- _ 0 ^ #`, larguras, `%N`), `-u -d TEXTO -r ARQ -I[FMT] -R --rfc-3339=FMT` (TEXTO: `@N`, `AAAA-MM-DD[ HH:MM[:SS]]`, ISO 8601 com fuso, `MM/DD/AAAA`, `now today yesterday tomorrow noon midnight`, `N dias/semanas/meses/anos [ago]`, `next/last UNIDADE`) |
 | `tree` | `-a -d -L N -I PAD -P PAD -f -F -C -n -A --dirsfirst --noreport --charset=ascii` (não é POSIX; sem `-s`/`-h`) |
 
+### Grupo 4: edição e leitura
+
+| Comando | Opções |
+| --- | --- |
+| `diff` | formato normal (padrão) e unificado (`-u`, `-U N`, `--unified[=N]`), `-q -s -i -w -b -B -r -N -a --label --strip-trailing-cr -x PAD`; diretórios (`Only in`, `Common subdirectories`, cabeçalho `diff ...` por arquivo); status 0/1/2. Algoritmo de Myers (menor script de edição). |
+| `sed` | `-n -e -f -E -r -i[SUFIXO] -s -z --posix`; comandos `s y d D p P n N g G h H x q Q a i c = b t T : { }`; endereços `N $ /re/ \cREc first~step a,b a,+N a,~N 0,/re/ !`; `s` com flags `g p I N` e `& \1..\9 \U \L \E \u \l \n \t` |
+| `less` | `-N -S -i -I -F -R -X -e -E -s`; setas, PgUp/PgDn, espaço, `b d u j k g G`, Enter, Home/End, `/` e `?` com `n`/`N`, `q`; tela alternativa; as teclas vêm de `CONIN$` (Windows) ou `/dev/tty`, então o texto pode vir por pipe; sem terminal na saída ele é um `cat` |
+
+Notas de implementação: o `diff` ignora uma diferença só no `\n` final com `-w`/`-b`; quando há mais de um script de edição mínimo
+(`abcabba` x `cbabac`) o GNU e o Myers daqui podem escolher scripts diferentes e igualmente curtos. No `sed`, `\1`..`\9` usam o
+*backtracking* do motor de regex só para recuperar os grupos do trecho já encontrado (semântica *leftmost-longest* para o trecho,
+primeiro caminho guloso para os grupos); `w`, `r`, `l`, `e` e os flags `M` não existem. O `less` foi validado por testes da lógica
+de paginação (teclas -> tela) e pela passagem direta sem terminal; a parte interativa (modo bruto do console, VT) precisa de um
+teste manual no Windows real.
+
 `find` e `du` percorrem os diretórios na ordem crua do sistema de arquivos, como o GNU (`cp -r` segue a ordem dos inodes; `rm -r` e `grep -r`
 a ordem crua). Arquivos de mesmo hard link só são contados uma vez pelo `du`. No Windows o `find` considera `-name` sem distinção de
 maiúsculas.
