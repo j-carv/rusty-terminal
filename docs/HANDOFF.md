@@ -65,7 +65,8 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M6 núcleo (scrollback compacto + busca) | concluído e mergeado (100k linhas = 3,5 MB); falta UI (roda, PgUp/PgDn, busca com destaque) |
 | M4 teclado completo | concluído (sessão 2); verificação ponta a ponta `scripts/demo/check-keys.sh` (134 casos); prints `m4-*.png`; vim/less/fzf, IME e AltGr: validar no Windows real |
 | Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
-| M5, M7–M12 | pendentes |
+| M5 mouse/seleção/clipboard | concluído (sessão 2); validar mouse/DPI/clipboard reais no Windows |
+| M7–M12 | pendentes (UI.2 em andamento) |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
@@ -76,6 +77,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M12.4: ícone novo "ferro forjado" (variante B; `scripts/icon/gen_icon.rs b`), 63 KB.
 - Gate: `scripts/lib.sh` usa um prefixo do Wine por checkout (`target/wineprefix`, criado na 1ª vez em ~10 s), então
   worktrees em paralelo não colidem; ainda é preciso `CHECK_DISPLAY` diferente por gate paralelo.
+- **M5 concluído**: mouse (X10/1000/1002/1003/SGR, roda, SetCapture), seleção (arrastar/duplo/triplo/Alt bloco/Shift) com
+  destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
+  preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
+  **Milestone atual = M6.**
 - M12.5: dois ícones embutidos — `RT_GROUP_ICON` 1 = enferrujado (`res/rterm-rusted.ico`, padrão, `RT_ICON` 1..6) e
   2 = forjado (`res/rterm-forged.ico`, `RT_ICON` 7..12); atalhos usam índice 0/1; `.exe` 728 KB. Falta a troca em tempo de
   execução (`[window] icon`, `LoadImageW` + `WM_SETICON`) no UI.2 e `-Icon` no instalador.
@@ -94,9 +99,6 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
   `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
-- **M5 na janela** (Sonnet `high`): mouse (X10/1000/1002/1003/SGR), roda, seleção (duplo/triplo clique, Alt=bloco,
-  Shift força), destaque no render, clipboard (Ctrl+C/V inteligentes, botão direito), OSC 52, `reflow_step` com timer
-  one-shot, focus events, print `m5-selection.png`. Display 106.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
 M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.

@@ -1,13 +1,16 @@
 # Progresso
 
-**Milestone atual:** M5
+**Milestone atual:** M6
 
 (`scripts/check-ram.sh` e `scripts/check-ram.ps1` leem a linha acima para escolher o limite em `scripts/ram-limits.txt`; mantenha o formato.)
 
 ## Última sessão
 
-Sessão 2 (2026-11-01): M4 concluído (teclado completo na janela: `platform/keyboard.rs` puro + `keylayout.rs`, atalhos e rolagem da viewport, IME imm32 dinâmico, pilha kitty por tela no VT, log de latência, ponteiro some ao digitar; verificação ponta a ponta com `keyecho` + `SendInput` em 134 casos, mediana tecla-pixel 1,8 ms sob Wine). Núcleo de seleção + reflow mergeado (reflow limitado ~3 ms com 100k linhas). Em andamento: M5 na janela e M12 parte A (recursos + instalação).
-Aceite do M4 "vim, less e fzf utilizáveis" não pode ser verificado aqui (binários de terceiros bloqueados): fica para o Windows real, junto com IME, AltGr e o `keyecho` mostrando bytes VT crus.
+Sessão 2 (2026-11-01/02): M4 e M5 concluídos (teclado completo; mouse, seleção, clipboard, OSC 52, reflow preguiçoso na janela).
+Também mergeados: núcleo de seleção + reflow, M11 parte A (núcleo 4-6x mais rápido, `opt-level = 2`), M12 parte A + M12.4/M12.5
+(ícones enferrujado/forjado embutidos, instaladores sem COM), UI.1 (`docs/DESIGN.md` + `core/chrome`), prefixo do Wine por checkout.
+Em andamento: UI.2 (moldura própria, tema Rusty Dark, padding, scrollbar, ícone configurável, hot reload, Ctrl+,), M13 (comandos Unix
+nativos), M14 (rusty-prompt), rusty-config (TUI de configurações). Validação com mouse/IME/DPI/clipboard reais: Windows real.
 
 ## M4 — Teclado completo (concluído; validar vim/less/fzf, IME e AltGr no Windows real)
 
