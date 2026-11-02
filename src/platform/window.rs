@@ -57,11 +57,13 @@
 
 mod clip;
 mod frame;
+mod links;
 mod panes;
 mod pointer;
 mod reload;
 mod scrollbar;
 mod search;
+mod shellint;
 mod tabs;
 
 use crate::core::config::{Action, Config, ConfigError, IconChoice};
@@ -124,6 +126,7 @@ const VK_ESCAPE: u32 = 0x1B;
 const CLASS_NAME: &str = "rtermWindow";
 const DEFAULT_TITLE: &str = "rterm";
 const IDC_ARROW: usize = 32512;
+const IDC_HAND: usize = 32649;
 const IDC_SIZEWE: usize = 32644;
 const IDC_SIZENS: usize = 32645;
 
@@ -257,6 +260,16 @@ struct State {
     chrome: frame::ChromeState,
     /// The overlay scrollbar (see `scrollbar.rs`).
     sb: scrollbar::ScrollbarState,
+    /// The taskbar button is flashing for an alert (see `shellint.rs`).
+    flashing: bool,
+    /// `RTERM_FEED=1`: `WM_COPYDATA` may feed output to a pane (see `shellint.rs`).
+    feed_ok: bool,
+    /// `RTERM_OPEN_LOG=1`: a clicked link is logged instead of opened (see `links.rs`).
+    open_log: bool,
+    /// The pointer over a link (the shared system hand).
+    hand: u32api::Hcursor,
+    /// The hovered link of the focused pane (see `links.rs`).
+    links: links::LinkState,
     /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
@@ -383,6 +396,7 @@ impl State {
             u32api::WM_RBUTTONUP => self.on_button(Button::Right, false, wparam, lparam),
             u32api::WM_MOUSEWHEEL => self.on_wheel(wparam, lparam, false),
             u32api::WM_MOUSEHWHEEL => self.on_wheel(wparam, lparam, true),
+            u32api::WM_COPYDATA => self.on_copy_data(lparam),
             u32api::WM_CAPTURECHANGED => self.on_capture_lost(),
             u32api::WM_CANCELMODE => self.on_cancel_mode(),
             u32api::WM_IME_STARTCOMPOSITION => {
@@ -430,6 +444,7 @@ impl State {
             latency.output();
         }
         let update = self.after_output();
+        self.deliver_alerts(self.cur);
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
         if exited {
             return self.active_child_exited();
@@ -554,10 +569,14 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        if focused {
+            self.stop_flash();
+        }
         self.search_invalidate_box();
         self.invalidate_strip();
         if !focused {
             self.show_pointer();
+            self.links_leave();
         }
         self.blink_on = true;
         self.mark_cursor_rows();
@@ -612,12 +631,14 @@ impl State {
                 grid.is_dirty(r)
                     || row_selection(grid, &self.selection, r) != drawn
                     || self.search_row_changed(r)
+                    || self.links.row_changed(r)
             })
             .collect()
     }
 
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
+        self.links_refresh();
         self.note_scroll();
         self.search_refresh_rows();
         let mut run: Option<(usize, usize)> = None;
@@ -690,6 +711,7 @@ impl State {
         let rows = self.pending_rows();
         self.scrollbar_prepare_paint();
         self.search_drawn(&rows);
+        self.links.drawn_rows(&rows);
         let grid = &mut self.session.term.grid;
         self.drawn_sel.resize(grid.rows(), None);
         for &row in &rows {
@@ -704,6 +726,7 @@ impl State {
         grid.clear_dirty();
         self.drawn_cursor = cursor;
         self.scrollbar_paint();
+        self.link_paint();
         self.search_paint();
     }
 
@@ -799,6 +822,7 @@ impl State {
             mods: current_mods(),
         };
         self.sys_char_is_text = false;
+        self.links_modifiers(ev.mods.ctrl, ev.mods.shift);
         // Esc while a tab is dragged puts it back where it was.
         if ev.vk == VK_ESCAPE && self.chrome.drag.is_some() {
             if !ev.flags.released {
@@ -860,6 +884,10 @@ impl State {
             }
             Action::ScrollToTop => self.scroll_view(|grid| grid.set_display_offset(usize::MAX)),
             Action::ScrollToBottom => self.scroll_view(|grid| grid.scroll_to_bottom()),
+            Action::ScrollToPrevPrompt => self.jump_prompt(false),
+            Action::ScrollToNextPrompt => self.jump_prompt(true),
+            Action::SelectLastOutput => Some(self.select_last_output()),
+            Action::CopyLastOutput => Some(self.copy_last_output()),
             // Without a selection the key does nothing (it must not become a Ctrl+C).
             Action::Copy => {
                 self.copy_selection(false);
@@ -951,7 +979,11 @@ impl State {
         }
         let cursor = if self.pointer_hidden_at.is_some() {
             null_mut()
-        } else if let Some(cursor) = self.divider_cursor().or_else(|| self.search_cursor()) {
+        } else if let Some(cursor) = self
+            .divider_cursor()
+            .or_else(|| self.search_cursor())
+            .or_else(|| self.link_hovered().then_some(self.hand))
+        {
             cursor
         } else {
             return Outcome::default();
@@ -1335,6 +1367,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         drawn_sel,
         drawn_cursor,
         sb,
+        links,
         wake,
         ..
     }) = spawned.remove(&focus)
@@ -1390,6 +1423,11 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         drawn_sel,
         chrome: frame::ChromeState::new(),
         sb,
+        flashing: false,
+        feed_ok: std::env::var_os("RTERM_FEED").is_some_and(|v| v == "1"),
+        open_log: std::env::var_os("RTERM_OPEN_LOG").is_some_and(|v| v == "1"),
+        hand: load_system_cursor(IDC_HAND),
+        links,
         config_path: options.config_path.clone(),
         config_text: applied_text(options.config_path.as_deref()),
         _watcher: watch_config(options.config_path.as_deref(), hwnd),

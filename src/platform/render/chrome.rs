@@ -13,6 +13,10 @@ use super::{rgb, scale, Colorref, Renderer};
 const DIVIDER_HOT_ALPHA: u8 = 140;
 /// Alpha (of 255) of the accent in a search match tick of the scrollbar.
 const SEARCH_TICK_ALPHA: u8 = 170;
+/// Alpha (of 255) of a finished command's tick on the scrollbar: a worked one is quiet.
+const COMMAND_OK_ALPHA: u8 = 150;
+/// Alpha of the tick of a failed command, in the theme's red.
+const COMMAND_FAIL_ALPHA: u8 = 235;
 
 use crate::core::chrome::palette::{
     blend, CLOSE_GLYPH_HOVER, CLOSE_HOVER, SCROLLBAR_ALPHA_HOVER, SCROLLBAR_ALPHA_IDLE,
@@ -94,6 +98,8 @@ pub struct StripView<'a> {
     /// A tab's own icon (a profile's `icon`), indexed like `tabs`; null (or past the end) means
     /// the application icon.
     pub tab_icons: &'a [Handle],
+    /// Tabs whose dot is red (a command failed), indexed like `tabs`; past the end means no.
+    pub failed: &'a [bool],
     /// Control under the pointer.
     pub hover: Hit,
     /// Control being pressed.
@@ -651,7 +657,8 @@ impl Renderer {
         let with_icon = !handle.is_null() && room > icon + gap + scale(MIN_TITLE_PX, self.dpi);
         if let Some((slot, kind)) = t.indicator {
             let slot_w = if with_icon { icon } else { slot.w as i32 };
-            self.paint_indicator(slot, slot_w, kind, under);
+            let failed = v.failed.get(t.index).copied().unwrap_or(false);
+            self.paint_indicator(slot, slot_w, (kind, failed), under);
         } else if with_icon {
             let y = t.rect.y as i32 + (t.rect.h as i32 - icon) / 2;
             // SAFETY: live memory DC and an icon handle that outlives the call (the window
@@ -695,7 +702,13 @@ impl Renderer {
     /// muted colour for the bell (which wins). Both are drawn here, never from a font, so they
     /// look the same everywhere. The mark is centred in the first `slot_w` pixels of the box
     /// the layout reserved (the icon's slot, or the whole box when there is no icon).
-    fn paint_indicator(&mut self, r: PxRect, slot_w: i32, kind: Indicator, under: Rgb) {
+    fn paint_indicator(
+        &mut self,
+        r: PxRect,
+        slot_w: i32,
+        (kind, failed): (Indicator, bool),
+        under: Rgb,
+    ) {
         let p = self.palette;
         let cx = r.x as f32 + slot_w as f32 / 2.0;
         let cy = r.y as f32 + r.h as f32 / 2.0;
@@ -708,7 +721,8 @@ impl Renderer {
                 self.draw_shape(
                     (cx - side / 2.0, cy - side / 2.0, side),
                     &|u, v| (u - 0.5).powi(2) + (v - 0.5).powi(2) <= reach * reach,
-                    p.accent,
+                    // The theme's red after a failed command.
+                    if failed { p.ansi[1] } else { p.accent },
                     under,
                 );
             }
@@ -813,7 +827,13 @@ impl Renderer {
 impl Renderer {
     /// Draws the scrollbar thumb: a pill in a solid colour blended from the palette (wider
     /// and stronger while `active`: hovered or dragged).
-    pub fn paint_scrollbar(&mut self, sb: &ScrollbarLayout, active: bool, ticks: &[(u32, bool)]) {
+    pub fn paint_scrollbar(
+        &mut self,
+        sb: &ScrollbarLayout,
+        active: bool,
+        ticks: &[(u32, bool)],
+        marks: &[(u32, bool)],
+    ) {
         let p = self.palette;
         let alpha = if active {
             SCROLLBAR_ALPHA_HOVER
@@ -823,8 +843,23 @@ impl Renderer {
         let color = blend(p.muted, p.background, alpha);
         let radius = sb.thumb.w / 2;
         self.round_rect(sb.thumb, (radius, radius), p.background, &|_| color);
-        // Search matches: small accent ticks along the rail, the current one stronger.
+        // Finished commands: a quiet tick each, in the theme's red when the command failed.
         let t = (2 * self.thick) as u32;
+        for &(y, failed) in marks {
+            let tick = PxRect {
+                x: sb.track.x,
+                y: y.saturating_sub(t / 2),
+                w: sb.track.w,
+                h: t,
+            };
+            let color = if failed {
+                blend(p.ansi[1], p.background, COMMAND_FAIL_ALPHA)
+            } else {
+                blend(p.muted, p.background, COMMAND_OK_ALPHA)
+            };
+            self.fill_rect_px(tick, color);
+        }
+        // Search matches: small accent ticks along the rail, the current one stronger.
         for &(y, current) in ticks {
             let tick = PxRect {
                 x: sb.track.x,
@@ -836,6 +871,16 @@ impl Renderer {
             let color = blend(p.accent, p.background, alpha);
             self.fill_rect_px(tick, color);
         }
+    }
+
+    /// Underlines cells `c0..=c1` of viewport row `row` in the accent colour (a hovered link),
+    /// over the row as it was painted.
+    pub fn underline_cells(&mut self, row: usize, c0: usize, c1: usize) {
+        let (x, y) = self.origin(row, c0);
+        let (cw, ch) = self.cell_size();
+        let t = self.thick.max(1);
+        let color = self.palette.accent;
+        self.fill_px((x, y + ch - t - 1, (c1 + 1 - c0) as i32 * cw, t), color);
     }
 
     /// Paints the background over `r` (where a scrollbar used to be; the caller redraws the
@@ -965,6 +1010,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
@@ -993,6 +1039,36 @@ mod tests {
     }
 
     #[test]
+    fn the_dot_of_a_tab_whose_command_failed_is_the_themes_red() {
+        let w = 900;
+        let mut r = strip_renderer(w);
+        let tabs = views(3, |i| (i > 0, false));
+        let layout = r.strip_layout(w as u32, &tabs, false, 0);
+        let view = StripView {
+            layout: &layout,
+            tabs: &tabs,
+            icon: null_mut(),
+            tab_icons: &[],
+            failed: &[false, false, true],
+            hover: Hit::None,
+            pressed: None,
+            focused: true,
+            maximized: false,
+            drag: None,
+        };
+        r.paint_strip(&view);
+        let pal = *r.palette();
+        let centre = |i: usize| {
+            let (slot, _) = layout.tabs[i].indicator.expect("a mark");
+            (slot.x + slot.w / 2, slot.y + slot.h / 2)
+        };
+        let (x, y) = centre(1);
+        assert_eq!(pixel(&r, w, x, y), pal.accent);
+        let (x, y) = centre(2);
+        assert_eq!(pixel(&r, w, x, y), pal.ansi[1]);
+    }
+
+    #[test]
     fn overflow_arrows_light_up_only_when_there_is_more_to_scroll_to() {
         let w = 700;
         let mut r = strip_renderer(w);
@@ -1005,6 +1081,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::ScrollRight,
             pressed: None,
             focused: true,
@@ -1039,6 +1116,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
@@ -1077,6 +1155,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
@@ -1122,12 +1201,48 @@ mod tests {
             h: 200,
         };
         let sb = crate::core::chrome::scrollbar(area, 400, 100, 50, false, &m).expect("thumb");
-        r.paint_scrollbar(&sb, false, &[]);
+        r.paint_scrollbar(&sb, false, &[], &[]);
         let px = r.pixels().expect("pixels");
         let (x, y) = (sb.thumb.x + sb.thumb.w / 2, sb.thumb.y + sb.thumb.h / 2);
         let i = ((y as i32 * 300 + x as i32) * 4) as usize;
         let pal = *r.palette();
         let want = blend(pal.muted, pal.background, SCROLLBAR_ALPHA_IDLE);
         assert_eq!(Rgb::new(px[i + 2], px[i + 1], px[i]), want);
+    }
+
+    #[test]
+    fn command_ticks_are_quiet_when_it_worked_and_red_when_it_failed() {
+        let cfg = Config::default();
+        let mut r = Renderer::new(&cfg, 96, Surface::Dib);
+        r.resize(300, 200);
+        let m = *r.metrics();
+        let area = crate::core::layout::Rect {
+            x: 0,
+            y: 0,
+            w: 300,
+            h: 200,
+        };
+        // The view is at the top, so the thumb does not cover the ticks below it.
+        let sb = crate::core::chrome::scrollbar(area, 400, 0, 50, false, &m).expect("rail");
+        let (ok, bad) = (150, 180);
+        r.paint_scrollbar(&sb, false, &[], &[(ok, false), (bad, true)]);
+        let pal = *r.palette();
+        let x = sb.track.x + sb.track.w / 2;
+        let at = |r: &Renderer, y: u32| {
+            let px = r.pixels().expect("pixels");
+            let i = ((y as i32 * 300 + x as i32) * 4) as usize;
+            Rgb::new(px[i + 2], px[i + 1], px[i])
+        };
+        assert_eq!(
+            at(&r, ok),
+            blend(pal.muted, pal.background, COMMAND_OK_ALPHA)
+        );
+        assert_eq!(
+            at(&r, bad),
+            blend(pal.ansi[1], pal.background, COMMAND_FAIL_ALPHA)
+        );
+        // A tick is a short mark, not a line across the rail.
+        assert_eq!(at(&r, ok + 8), pal.background);
+        assert_ne!(at(&r, ok), at(&r, bad));
     }
 }

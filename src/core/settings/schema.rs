@@ -813,6 +813,30 @@ pub static SETTINGS: &[Setting] = &[
         "Scroll to bottom",
         "Back to the live screen.",
     ),
+    chord(
+        "scroll_to_prev_prompt",
+        "ctrl+shift+up",
+        "Previous prompt",
+        "Jumps to the previous shell prompt.",
+    ),
+    chord(
+        "scroll_to_next_prompt",
+        "ctrl+shift+down",
+        "Next prompt",
+        "Jumps to the next shell prompt, then back to the live screen.",
+    ),
+    chord(
+        "select_last_output",
+        "",
+        "Select last output",
+        "Selects the output of the last command.",
+    ),
+    chord(
+        "copy_last_output",
+        "ctrl+shift+o",
+        "Copy last output",
+        "Copies the output of the last command.",
+    ),
     setting(
         "shell",
         "program",
@@ -852,6 +876,42 @@ pub static SETTINGS: &[Setting] = &[
         "PowerShell: loads the Rusty prompt and shell integration.",
         Category::Shell,
         Apply::NewTab,
+    ),
+    setting(
+        "shell_integration",
+        "marks",
+        Kind::Bool,
+        "true",
+        "Command marks",
+        "Ticks on the scrollbar for finished commands, red when they failed.",
+        Category::Shell,
+        Apply::Live,
+    ),
+    setting(
+        "shell_integration",
+        "notify_after_secs",
+        Kind::Int {
+            min: 0,
+            max: 86_400,
+            step: 1,
+            big: 10,
+            unit: "s",
+        },
+        "10",
+        "Long command alert",
+        "Flashes the taskbar when a command that long ends out of sight. 0 is off.",
+        Category::Shell,
+        Apply::Live,
+    ),
+    setting(
+        "shell_integration",
+        "editor",
+        Kind::Text,
+        "",
+        "Editor command",
+        "Ctrl+click on file:line:col runs it. {path}, {line}, {col} are filled in.",
+        Category::Shell,
+        Apply::Live,
     ),
 ];
 
@@ -923,7 +983,7 @@ impl Setting {
                 .map(hex)
                 .ok_or_else(|| "use the format #rrggbb".to_string()),
             Kind::Theme | Kind::Font | Kind::Text => {
-                if input.is_empty() {
+                if input.is_empty() && !self.default.is_empty() {
                     Err("the value cannot be empty".into())
                 } else if input.contains(['\n', '\r']) {
                     Err("the value cannot contain a line break".into())

@@ -6,6 +6,12 @@
 //! linger ends with one one-shot timer (`TIMER_SCROLLBAR`, armed by a scroll and killed when it
 //! fires); nothing else keeps a timer, and hover comes from the mouse messages.
 //!
+//! Command marks: while the scrollbar is up, a tick along the rail for every finished command of
+//! a shell that speaks OSC 133 (muted when it worked, the theme's red when it failed; see
+//! `core::shellui::command_ticks`), unless `[shell_integration] marks` is off. They are part of
+//! the shape that decides whether the rows are redrawn, so nothing is computed while the
+//! scrollbar is hidden.
+//!
 //! Painting: when the thumb's shape (rectangle or hover variant) differs from what the back
 //! buffer holds, every grid row is redrawn (the thumb may have covered cells) after the old
 //! thumb is wiped; the thumb is then painted over the rows each frame, which is idempotent.
@@ -19,14 +25,19 @@ use crate::core::chrome::{
 };
 use crate::core::input::Button;
 use crate::core::layout::Rect as PxRect;
+use crate::core::shellui::grid_ticks;
 use std::time::Instant;
 
-/// What the back buffer shows of the scrollbar: the thumb, whether it is the hover variant and
-/// the search ticks.
-pub(super) type Shape = (PxRect, bool, Vec<(u32, bool)>);
+/// Ticks along the rail: `(y, flag)`, where the flag is "current match" for a search and
+/// "failed" for a command.
+type Ticks = Vec<(u32, bool)>;
 
-/// The scrollbar to draw: its rectangles, the hover variant and the search ticks.
-type Wanted = (ScrollbarLayout, bool, Vec<(u32, bool)>);
+/// What the back buffer shows of the scrollbar: the thumb, whether it is the hover variant, the
+/// search ticks and the command ticks.
+pub(super) type Shape = (PxRect, bool, Ticks, Ticks);
+
+/// The scrollbar to draw: its rectangles, the hover variant and both kinds of ticks.
+type Wanted = (ScrollbarLayout, bool, Ticks, Ticks);
 
 /// Scrollbar state that lives between messages.
 #[derive(Default)]
@@ -116,7 +127,15 @@ impl State {
             0
         };
         let offset = self.session.term.grid.display_offset();
-        scrollbar_visible(offset, ms, engaged).then_some((layout, engaged, ticks))
+        if !scrollbar_visible(offset, ms, engaged) {
+            return None;
+        }
+        let marks = if self.config.shell_integration.marks {
+            grid_ticks(&self.session.term.grid, layout.track)
+        } else {
+            Vec::new()
+        };
+        Some((layout, engaged, ticks, marks))
     }
 
     /// What identifies the scrollbar on screen. At rest the tick of the current match is not
@@ -124,11 +143,11 @@ impl State {
     /// moving tick costs no row. While hovered the rail overlaps the text, so any change counts.
     #[inline(never)]
     fn scrollbar_shape(&self) -> Option<Shape> {
-        self.scrollbar_wanted().map(|(l, wide, mut ticks)| {
+        self.scrollbar_wanted().map(|(l, wide, mut ticks, marks)| {
             if !wide {
                 ticks.iter_mut().for_each(|t| t.1 = false);
             }
-            (l.thumb, wide, ticks)
+            (l.thumb, wide, ticks, marks)
         })
     }
 
@@ -148,13 +167,22 @@ impl State {
     /// After the rows are drawn: paints the thumb on top and remembers it.
     pub(super) fn scrollbar_paint(&mut self) {
         let wanted = self.scrollbar_wanted();
-        if let Some((layout, wide, ticks)) = &wanted {
-            if !wide && !ticks.is_empty() {
+        if let Some((layout, wide, ticks, marks)) = &wanted {
+            if !wide && !(ticks.is_empty() && marks.is_empty()) {
                 self.renderer.clear_area(layout.track);
             }
-            self.renderer.paint_scrollbar(layout, *wide, ticks);
+            self.renderer.paint_scrollbar(layout, *wide, ticks, marks);
         }
-        self.sb.drawn = self.scrollbar_shape();
+        let shape = self.scrollbar_shape();
+        if cfg!(debug_assertions) {
+            let marks = |s: &Option<Shape>| s.as_ref().map(|s| s.3.clone()).unwrap_or_default();
+            let new = marks(&shape);
+            if new != marks(&self.sb.drawn) {
+                let failed = new.iter().filter(|t| t.1).count();
+                eprintln!("rterm: scrollbar marks: n={} failed={failed}", new.len());
+            }
+        }
+        self.sb.drawn = shape;
     }
 
     /// Notices a change of the scroll position (from the wheel, keys, a drag, typing...): the

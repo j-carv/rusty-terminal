@@ -6,6 +6,7 @@ pub mod dwmapi;
 pub mod gdi32;
 pub mod imm32;
 pub mod kernel32;
+pub mod shell32;
 pub mod user32;
 
 use kernel32::{GetCurrentProcess, Handle};

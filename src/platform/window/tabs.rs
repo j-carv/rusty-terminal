@@ -51,6 +51,7 @@ pub(super) struct Parked {
     pub drawn_sel: Vec<Option<(usize, usize)>>,
     pub drawn_cursor: Option<CursorView>,
     pub sb: ScrollbarState,
+    pub links: super::links::LinkState,
     pub wake: Arc<AtomicBool>,
     /// `grid.bell_count` when the pane was last looked at (a background pane compares it).
     pub bells_seen: u32,
@@ -63,6 +64,8 @@ pub(super) struct TabInfo {
     pub activity: bool,
     /// The bell rang while the tab was in the background.
     pub bell: bool,
+    /// A command that failed (or a notification) lit the dot: it is red.
+    pub failed: bool,
     /// The profile's `icon` (`rusted`, `forged` or the path of an `.ico`); `None` shows the
     /// application icon.
     pub icon: Option<String>,
@@ -76,6 +79,7 @@ impl TabInfo {
             created: Instant::now(),
             activity: false,
             bell: false,
+            failed: false,
             icon,
             launch,
         }
@@ -137,6 +141,7 @@ pub(super) fn spawn_tab(
         drawn_sel: Vec::new(),
         drawn_cursor: None,
         sb: ScrollbarState::default(),
+        links: super::links::LinkState::default(),
         wake,
         bells_seen: 0,
     })
@@ -235,6 +240,16 @@ impl State {
                     activity: info.is_some_and(|t| t.activity),
                     bell: info.is_some_and(|t| t.bell),
                 }
+            })
+            .collect()
+    }
+
+    /// Per tab, whether its dot is red.
+    pub(super) fn tab_failed_flags(&self) -> Vec<bool> {
+        (0..self.tabs.len())
+            .map(|i| {
+                let info = self.key_at(i).and_then(|key| self.info.get(&key));
+                info.is_some_and(|t| t.failed)
             })
             .collect()
     }
@@ -384,6 +399,7 @@ impl State {
             drawn_sel: replace(&mut self.drawn_sel, incoming.drawn_sel),
             drawn_cursor: replace(&mut self.drawn_cursor, incoming.drawn_cursor),
             sb: replace(&mut self.sb, incoming.sb),
+            links: replace(&mut self.links, incoming.links),
             wake: replace(&mut self.wake, incoming.wake),
         }
     }
@@ -391,6 +407,7 @@ impl State {
     /// Before the focused pane's data is swapped out (another tab or pane takes over): the
     /// program learns it lost the focus and a drag in progress ends.
     pub(super) fn leave_tab(&mut self) {
+        self.links_leave();
         if self.focused {
             let mut bytes = Vec::new();
             input::encode_focus(false, &self.input_modes(), &mut bytes);
@@ -408,6 +425,7 @@ impl State {
         if let Some(info) = key.and_then(|k| self.info.get_mut(&k)) {
             info.activity = false;
             info.bell = false;
+            info.failed = false;
         }
         // Whatever rang while the tab was away is not news once it is in front.
         for tab in self.parked.values_mut() {
@@ -545,7 +563,6 @@ impl State {
     /// active tab then repaints its own dirty rows; a pane of a background tab only updates
     /// the strip (the activity dot and the bell).
     fn on_background_pty(&mut self, id: u32) -> Outcome {
-        let visible = self.pane_rects.iter().any(|(p, _)| *p == id);
         let Some(tab) = self.parked.get_mut(&id) else {
             return Outcome::handled();
         };
@@ -574,6 +591,15 @@ impl State {
             }
         }
         let exited = ended || tab.session.pty.wait_exit(Duration::ZERO);
+        self.finish_background(id, fed, exited)
+    }
+
+    /// What follows output of a pane that is not focused (`fed` bytes were just fed to it).
+    pub(super) fn finish_background(&mut self, id: u32, fed: usize, exited: bool) -> Outcome {
+        let visible = self.pane_rects.iter().any(|(p, _)| *p == id);
+        let Some(tab) = self.parked.get_mut(&id) else {
+            return Outcome::handled();
+        };
         let grid = &mut tab.session.term.grid;
         let title_changed = std::mem::take(&mut grid.title_changed);
         // A pane nobody is typing into does not get to write to the clipboard.
@@ -582,6 +608,7 @@ impl State {
         let rang = bells != tab.bells_seen;
         if visible {
             tab.bells_seen = bells;
+            self.deliver_alerts(id);
             if exited {
                 return self.pane_exited(id);
             }
@@ -591,7 +618,7 @@ impl State {
             .tab_index_of_pane(id)
             .and_then(|i| self.key_at(i))
             .unwrap_or(0);
-        let mut repaint = title_changed;
+        let mut repaint = title_changed | self.deliver_alerts(id);
         if let Some(info) = self.info.get_mut(&key) {
             let started = info.created.elapsed() >= STARTUP_GRACE;
             if started && fed > 0 && !info.activity {

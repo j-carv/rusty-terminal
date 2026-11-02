@@ -1,6 +1,7 @@
 //! VT/ANSI escape sequence processing: the parser, and the handler that applies it to a grid.
 
 mod cwd;
+pub(crate) use cwd::parse_file_url;
 pub mod handler;
 pub(crate) mod kitty;
 mod osc;

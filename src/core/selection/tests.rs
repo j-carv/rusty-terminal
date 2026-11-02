@@ -524,3 +524,35 @@ fn wide_character_filler_is_not_copied() {
     let s = select(&t.grid, p(0, 0), p(2, 2), SelectionMode::Simple);
     assert_eq!(s.text(&t.grid, LineEnding::Lf), "ab\u{4e2d} \u{4e2d}");
 }
+
+fn path(line: u64, col: usize, input: &str) -> Option<(Pos, Pos, String)> {
+    let t = term(60, 4, input);
+    path_at(&t.grid, p(line, col))
+}
+
+#[test]
+fn path_at_finds_the_path_with_line_and_column() {
+    let text = "  --> src\\core\\grid.rs:1204:13";
+    let (a, b, found) = path(0, 10, text).unwrap();
+    assert_eq!(found, "src\\core\\grid.rs:1204:13");
+    assert_eq!((a, b), (p(0, 6), p(0, 29)));
+    // Any cell of the token finds it; the blanks around it do not.
+    assert!(path(0, 6, text).is_some() && path(0, 29, text).is_some());
+    assert!(path(0, 3, text).is_none() && path(0, 40, text).is_none());
+    // Compiler style with a trailing colon, and a path inside brackets.
+    assert_eq!(path(0, 2, "a.c:7:5: error").unwrap().2, "a.c:7:5");
+    assert_eq!(path(0, 8, "(see src/x.rs:9)").unwrap().2, "src/x.rs:9");
+    // Not paths with a position.
+    assert!(path(0, 2, "src\\main.rs and more").is_none());
+    assert!(path(0, 2, "12:30:45 started").is_none());
+    assert!(path(0, 2, "http://a.com:80/x").is_none());
+}
+
+#[test]
+fn path_at_follows_a_soft_wrap() {
+    let t = term(10, 4, "see src/long/name.rs:42:7 now");
+    let (a, b, text) = path_at(&t.grid, p(1, 2)).unwrap();
+    assert_eq!(text, "src/long/name.rs:42:7");
+    assert_eq!(a, p(0, 4));
+    assert_eq!(b.line, 2);
+}

@@ -3,7 +3,7 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ◇ Shortcuts ›                      ○ ○ ○ ○ ○ ○ ○ ○ ● ○
- ╭─ Shortcuts ───────────────────────────────────── 1/47 ─╮
+ ╭─ Shortcuts ───────────────────────────────────── 1/51 ─╮
  │▌ ◆ New tab                    Ctrl   T                 ┃
  │    Close tab                 unbound                   ┃
  │    Close pane                 Ctrl   Shift   W         │
