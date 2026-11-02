@@ -90,3 +90,16 @@ Modelo:
 - Hipotese: lacunas do conhost do Wine 9 (decodificacao VT de entrada incompleta em modo `ENABLE_VIRTUAL_TERMINAL_INPUT`, sinal de Ctrl+C
   ignorando o modo, `NtUserSendInput` sem pares substitutos). Revalidar `keyecho.exe` no Windows real: la o modo bytes mostra `1B 5B 41` para a
   seta (o `scripts/demo/keyecho.rs` ja serve, `keyecho.exe relatorio.txt`).
+
+## [CFG] rusty-config dentro da janela do Rusty sob Wine 9: o conhost do Wine embaralha a saída de TUIs (limitação do Wine, não bloqueia)
+- Data: 2026-11-02
+- O que foi tentado: `scripts/screenshot.sh` com `rterm.exe --cmd rusty-config.exe` (o programa abre `CONIN$`/`CONOUT$`, que ligam ao
+  pseudo console) e, depois, um reprodutor (`scripts/demo/playvt.rs`) que escreve um quadro VT gerado por `--dump-vt` em pedaços que
+  nunca cortam uma sequência (16 a 80 bytes, pausas de 1 a 25 ms), com e sem as cores e sem o modo `?2026`.
+- Erro (saída relevante): a tela sai incompleta e fora de lugar (linhas faltando, trechos de sequências como `;1H` ou `29m`
+  impressos como texto). Sem cores o resultado melhora mas ainda perde posicionamentos de cursor; a demo antiga `m3-tui` (poucas
+  sequências, linha a linha) continua certa. O mesmo quadro alimentado direto no núcleo do terminal sai perfeito (goldens).
+- Hipótese: o conhost do Wine 9 reemite o próprio buffer e se perde com muitas sequências de posicionamento de cursor
+  (já descrito em `docs/ENVIRONMENT.md`). Contorno: as capturas usam o renderizador GDI do Rusty alimentado direto com o quadro
+  (`examples/config_shot.rs`, `scripts/demo/config-shots.sh`). A interação de ponta a ponta (teclas reais no ConPTY) fica para o
+  Windows real; o mapeamento de registros do console é coberto por testes puros e a CLI real por `tests/settings_cli.rs`.

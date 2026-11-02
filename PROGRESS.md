@@ -304,3 +304,39 @@ adição + remoção, `.gitattributes`/filtros ignorados (só `core.autocrlf`), 
 navegação por prompts com OSC 133 e marcas de status na barra de rolagem; usar OSC 7 / 9;9 para "nova aba na mesma pasta";
 aviso quando um comando longo termina numa aba em segundo plano (OSC 133;D com código de saída); fallback de fonte para os glifos
 (`❯ ⇡ ⇣ ✓ ✗ ≡`) quando a fonte configurada não os tem.
+
+## Configurações interativas (rusty-config)
+
+Pedido do usuário: mudar as configurações dentro do terminal, sem editar o arquivo. Segundo binário do pacote `rterm`
+(`src/bin/rusty-config.rs` + `src/bin/rusty_config/`), núcleo puro em `src/core/settings/`, bindings em `src/sys/console.rs`.
+Documentação: `docs/CONFIG-TUI.md`. Interface em inglês e sem barra de dicas (mudança de requisito do usuário no meio
+do trabalho). Commits CFG.1 a CFG.3.
+
+- [x] CFG.1 `core/settings`: esquema de todas as chaves do `config.rs` (38 chaves + 27 ações de atalho; tipo, padrão, rótulo,
+  descrição, categoria, quando aplica), edição de INI no lugar (comentários, ordem, chaves desconhecidas, BOM, CRLF, chaves
+  duplicadas, chave antes de seção, arquivo ausente, somente leitura), gravação atômica, 10 temas (Campbell, Rusty Dark/Light,
+  One Dark, Tokyo Night, Dracula, Nord, Gruvbox, Solarized), atalhos como texto/keycaps, busca difusa, `Store` (lê pelo
+  `config::parse_report`). `tests/settings_sync.rs`: esquema × `config.rs` × `config.example.ini` (padrões, faixas, opções,
+  atalhos padrão, nomes de ação, grafias de atalho, temas).
+- [x] CFG.2 TUI: decodificador VT (teclas, modificadores, kitty `CSI u`, mouse SGR) e mapeamento dos registros do console;
+  buffer de células + apresentador com diff de quadros em saída sincronizada; sessão (modo bruto, tela alternativa, restauração em
+  saída/pânico/Ctrl+Break); telas, controles, diálogos e mouse; `--script`/`--demo`/`--dump`; testes de fluxo, goldens
+  (`tests/golden_settings/`, 100x30 e 60x18) e `tests/settings_cli.rs` (binário real, sob o Wine no gate).
+- [x] CFG.3 capturas `docs/screenshots/config-tui-*.png` (`scripts/demo/config-shots.sh`, `examples/config_shot.rs`), docs.
+
+**Decisões:**
+- Entrada no Windows por registros de console (`ReadConsoleInputW`), com `CONIN$`/`CONOUT$` abertos pelo programa (funciona com
+  stdin/stdout redirecionados e dentro do ConPTY). Sequências de mouse VT também são pedidas na saída, para o ConPTY do Rusty.
+- O gate precisa rodar de fora de `.claude/worktrees/` quando o `Cargo.toml` da raiz ganha `[workspace]` (o cargo acha o
+  workspace pai): as verificações desta tarefa foram feitas numa cópia fora da árvore.
+- Capturas pelo renderizador GDI do Rusty alimentado direto com o quadro VT: o conhost do Wine 9 embaralha TUIs (BLOCKED.md).
+- O seletor de tema grava `[themes.<nome>]` e remove as cores diretas de `[colors]` (teriam prioridade sobre o tema).
+
+**Fica para a integração no terminal:** `Ctrl+,` abrindo uma janela pequena com o `rusty-config`, `rusty config`, recarga a
+quente do arquivo, glifos `╭╮╰╯` nativos, instalar o `.exe` ao lado do `rterm.exe`, e o ícone/opacidade quando o
+`config.rs` tiver essas chaves (ver `docs/CONFIG-TUI.md`).
+- [x] CFG.4 sincronia com o M5 mergeado: `[mouse]` (alternate_scroll, right_click) e `[clipboard]` (smart_ctrl_c, ctrl_v_paste,
+  osc52_write/read/max_bytes) viram as categorias Mouse & selection e Clipboard; atalhos padrão `ctrl+insert = copy` e
+  `shift+insert = paste` (uma ação pode ter vários padrões; o primeiro aparece na linha); teclas `1`-`9` e `0` para as 10 categorias;
+  `tests/settings_sync.rs` ganhou a varredura da forma `Debug` de `Config::default()`, que falha se o `config.rs` ganhar seção ou
+  chave que o esquema não tem. Como estender: `docs/CONFIG-TUI.md`.

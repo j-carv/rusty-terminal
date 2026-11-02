@@ -1,0 +1,592 @@
+//! Drawing of the main page: header, categories, the settings list with its controls, the
+//! description line, the status corner and toasts. Dialogs are drawn in `dialogs.rs` by the
+//! same [`Painter`].
+
+use super::app::{slider_span, App, Focus, Hit, Hits, Mode, ToastKind};
+use super::layout::{row_step, Layout};
+use super::palette::Ui;
+use super::screen::{Buffer, Rect, Style};
+use rterm::core::chrome::palette::blend;
+use rterm::core::config::{KeyChord, Rgb};
+use rterm::core::settings::chords::chord_caps;
+use rterm::core::settings::schema::{parse_hex, Kind, Setting};
+
+/// Width of the wordmark in cells.
+const WORDMARK_W: usize = 24;
+
+/// Pixel font of the wordmark: five rows, four columns per letter.
+const LETTERS: [[&str; 5]; 5] = [
+    ["###.", "#..#", "###.", "#.#.", "#..#"], // R
+    ["#..#", "#..#", "#..#", "#..#", ".##."], // U
+    [".###", "#...", ".##.", "...#", "###."], // S
+    ["####", ".##.", ".##.", ".##.", ".##."], // T
+    ["#..#", "#..#", ".##.", ".##.", ".##."], // Y
+];
+
+/// Everything needed to draw one frame.
+pub struct Painter<'a> {
+    pub app: &'a App,
+    pub ui: Ui,
+    pub buf: Buffer,
+    pub hits: Hits,
+    pub layout: Layout,
+}
+
+/// Draws the whole frame and returns the clickable regions.
+pub fn draw(app: &App) -> (Buffer, Hits) {
+    let ui = app.ui();
+    let (w, h) = app.size;
+    let Some(layout) = app.layout() else {
+        return (too_small(&ui, w, h), Hits::default());
+    };
+    let mut p = Painter {
+        app,
+        ui,
+        buf: Buffer::new(w, h, ui.bg),
+        hits: Hits::default(),
+        layout,
+    };
+    p.page();
+    p.dialog();
+    p.toast();
+    (p.buf, p.hits)
+}
+
+fn too_small(ui: &Ui, w: usize, h: usize) -> Buffer {
+    let mut buf = Buffer::new(w, h, ui.bg);
+    let text = "Make the window larger (60×18 at least)";
+    let x = w.saturating_sub(text.chars().count()) / 2;
+    buf.text(x, h / 2, text, Style::new(ui.muted));
+    buf
+}
+
+/// `text` cut to `max` columns with a final `…`.
+pub fn ellipsize(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let keep: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{keep}…")
+}
+
+/// `text` cut to `max` columns keeping the end, with a leading `…`.
+fn ellipsize_start(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_string();
+    }
+    let tail: String = text.chars().skip(count - max.saturating_sub(1)).collect();
+    format!("…{tail}")
+}
+
+impl Painter<'_> {
+    fn browsing(&self) -> bool {
+        matches!(self.app.mode, Mode::Browse | Mode::Edit(_))
+    }
+
+    fn page(&mut self) {
+        self.header();
+        self.banner();
+        if self.layout.compact {
+            self.tabs();
+        } else {
+            self.sidebar();
+        }
+        self.panel();
+        self.status();
+    }
+
+    // ----- header ---------------------------------------------------------------------------
+
+    fn header(&mut self) {
+        let ui = self.ui;
+        let r = self.layout.header;
+        let path = self.app.path.display().to_string();
+        if self.layout.tall {
+            self.wordmark(2, r.y);
+            let x = 2 + WORDMARK_W + 3;
+            let room = r.w.saturating_sub(x + 2);
+            self.buf
+                .text(x, r.y + 1, "Settings", Style::new(ui.fg).bold());
+            self.buf.text(
+                x,
+                r.y + 2,
+                &ellipsize_start(&path, room),
+                Style::new(ui.muted),
+            );
+        } else {
+            let mark = Style::new(ui.ember[2]).bold();
+            self.buf.text(2, r.y, "▌", mark);
+            self.buf.text(3, r.y, "RUSTY", mark);
+            self.buf.text(10, r.y, "Settings", Style::new(ui.fg).bold());
+            let room = r.w.saturating_sub(22);
+            let shown = ellipsize_start(&path, room);
+            let x = r.w.saturating_sub(shown.chars().count() + 2);
+            self.buf.text(x, r.y, &shown, Style::new(ui.muted));
+        }
+    }
+
+    /// "RUSTY" in half blocks: two pixel rows per cell, a gradient from hot to rust.
+    fn wordmark(&mut self, x: usize, y: usize) {
+        let ui = self.ui;
+        for cell_row in 0..3 {
+            for col in 0..WORDMARK_W {
+                let (letter, lc) = (col / 5, col % 5);
+                let lit =
+                    |row: usize| row < 5 && lc < 4 && LETTERS[letter][row].as_bytes()[lc] == b'#';
+                let (top_row, bottom_row) = (cell_row * 2, cell_row * 2 + 1);
+                let (top, bottom) = (lit(top_row), lit(bottom_row));
+                if !top && !bottom {
+                    continue;
+                }
+                let fg = if top { ui.ember[top_row] } else { ui.bg };
+                let bg = if bottom { ui.ember[bottom_row] } else { ui.bg };
+                self.buf
+                    .set(x + col, y + cell_row, '▀', Style::new(fg).on(bg));
+            }
+        }
+    }
+
+    fn banner(&mut self) {
+        let (Some(r), Some(text)) = (self.layout.banner, self.app.file_warning()) else {
+            return;
+        };
+        let style = Style::new(self.ui.warn);
+        self.buf.text(2, r.y, "▲", style);
+        let room = r.w.saturating_sub(6);
+        self.buf.text(4, r.y, &ellipsize(&text, room), style);
+    }
+
+    // ----- navigation -----------------------------------------------------------------------
+
+    fn frame_color(&self, focused: bool) -> Rgb {
+        if focused {
+            self.ui.accent
+        } else {
+            self.ui.border
+        }
+    }
+
+    fn sidebar(&mut self) {
+        let Some(r) = self.layout.sidebar else {
+            return;
+        };
+        let ui = self.ui;
+        let focused = self.browsing() && self.app.focus == Focus::Sidebar;
+        self.buf.rounded_box(r, self.frame_color(focused), ui.panel);
+        // The whole box answers the wheel, even between items.
+        self.hits.push(r, Hit::Category(self.app.cat));
+        let count = self.app.cats.len();
+        let spaced = r.h >= 2 * count + 3;
+        let step = if spaced { 2 } else { 1 };
+        let top = r.y + if spaced { 2 } else { 1 };
+        for (i, cat) in self.app.cats.iter().enumerate() {
+            let y = top + i * step;
+            let item = Rect::new(r.x + 1, y, r.w - 2, 1);
+            let selected = i == self.app.cat;
+            let bg = match (selected, focused) {
+                (true, true) => ui.selection,
+                (true, false) => ui.hover,
+                _ => ui.panel,
+            };
+            self.buf.tint(item, bg);
+            self.hits.push(item, Hit::Category(i));
+            if selected {
+                self.buf.set(item.x, y, '▌', Style::new(ui.accent).on(bg));
+            }
+            let glyph = if selected { ui.accent } else { ui.muted };
+            self.buf
+                .set(item.x + 2, y, cat.glyph(), Style::new(glyph).on(bg));
+            let mut label = Style::new(if selected { ui.fg } else { ui.muted });
+            if selected {
+                label = label.bold();
+            }
+            self.buf.text(item.x + 4, y, cat.label(), label);
+            let modified = self.app.store.modified_count(*cat);
+            if modified > 0 {
+                let badge = format!("◆{modified}");
+                let x = item.right() - badge.chars().count() - 1;
+                self.buf.text(x, y, &badge, Style::new(ui.accent));
+            }
+        }
+    }
+
+    /// Narrow layouts: `‹ ◐ Theme & colors ›` and a dot per category.
+    fn tabs(&mut self) {
+        let Some(r) = self.layout.tabs else {
+            return;
+        };
+        let ui = self.ui;
+        let cat = self.app.cats[self.app.cat];
+        let last = self.app.cats.len() - 1;
+        let arrow = |enabled: bool| Style::new(if enabled { ui.fg } else { ui.border });
+        self.buf.text(2, r.y, "‹", arrow(self.app.cat > 0));
+        self.hits.push(
+            Rect::new(1, r.y, 3, 1),
+            Hit::Category(self.app.cat.saturating_sub(1)),
+        );
+        self.buf
+            .text(4, r.y, &cat.glyph().to_string(), Style::new(ui.accent));
+        let label_w = self.buf.text(6, r.y, cat.label(), Style::new(ui.fg).bold());
+        self.buf
+            .text(7 + label_w, r.y, "›", arrow(self.app.cat < last));
+        self.hits.push(
+            Rect::new(6 + label_w, r.y, 3, 1),
+            Hit::Category((self.app.cat + 1).min(last)),
+        );
+        let dots = self.app.cats.len() * 2;
+        let start = r.w.saturating_sub(dots + 1);
+        for i in 0..self.app.cats.len() {
+            let current = i == self.app.cat;
+            let (glyph, color) = if current {
+                ('●', ui.accent)
+            } else {
+                ('○', ui.muted)
+            };
+            self.buf.set(start + i * 2, r.y, glyph, Style::new(color));
+            self.hits
+                .push(Rect::new(start + i * 2, r.y, 2, 1), Hit::Category(i));
+        }
+    }
+
+    // ----- panel ----------------------------------------------------------------------------
+
+    fn panel(&mut self) {
+        let ui = self.ui;
+        let r = self.layout.panel;
+        let searching = matches!(self.app.mode, Mode::Search(_));
+        let focused = self.app.focus == Focus::Panel && self.browsing() || searching;
+        self.buf.rounded_box(r, self.frame_color(focused), ui.panel);
+        let cat = self.app.cats[self.app.cat];
+        let title = if searching { "Search" } else { cat.label() };
+        let line = Style::new(self.frame_color(focused)).on(ui.panel);
+        self.buf.set(r.x + 2, r.y, ' ', line);
+        let used = self
+            .buf
+            .text(r.x + 3, r.y, title, Style::new(ui.fg).bold().on(ui.panel));
+        self.buf.set(r.x + 3 + used, r.y, ' ', line);
+        if let Mode::Search(s) = &self.app.mode {
+            self.search_body(s);
+            return;
+        }
+        let rows = self.app.rows();
+        let counter = format!(" {}/{} ", self.app.sel + 1, rows.len());
+        let x = r.right() - counter.chars().count() - 2;
+        self.buf
+            .text(x, r.y, &counter, Style::new(ui.muted).on(ui.panel));
+        self.rows(&rows);
+        self.description(&rows);
+    }
+
+    fn rows(&mut self, rows: &[&'static Setting]) {
+        let list = self.layout.list;
+        let step = row_step(list.h, rows.len());
+        let visible = list.h.min(rows.len().saturating_sub(self.app.scroll));
+        let shown = if step == 2 { rows.len() } else { visible };
+        for k in 0..shown {
+            let index = self.app.scroll + k;
+            self.row(index, rows[index], list.y + k * step);
+        }
+        self.scrollbar(rows.len());
+    }
+
+    fn scrollbar(&mut self, total: usize) {
+        let list = self.layout.list;
+        if total <= list.h {
+            return;
+        }
+        let x = self.layout.panel.right() - 1;
+        let thumb = (list.h * list.h / total).max(1);
+        let travel = list.h - thumb;
+        let max_scroll = total - list.h;
+        let top = list.y + travel * self.app.scroll / max_scroll.max(1);
+        for y in top..top + thumb {
+            self.buf
+                .set(x, y, '┃', Style::new(self.ui.muted).on(self.ui.panel));
+        }
+    }
+
+    fn row(&mut self, index: usize, setting: &'static Setting, y: usize) {
+        let ui = self.ui;
+        let list = self.layout.list;
+        let selected = index == self.app.sel;
+        let focused = selected && self.app.focus == Focus::Panel && self.browsing();
+        let bg = match (selected, focused) {
+            (true, true) => ui.selection,
+            (true, false) => ui.hover,
+            _ => ui.panel,
+        };
+        let row = Rect::new(list.x, y, list.w, 1);
+        self.buf.tint(row, bg);
+        self.hits.push(row, Hit::Row(index));
+        if selected {
+            self.buf.set(row.x, y, '▌', Style::new(ui.accent).on(bg));
+        }
+        if self.app.store.is_modified(setting) {
+            self.buf
+                .set(row.x + 2, y, '◆', Style::new(ui.accent).on(bg));
+        }
+        let ctrl_w = (row.w * 45 / 100).clamp(24, 38);
+        let ctrl_x = row.right() - ctrl_w - 1;
+        let label_w = ctrl_x.saturating_sub(row.x + 5);
+        let mut label = Style::new(ui.fg);
+        if selected {
+            label = label.bold();
+        }
+        self.buf
+            .text(row.x + 4, y, &ellipsize(setting.label, label_w), label);
+        let ctrl = Rect::new(ctrl_x, y, ctrl_w, 1);
+        self.hits.push(ctrl, Hit::Control(index));
+        self.control(index, setting, ctrl, bg);
+    }
+
+    /// The line under the list: the description of the focused setting.
+    fn description(&mut self, rows: &[&'static Setting]) {
+        let ui = self.ui;
+        let d = self.layout.detail;
+        let line = Style::new(ui.border).on(ui.panel);
+        self.buf.set(d.x, d.y, '├', line);
+        self.buf.hline(d.x + 1, d.y, d.w - 2, '─', line);
+        self.buf.set(d.right() - 1, d.y, '┤', line);
+        let room = d.w.saturating_sub(4);
+        let text = match &self.app.mode {
+            Mode::Edit(e) if e.error.is_some() => {
+                let message = e.error.clone().unwrap_or_default();
+                Some((message, ui.err))
+            }
+            _ if self.app.focus == Focus::Panel => rows
+                .get(self.app.sel)
+                .map(|s| (s.help.to_string(), ui.muted)),
+            _ => None,
+        };
+        if let Some((text, color)) = text {
+            self.buf.text(
+                d.x + 2,
+                d.y + 1,
+                &ellipsize(&text, room),
+                Style::new(color).on(ui.panel),
+            );
+        }
+    }
+
+    // ----- controls ---------------------------------------------------------------------------
+
+    fn control(&mut self, row: usize, setting: &'static Setting, r: Rect, bg: Rgb) {
+        if let Mode::Edit(e) = &self.app.mode {
+            if std::ptr::eq(e.setting, setting) {
+                self.edit_field(r, &e.input, bg);
+                return;
+            }
+        }
+        let plain = self.app.store.plain(setting);
+        match setting.kind {
+            Kind::Bool => self.toggle(r, plain == "true", bg),
+            Kind::Int { .. } | Kind::Float { .. } => self.slider(row, setting, r, &plain, bg),
+            Kind::Choice(options) => self.choice(row, options, r, &plain, bg),
+            Kind::Color => self.swatch(r, &plain, bg),
+            Kind::Theme => self.theme_value(r, &plain, bg),
+            Kind::Font => {
+                let text = ellipsize(&plain, r.w.saturating_sub(2));
+                self.buf.text(r.x, r.y, &text, Style::new(self.ui.fg));
+                let used = text.chars().count();
+                self.buf
+                    .text(r.x + used + 1, r.y, "▾", Style::new(self.ui.muted));
+            }
+            Kind::Chord { .. } => self.keycaps(r, setting, bg),
+            Kind::Text => {
+                let text = ellipsize(&plain, r.w);
+                self.buf.text(r.x, r.y, &text, Style::new(self.ui.fg));
+            }
+        }
+    }
+
+    /// `━━●  On` / `●━━  Off`.
+    fn toggle(&mut self, r: Rect, on: bool, bg: Rgb) {
+        let ui = self.ui;
+        let (knob, color, word) = if on {
+            ("━━●", ui.accent, "On")
+        } else {
+            ("●━━", ui.muted, "Off")
+        };
+        self.buf
+            .text(r.x, r.y, knob, Style::new(color).bold().on(bg));
+        let text = Style::new(if on { ui.fg } else { ui.muted });
+        self.buf.text(r.x + 5, r.y, word, text);
+    }
+
+    /// `━━━━●────  12 pt`.
+    fn slider(&mut self, row: usize, setting: &Setting, r: Rect, plain: &str, bg: Rgb) {
+        let ui = self.ui;
+        let Some(span) = slider_span(setting) else {
+            return;
+        };
+        let value = plain.parse::<f64>().unwrap_or(span.min);
+        let widest = setting.display(&format!("{}", span.max));
+        let track = r.w.saturating_sub(widest.chars().count() + 2).clamp(6, 16);
+        let knob = (span.fraction(value) * (track - 1) as f64).round() as usize;
+        let rest = blend(ui.muted, bg, 90);
+        for i in 0..track {
+            let (ch, color) = match i.cmp(&knob) {
+                std::cmp::Ordering::Less => ('━', ui.accent),
+                std::cmp::Ordering::Equal => ('●', ui.accent),
+                std::cmp::Ordering::Greater => ('─', rest),
+            };
+            let mut style = Style::new(color).on(bg);
+            if ch == '●' {
+                style = style.bold();
+            }
+            self.buf.set(r.x + i, r.y, ch, style);
+        }
+        self.hits
+            .push(Rect::new(r.x, r.y, track, 1), Hit::Slider(row));
+        let shown = setting.display(plain);
+        self.buf
+            .text(r.x + track + 2, r.y, &shown, Style::new(ui.fg).bold());
+    }
+
+    /// Segmented control; falls back to `‹ Block ›` when the chips do not fit.
+    fn choice(&mut self, row: usize, options: &[(&str, &str)], r: Rect, plain: &str, bg: Rgb) {
+        let ui = self.ui;
+        let needed: usize = options.iter().map(|(_, l)| l.chars().count() + 3).sum();
+        if needed > r.w {
+            let label = options
+                .iter()
+                .find(|(v, _)| *v == plain)
+                .map_or(plain, |(_, l)| l);
+            self.buf
+                .text(r.x, r.y, &format!("‹ {label} ›"), Style::new(ui.fg));
+            return;
+        }
+        let chip = blend(ui.fg, bg, 30);
+        let mut x = r.x;
+        for (i, (value, label)) in options.iter().enumerate() {
+            let on = *value == plain;
+            let text = format!(" {label} ");
+            let style = if on {
+                Style::new(ui.on_accent).on(ui.accent).bold()
+            } else {
+                Style::new(ui.muted).on(chip)
+            };
+            let used = self.buf.text(x, r.y, &text, style);
+            self.hits
+                .push(Rect::new(x, r.y, used, 1), Hit::Choice(row, i));
+            x += used + 1;
+        }
+    }
+
+    /// `▐████▌ #e8743b`.
+    fn swatch(&mut self, r: Rect, plain: &str, bg: Rgb) {
+        let ui = self.ui;
+        let color = parse_hex(plain).unwrap_or(Rgb::new(0, 0, 0));
+        self.buf.text(r.x, r.y, "▐████▌", Style::new(color).on(bg));
+        self.buf.text(r.x + 7, r.y, plain, Style::new(ui.fg));
+    }
+
+    fn theme_value(&mut self, r: Rect, name: &str, bg: Rgb) {
+        let ui = self.ui;
+        let themes = self.app.store.themes();
+        let found = themes.iter().find(|t| t.name == name);
+        let label = found.map_or(name, |t| t.label.as_str());
+        let shown = ellipsize(label, r.w.saturating_sub(11));
+        let used = self.buf.text(r.x, r.y, &shown, Style::new(ui.fg));
+        if let Some(t) = found {
+            let strip = [
+                t.background,
+                t.foreground,
+                t.ansi[1],
+                t.ansi[2],
+                t.ansi[3],
+                t.ansi[4],
+                t.ansi[5],
+                t.ansi[6],
+            ];
+            let x = r.x + used + 2;
+            for (i, color) in strip.iter().enumerate() {
+                self.buf.set(x + i, r.y, '█', Style::new(*color).on(bg));
+            }
+        }
+    }
+
+    fn keycaps(&mut self, r: Rect, setting: &Setting, bg: Rgb) {
+        let ui = self.ui;
+        let chords: Vec<KeyChord> = setting
+            .action()
+            .map(|a| self.app.store.bindings(a))
+            .unwrap_or_default();
+        let Some(chord) = chords.first() else {
+            self.buf
+                .text(r.x, r.y, "unbound", Style::new(ui.muted).italic());
+            return;
+        };
+        let chip = blend(ui.fg, bg, 30);
+        let mut x = r.x;
+        for cap in chord_caps(chord) {
+            let text = format!(" {cap} ");
+            let width = text.chars().count();
+            if x + width > r.right() {
+                break;
+            }
+            x += self.buf.text(x, r.y, &text, Style::new(ui.fg).on(chip)) + 1;
+        }
+        if chords.len() > 1 {
+            let more = format!("+{}", chords.len() - 1);
+            self.buf.text(x, r.y, &more, Style::new(ui.muted));
+        }
+    }
+
+    /// The text field of an inline edit, with a block caret.
+    fn edit_field(&mut self, r: Rect, input: &super::widgets::TextInput, _bg: Rgb) {
+        let ui = self.ui;
+        let field = Rect::new(r.x, r.y, r.w, 1);
+        self.buf.tint(field, ui.hover);
+        let (text, caret) = input.window(r.w.saturating_sub(2));
+        self.buf
+            .text(r.x + 1, r.y, &text, Style::new(ui.fg).on(ui.hover));
+        let at = r.x + 1 + caret;
+        let under = text.chars().nth(caret).unwrap_or(' ');
+        self.buf
+            .set(at, r.y, under, Style::new(ui.on_accent).on(ui.accent));
+    }
+
+    // ----- status corner and toast --------------------------------------------------------------
+
+    fn status(&mut self) {
+        let ui = self.ui;
+        let r = self.layout.status;
+        let help = "? help";
+        let mut x = r.right().saturating_sub(help.chars().count() + 2);
+        self.buf.text(x, r.y, help, Style::new(ui.muted));
+        if self.app.store.is_dirty() {
+            let text = "● unsaved";
+            x = x.saturating_sub(text.chars().count() + 2);
+            self.buf.text(x, r.y, text, Style::new(ui.accent));
+        }
+        if !self.layout.tall {
+            if let Some(warning) = self.app.file_warning() {
+                let room = x.saturating_sub(4);
+                self.buf
+                    .text(2, r.y, &ellipsize(&warning, room), Style::new(ui.warn));
+            }
+        }
+    }
+
+    fn toast(&mut self) {
+        let Some(toast) = &self.app.toast else {
+            return;
+        };
+        let ui = self.ui;
+        let (w, h) = (self.buf.w, self.buf.h);
+        let color = match toast.kind {
+            ToastKind::Ok => ui.ok,
+            ToastKind::Warn => ui.warn,
+            ToastKind::Err => ui.err,
+        };
+        let text = ellipsize(&toast.text, w.saturating_sub(10).min(70));
+        let width = text.chars().count() + 4;
+        let r = Rect::new(w - width - 2, h - 5, width, 3);
+        self.buf.rounded_box(r, color, ui.panel);
+        self.buf
+            .text(r.x + 2, r.y + 1, &text, Style::new(ui.fg).on(ui.panel));
+    }
+}
