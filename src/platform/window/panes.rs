@@ -205,6 +205,7 @@ impl State {
             }
             self.session.term.resize(cols, rows);
             self.refresh_selection();
+            self.search_after_resize();
             // Failure is not fatal: the child just keeps the old size.
             let _ = self.session.pty.resize(cols as u16, rows as u16);
             self.reset_pane_view(id);
@@ -221,6 +222,7 @@ impl State {
         if pane.selection.is_active() {
             pane.selection.validate(&pane.session.term.grid);
         }
+        pane.search.after_resize(&pane.session.term.grid);
         let _ = pane.session.pty.resize(cols as u16, rows as u16);
         true
     }
@@ -229,11 +231,13 @@ impl State {
     fn reset_pane_view(&mut self, id: u32) {
         if id == self.cur {
             self.drawn_sel.clear();
+            self.search.forget_drawn();
             self.drawn_cursor = None;
             self.sb.drawn = None;
             self.session.term.grid.mark_all_dirty();
         } else if let Some(p) = self.parked.get_mut(&id) {
             p.drawn_sel.clear();
+            p.search.forget_drawn();
             p.drawn_cursor = None;
             p.sb.drawn = None;
             p.session.term.grid.mark_all_dirty();
@@ -332,6 +336,7 @@ impl State {
         let update = self
             .with_pane(id, |s| {
                 s.refresh_selection();
+                s.search_on_output();
                 let grid = &mut s.session.term.grid;
                 if s.renderer.set_reverse(grid.modes.reverse_video) {
                     grid.mark_all_dirty();
@@ -389,6 +394,7 @@ impl State {
             grid.mark_all_dirty();
         }
         self.refresh_selection();
+        self.search_on_output();
         self.blink_on = true;
         self.update_blink_timer();
         self.mark_cursor_rows();

@@ -177,6 +177,7 @@ impl State {
         self.set_pressed(None);
         self.end_tab_drag(false);
         self.scrollbar_capture_lost();
+        self.search_capture_lost();
         self.end_drag()
     }
 
@@ -202,6 +203,9 @@ impl State {
             return outcome;
         }
         if let Some(outcome) = self.pane_button(button, down, at) {
+            return outcome;
+        }
+        if let Some(outcome) = self.search_button(button, down, at) {
             return outcome;
         }
         if let Some(outcome) = self.scrollbar_button(button, down, at) {
@@ -242,6 +246,9 @@ impl State {
         }
         if let Some(drag) = self.scrollbar_motion(at) {
             return drag;
+        }
+        if let Some(over) = self.search_motion(at) {
+            return over;
         }
         if let Some(strip) = self.strip_motion(at) {
             return strip;

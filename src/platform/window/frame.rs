@@ -426,6 +426,7 @@ impl State {
     pub(super) fn on_mouse_leave(&mut self) -> Outcome {
         self.chrome.mouse_tracking = false;
         let changed = self.set_hover(Hit::None);
+        self.search_pointer_left();
         let sb = self.set_scrollbar_hover(false);
         if sb {
             self.invalidate_dirty();

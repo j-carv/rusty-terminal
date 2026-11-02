@@ -167,8 +167,18 @@ impl Searcher {
         })
     }
 
-    /// Appends every match starting on lines `first..=last` (for highlighting a viewport).
+    /// Appends every match starting on lines `first..=last` (for counting a range in chunks).
     pub fn find_in_lines(&mut self, grid: &Grid, first: u64, last: u64, out: &mut Vec<Match>) {
+        self.collect(grid, first, last, false, out);
+    }
+
+    /// Appends every match that touches lines `first..=last`, including the ones that start
+    /// above `first` and wrap into the range (for highlighting a viewport).
+    pub fn find_overlapping(&mut self, grid: &Grid, first: u64, last: u64, out: &mut Vec<Match>) {
+        self.collect(grid, first, last, true, out);
+    }
+
+    fn collect(&mut self, grid: &Grid, first: u64, last: u64, touch: bool, out: &mut Vec<Match>) {
         if self.query.is_empty() {
             return;
         }
@@ -184,7 +194,8 @@ impl Searcher {
             for s in 0..n {
                 if self.matches_at(s) {
                     let m = self.make_match(s);
-                    if m.start.line >= first && m.start.line <= last {
+                    let lo = if touch { m.end.line } else { m.start.line };
+                    if lo >= first && m.start.line <= last {
                         out.push(m);
                     }
                 }
@@ -292,6 +303,208 @@ pub fn find_next(grid: &Grid, query: &str, case_sensitive: bool, from: Pos) -> O
 /// One-shot helper: last match starting before `before`.
 pub fn find_prev(grid: &Grid, query: &str, case_sensitive: bool, before: Pos) -> Option<Match> {
     Searcher::new(query, case_sensitive).find_prev(grid, before)
+}
+
+// ------------------------------------------------------------------ UI helpers ---
+
+/// Most characters the search box takes.
+pub const MAX_QUERY_CHARS: usize = 256;
+/// Most matches counted; more show as `999+`.
+pub const MAX_COUNT: usize = 999;
+
+/// Highlighted columns of one row, inclusive: `(first, last, is the current match)`.
+pub type Span = (usize, usize, bool);
+
+/// Appends the spans `matches` cover on row `line` of a `cols` wide screen (a match that wraps
+/// covers the tail of its first row, whole middle rows and the head of its last row).
+pub fn row_spans(
+    matches: &[Match],
+    current: Option<Match>,
+    line: u64,
+    cols: usize,
+    out: &mut Vec<Span>,
+) {
+    let last = cols.saturating_sub(1);
+    for m in matches
+        .iter()
+        .filter(|m| m.start.line <= line && line <= m.end.line)
+    {
+        let lo = if m.start.line == line { m.start.col } else { 0 };
+        let hi = if m.end.line == line { m.end.col } else { last };
+        if lo <= last {
+            out.push((lo, hi.min(last), current == Some(*m)));
+        }
+    }
+}
+
+/// Counts matches in the background: `step` scans a few rows at a time, oldest first, so the
+/// caller can stop when its time budget is spent and continue later.
+#[derive(Default)]
+pub struct Count {
+    /// Start of every match found so far (at most [`MAX_COUNT`]), in order.
+    pub starts: Vec<Pos>,
+    /// Next absolute row to scan.
+    next: u64,
+    pub done: bool,
+    /// Stopped at the cap: there are more matches than `starts` holds.
+    pub capped: bool,
+}
+
+impl Count {
+    pub fn new(grid: &Grid) -> Count {
+        Count {
+            starts: Vec::new(),
+            next: grid.first_abs_line(),
+            done: false,
+            capped: false,
+        }
+    }
+
+    /// Scans up to `rows` more rows.
+    pub fn step(&mut self, searcher: &mut Searcher, grid: &Grid, rows: u64) {
+        let first = self.next.max(grid.first_abs_line());
+        let end = grid.end_abs_line();
+        if self.done || first >= end {
+            self.done = true;
+            return;
+        }
+        let last = (first + rows - 1).min(end - 1);
+        let mut found = Vec::new();
+        searcher.find_in_lines(grid, first, last, &mut found);
+        for m in found {
+            if self.starts.len() >= MAX_COUNT {
+                self.capped = true;
+                self.done = true;
+                return;
+            }
+            self.starts.push(m.start);
+        }
+        self.next = last + 1;
+        self.done = self.next >= end;
+    }
+
+    /// 1-based number of the match starting at `p`, when the scan has seen it.
+    pub fn index_of(&self, p: Pos) -> Option<usize> {
+        let i = self.starts.partition_point(|&s| s < p);
+        (self.starts.get(i) == Some(&p)).then_some(i + 1)
+    }
+}
+
+/// The counter of the search box and whether it is shown muted: a dash for an empty query,
+/// `0/0` without matches, `3/17` (`3/999+` at the cap, `3/12+` while the count is running).
+pub fn counter_text(query_empty: bool, count: &Count, current: Option<Pos>) -> (String, bool) {
+    if query_empty {
+        return ("\u{2014}".into(), true);
+    }
+    let n = count.starts.len();
+    if n == 0 {
+        return if count.done {
+            ("0/0".into(), true)
+        } else {
+            ("\u{2026}".into(), true)
+        };
+    }
+    let plus = if count.done && !count.capped { "" } else { "+" };
+    match current.and_then(|p| count.index_of(p)) {
+        Some(i) => (format!("{i}/{n}{plus}"), false),
+        None => (format!("{n}{plus}"), false),
+    }
+}
+
+/// A one-line text field: the text, a caret and an optional selection, in characters.
+#[derive(Default, Clone)]
+pub struct LineEdit {
+    chars: Vec<char>,
+    caret: usize,
+    anchor: Option<usize>,
+}
+
+impl LineEdit {
+    pub fn text(&self) -> String {
+        self.chars.iter().collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chars.is_empty()
+    }
+
+    pub fn caret(&self) -> usize {
+        self.caret
+    }
+
+    /// The selected characters `(first, end)`, `None` when nothing is selected.
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        let a = self.anchor.filter(|&a| a != self.caret)?;
+        Some((a.min(self.caret), a.max(self.caret)))
+    }
+
+    pub fn select_all(&mut self) {
+        self.anchor = Some(0);
+        self.caret = self.chars.len();
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        let sel = self.selection();
+        self.anchor = None;
+        let Some((a, b)) = sel else { return false };
+        self.chars.drain(a..b);
+        self.caret = a;
+        true
+    }
+
+    /// Types `s` over the selection (control characters are dropped). True if the text changed.
+    pub fn insert(&mut self, s: &str) -> bool {
+        let mut changed = self.delete_selection();
+        for c in s.chars().filter(|c| !c.is_control()) {
+            if self.chars.len() >= MAX_QUERY_CHARS {
+                break;
+            }
+            self.chars.insert(self.caret, c);
+            self.caret += 1;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Moves the caret to character `to`, extending the selection when `extend`.
+    pub fn move_to(&mut self, to: usize, extend: bool) {
+        if extend {
+            self.anchor.get_or_insert(self.caret);
+        } else {
+            self.anchor = None;
+        }
+        self.caret = to.min(self.chars.len());
+    }
+
+    pub fn left(&mut self, extend: bool) {
+        match self.selection() {
+            Some((a, _)) if !extend => self.move_to(a, false),
+            _ => self.move_to(self.caret.saturating_sub(1), extend),
+        }
+    }
+
+    pub fn right(&mut self, extend: bool) {
+        match self.selection() {
+            Some((_, b)) if !extend => self.move_to(b, false),
+            _ => self.move_to(self.caret + 1, extend),
+        }
+    }
+
+    /// Backspace (`forward` false) or Delete. True if the text changed.
+    pub fn erase(&mut self, forward: bool) -> bool {
+        if self.selection().is_none() {
+            self.anchor = Some(self.caret);
+            self.move_to(
+                if forward {
+                    self.caret + 1
+                } else {
+                    self.caret.saturating_sub(1)
+                },
+                true,
+            );
+        }
+        self.delete_selection()
+    }
 }
 
 #[cfg(test)]
@@ -461,5 +674,210 @@ mod tests {
         assert_eq!(m.start.line, 31337);
         let m = find_prev(&t.grid, "number 7 ", true, p(50_000, 0)).unwrap();
         assert_eq!(m.start.line, 7);
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::core::vt::Terminal;
+    use std::time::{Duration, Instant};
+
+    fn p(line: u64, col: usize) -> Pos {
+        Pos { line, col }
+    }
+
+    fn m(a: (u64, usize), b: (u64, usize)) -> Match {
+        Match {
+            start: p(a.0, a.1),
+            end: p(b.0, b.1),
+        }
+    }
+
+    fn spans(ms: &[Match], cur: Option<Match>, line: u64, cols: usize) -> Vec<Span> {
+        let mut out = Vec::new();
+        row_spans(ms, cur, line, cols, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_match_on_one_row_is_one_span() {
+        let ms = [m((3, 2), (3, 5)), m((3, 8), (3, 9)), m((4, 0), (4, 1))];
+        assert_eq!(spans(&ms, None, 3, 20), [(2, 5, false), (8, 9, false)]);
+        assert_eq!(
+            spans(&ms, Some(ms[1]), 3, 20),
+            [(2, 5, false), (8, 9, true)]
+        );
+        assert!(spans(&ms, None, 5, 20).is_empty());
+    }
+
+    #[test]
+    fn a_wrapped_match_covers_the_tail_the_middle_and_the_head() {
+        let ms = [m((1, 17), (3, 2))];
+        assert_eq!(spans(&ms, Some(ms[0]), 1, 20), [(17, 19, true)]);
+        assert_eq!(spans(&ms, Some(ms[0]), 2, 20), [(0, 19, true)]);
+        assert_eq!(spans(&ms, Some(ms[0]), 3, 20), [(0, 2, true)]);
+        assert!(spans(&ms, None, 0, 20).is_empty());
+        assert!(spans(&ms, None, 4, 20).is_empty());
+    }
+
+    #[test]
+    fn spans_are_clamped_to_the_screen_width() {
+        let ms = [m((0, 30), (0, 32)), m((0, 18), (0, 25))];
+        assert_eq!(spans(&ms, None, 0, 20), [(18, 19, false)]);
+    }
+
+    #[test]
+    fn overlapping_finds_matches_that_start_above_the_range() {
+        // 10 columns: "abcdefghXY" + "Zabc" wraps, so "XYZ" starts on row 0 and ends on row 1.
+        let mut t = Terminal::new(10, 4);
+        t.feed(b"abcdefghXYZabc");
+        let g = &t.grid;
+        let mut s = Searcher::new("xyz", false);
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        s.find_overlapping(g, 1, 1, &mut a);
+        s.find_in_lines(g, 1, 1, &mut b);
+        assert_eq!(a.len(), 1);
+        assert_eq!((a[0].start, a[0].end), (p(0, 8), p(1, 0)));
+        assert!(b.is_empty());
+        // The viewport spans of row 1 show the head of the wrapped match.
+        assert_eq!(spans(&a, Some(a[0]), 1, 10), [(0, 0, true)]);
+    }
+
+    #[test]
+    fn a_wide_character_match_covers_both_cells() {
+        let mut t = Terminal::new(10, 2);
+        t.feed("a\u{4e2d}\u{6587}b".as_bytes());
+        let mut s = Searcher::new("\u{4e2d}", true);
+        let mut out = Vec::new();
+        s.find_overlapping(&t.grid, 0, 1, &mut out);
+        assert_eq!(spans(&out, None, 0, 10), [(1, 2, false)]);
+    }
+
+    fn lines(n: usize) -> Terminal {
+        let mut t = Terminal::new(20, 5);
+        for i in 0..n {
+            t.feed(format!("line {i} {}\r\n", if i % 3 == 0 { "hit" } else { "miss" }).as_bytes());
+        }
+        t
+    }
+
+    #[test]
+    fn counting_in_chunks_matches_one_pass() {
+        let t = lines(100);
+        let mut s = Searcher::new("hit", true);
+        let mut c = Count::new(&t.grid);
+        let mut steps = 0;
+        while !c.done {
+            c.step(&mut s, &t.grid, 7);
+            steps += 1;
+            assert!(steps < 100, "the count never ends");
+        }
+        assert_eq!(c.starts.len(), 34);
+        assert!(!c.capped);
+        let mut all = Vec::new();
+        s.find_in_lines(&t.grid, 0, 200, &mut all);
+        let starts: Vec<Pos> = all.iter().map(|m| m.start).collect();
+        assert_eq!(c.starts, starts);
+        assert_eq!(c.index_of(starts[0]), Some(1));
+        assert_eq!(c.index_of(starts[33]), Some(34));
+        assert_eq!(c.index_of(p(1, 1)), None);
+    }
+
+    #[test]
+    fn the_count_stops_at_the_cap() {
+        let mut t = Terminal::new(20, 5);
+        for _ in 0..2000 {
+            t.feed(b"hit\r\n");
+        }
+        let mut s = Searcher::new("hit", true);
+        let mut c = Count::new(&t.grid);
+        let start = Instant::now();
+        while !c.done {
+            c.step(&mut s, &t.grid, 512);
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert_eq!(c.starts.len(), MAX_COUNT);
+        assert!(c.capped);
+        assert_eq!(counter_text(false, &c, Some(c.starts[2])).0, "3/999+");
+        // A match past the cap has no number.
+        assert_eq!(counter_text(false, &c, Some(p(1500, 0))).0, "999+");
+    }
+
+    #[test]
+    fn counter_texts() {
+        let t = lines(10);
+        let mut s = Searcher::new("hit", true);
+        let mut c = Count::new(&t.grid);
+        assert_eq!(counter_text(true, &c, None), ("\u{2014}".into(), true));
+        assert_eq!(counter_text(false, &c, None), ("\u{2026}".into(), true));
+        c.step(&mut s, &t.grid, 4);
+        assert!(!c.done);
+        let first = c.starts[0];
+        assert_eq!(counter_text(false, &c, Some(first)), ("1/2+".into(), false));
+        while !c.done {
+            c.step(&mut s, &t.grid, 4);
+        }
+        assert_eq!(
+            counter_text(false, &c, Some(c.starts[2])),
+            ("3/4".into(), false)
+        );
+        assert_eq!(counter_text(false, &c, None), ("4".into(), false));
+        let none = Count {
+            starts: Vec::new(),
+            done: true,
+            ..Count::new(&t.grid)
+        };
+        assert_eq!(counter_text(false, &none, None), ("0/0".into(), true));
+    }
+
+    fn edit(text: &str) -> LineEdit {
+        let mut e = LineEdit::default();
+        e.insert(text);
+        e
+    }
+
+    #[test]
+    fn typing_and_erasing() {
+        let mut e = edit("a\u{4e2d}c");
+        assert_eq!((e.text().as_str(), e.caret()), ("a\u{4e2d}c", 3));
+        e.left(false);
+        assert!(e.erase(false));
+        assert_eq!((e.text().as_str(), e.caret()), ("ac", 1));
+        assert!(e.insert("b\nX\t"));
+        assert_eq!(e.text(), "abXc");
+        assert!(e.erase(true));
+        assert_eq!(e.text(), "abX");
+        e.move_to(0, false);
+        assert!(!e.erase(false));
+        assert!(!e.insert("\r"));
+    }
+
+    #[test]
+    fn selection_is_replaced_by_typing_and_deleted_by_erasing() {
+        let mut e = edit("hello world");
+        e.select_all();
+        assert_eq!(e.selection(), Some((0, 11)));
+        assert!(e.insert("x"));
+        assert_eq!((e.text().as_str(), e.selection()), ("x", None));
+        let mut e = edit("hello world");
+        e.move_to(5, false);
+        e.right(true);
+        e.right(true);
+        assert_eq!(e.selection(), Some((5, 7)));
+        e.left(false);
+        assert_eq!((e.caret(), e.selection()), (5, None));
+        e.move_to(2, false);
+        e.move_to(6, true);
+        assert!(e.erase(true));
+        assert_eq!(e.text(), "heworld");
+    }
+
+    #[test]
+    fn the_text_is_capped() {
+        let mut e = LineEdit::default();
+        e.insert(&"a".repeat(MAX_QUERY_CHARS + 50));
+        assert_eq!(e.text().chars().count(), MAX_QUERY_CHARS);
+        assert!(!e.insert("b"));
     }
 }

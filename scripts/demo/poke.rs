@@ -12,6 +12,9 @@
 //      poke.exe <espera_ms> ncdblclk                   duplo clique na area de arrastar (WM_NCLBUTTONDBLCLK)
 //      poke.exe <espera_ms> tabmove <i> <n>            leva o ponteiro ao centro da aba i (0 = primeira) de n abas
 //      poke.exe <espera_ms> tabdrag <i> <n> <dx>       pressiona a aba i de n e arrasta dx pixels, sem soltar
+//      poke.exe <espera_ms> key <vk>                   tecla virtual (down + up) postada na janela
+//      poke.exe <espera_ms> type <texto>               um WM_CHAR por caractere
+//      poke.exe <espera_ms> seq "<cmd>;<cmd>;..."      varios comandos em ordem (key/type/click/move/wait <ms>)
 //      poke.exe <espera_ms> splitdrag <pm> <y> <dx>    pressiona no x = pm/1000 da largura (uma divisoria vertical) e arrasta dx pixels, sem soltar
 // Coordenadas negativas contam a partir do lado direito (x) ou de baixo (y) da area cliente.
 use std::ffi::c_void;
@@ -26,6 +29,9 @@ extern "system" {
     fn SetCursorPos(x: i32, y: i32) -> i32;
 }
 
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_KEYUP: u32 = 0x0101;
+const WM_CHAR: u32 = 0x0102;
 const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
@@ -79,6 +85,23 @@ fn main() {
         std::thread::sleep(Duration::from_millis(100));
     };
     std::thread::sleep(wait);
+    if args.get(2).map(String::as_str) == Some("seq") {
+        for step in args.get(3).expect("seq precisa de comandos").split(';') {
+            let step = step.trim();
+            let mut one = vec![args[0].clone(), "0".to_string()];
+            match step.split_once(' ') {
+                Some(("type", text)) => one.extend(["type".to_string(), text.to_string()]),
+                _ => one.extend(step.split_whitespace().map(String::from)),
+            }
+            run(hwnd, &one);
+        }
+    } else {
+        run(hwnd, &args);
+    }
+}
+
+/// Runs one command (`args[2..]`) against the window.
+fn run(hwnd: *mut c_void, args: &[String]) {
     let post = |msg: u32, wparam: usize, x: i32, y: i32| {
         // SAFETY: janela valida (ou ja destruida, e a chamada so falha); mensagens simples.
         unsafe { PostMessageW(hwnd, msg, wparam, lparam(x, y)) };
@@ -90,7 +113,26 @@ fn main() {
     unsafe { GetClientRect(hwnd, &mut rect) };
     let abs = |v: i32, size: i32| if v < 0 { size + v } else { v };
     let (cw, ch) = (rect[2], rect[3]);
+    let args = args.to_vec();
     match args.get(2).map(String::as_str) {
+        Some("wait") => std::thread::sleep(Duration::from_millis(arg(&args, 3) as u64)),
+        Some("key") => {
+            let vk = arg(&args, 3) as usize;
+            // SAFETY: janela valida; mensagens simples (lParam: repeticao 1, depois "solta").
+            unsafe {
+                PostMessageW(hwnd, WM_KEYDOWN, vk, 1);
+                std::thread::sleep(Duration::from_millis(20));
+                PostMessageW(hwnd, WM_KEYUP, vk, 1 | 3 << 30);
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        Some("type") => {
+            for unit in args[3].encode_utf16() {
+                // SAFETY: janela valida; um WM_CHAR por unidade UTF-16.
+                unsafe { PostMessageW(hwnd, WM_CHAR, unit as usize, 1) };
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
         Some("move") => {
             let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
             let mut screen = [x, y];

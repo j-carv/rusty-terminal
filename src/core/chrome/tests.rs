@@ -766,3 +766,91 @@ fn scrollbar_scales_with_dpi() {
         assert_eq!(l.track.x + l.track.w + m.sb_margin, 1000);
     }
 }
+
+#[test]
+fn search_box_floats_at_the_top_right_of_the_pane() {
+    for dpi in DPIS {
+        let m = m96().scaled(dpi);
+        let pane = rect(100, m.strip_h, 900, 600);
+        let l = search_layout(pane, &m).unwrap();
+        assert_eq!(l.bounds.w, m.search_w);
+        assert_eq!(l.bounds.h, m.search_h);
+        assert_eq!(l.bounds.y, pane.y + m.search_margin);
+        assert_eq!(right(l.bounds) + m.search_margin, right(pane));
+        // Left to right: field, counter, then the four buttons, all inside the box.
+        let order = [l.input, l.counter, l.case, l.prev, l.next, l.close];
+        for (a, b) in order.iter().zip(&order[1..]) {
+            assert!(right(*a) <= b.x, "{a:?} {b:?}");
+        }
+        for r in order {
+            assert!(r.x >= l.bounds.x && right(r) <= right(l.bounds), "{r:?}");
+            assert!(r.y >= l.bounds.y && bottom(r) <= bottom(l.bounds), "{r:?}");
+        }
+        assert!(
+            l.input.w >= 3 * l.case.w,
+            "the field must have room: {}",
+            l.input.w
+        );
+        for b in [l.case, l.prev, l.next, l.close] {
+            assert_eq!((b.w, b.h), (l.case.w, l.case.h));
+        }
+    }
+}
+
+#[test]
+fn search_box_shrinks_with_the_pane_and_vanishes_when_too_narrow() {
+    let m = m96();
+    let l = search_layout(rect(0, 32, 300, 400), &m).unwrap();
+    assert_eq!(l.bounds.w, 300 - 2 * m.search_margin);
+    assert!(search_layout(rect(0, 32, 200, 400), &m).is_none());
+    assert!(search_layout(rect(0, 32, 900, 40), &m).is_none());
+}
+
+#[test]
+fn search_hit_test_names_the_part_under_the_pointer() {
+    let m = m96();
+    let l = search_layout(rect(0, 32, 900, 400), &m).unwrap();
+    let centre = |r: Rect| ((r.x + r.w / 2) as i32, (r.y + r.h / 2) as i32);
+    for (r, hit) in [
+        (l.case, SearchHit::Case),
+        (l.prev, SearchHit::Prev),
+        (l.next, SearchHit::Next),
+        (l.close, SearchHit::Close),
+        (l.input, SearchHit::Input),
+        (l.counter, SearchHit::Input),
+    ] {
+        let (x, y) = centre(r);
+        assert_eq!(search_hit(&l, x, y), hit);
+    }
+    let (x, y) = (l.bounds.x as i32 + 1, l.bounds.y as i32 + 1);
+    assert_eq!(search_hit(&l, x, y), SearchHit::Input);
+    assert_eq!(search_hit(&l, x - 2, y), SearchHit::Outside);
+    assert_eq!(search_hit(&l, x, y - 2), SearchHit::Outside);
+    let (x, y) = (right(l.bounds) as i32, bottom(l.bounds) as i32);
+    assert_eq!(search_hit(&l, x, y), SearchHit::Outside);
+    assert_eq!(search_hit(&l, x - 1, y - 1), SearchHit::Input);
+}
+
+#[test]
+fn scroll_ticks_follow_the_track() {
+    let track = rect(990, 34, 4, 500);
+    assert_eq!(scroll_tick(track, 1000, 0), 34);
+    assert_eq!(scroll_tick(track, 1000, 500), 34 + 250);
+    assert_eq!(scroll_tick(track, 1000, 999), 34 + 499);
+    // Past the end clamps; an empty buffer does not divide by zero.
+    assert_eq!(scroll_tick(track, 1000, 5000), 34 + 499);
+    assert_eq!(scroll_tick(track, 0, 0), 34);
+}
+
+#[test]
+fn the_field_scrolls_to_keep_the_caret_in_view() {
+    // Everything fits: no scroll.
+    assert_eq!(field_scroll(0, 30, 30, 100), 0);
+    // Typing past the right edge scrolls just enough.
+    assert_eq!(field_scroll(0, 150, 150, 100), 51);
+    // Moving the caret back left scrolls back.
+    assert_eq!(field_scroll(51, 20, 150, 100), 20);
+    // A shrinking text pulls the scroll back, never past the end.
+    assert_eq!(field_scroll(51, 90, 90, 100), 0);
+    assert_eq!(field_scroll(0, 0, 0, 100), 0);
+}

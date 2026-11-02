@@ -653,3 +653,56 @@ no painel sob o ponteiro, o anel e a divisória nos 4 DPIs, `Alt+setas` chegando
 em cada painel (cwd por OSC 7/9;9 ao dividir), vim/less/fzf num painel sem foco recebendo foco (`?1004`) ao clicar, e a RAM absoluta de
 1 aba, 4 abas e 4 abas x 2 painéis (`rterm.exe --measure-ram 5000 --cmd cmd.exe --split right=cmd.exe --tab cmd.exe --split right=cmd.exe ...`
 com `check-ram.ps1`).
+
+## M6 — UI da busca (concluído; validar no Windows real: ver o fim da seção)
+
+Caixa de busca por painel desenhada pelo Rusty (GDI), com realce das ocorrências, contagem em segundo plano e tracinhos na barra de
+rolagem. Visual calmo, sem rótulos nem dicas: campo, contador, `Aa` e três ícones. Decisões visuais em `docs/DESIGN.md` §4.8. Prints:
+`docs/screenshots/ui-search.png` (log de build, `3/12`), `ui-search-light.png`, `ui-search-scroll.png` (log longo, ocorrência no scrollback,
+tracinhos na barra) — `scripts/demo/ui-search.sh`.
+
+- [x] M6.1 helpers puros (`core/search.rs`, `core/chrome.rs`): `Searcher::find_overlapping` (ocorrências que tocam um intervalo, inclusive as que
+      começam acima), `row_spans` (colunas realçadas de uma linha a partir de `Match`, com quebra entre linhas e largura dos caracteres largos),
+      `Count` (contagem em fatias de linhas, mais antigas primeiro, teto de 999), `counter_text`, `LineEdit` (campo de uma linha com cursor e
+      seleção), `search_layout`/`search_hit`/`scroll_tick`/`field_scroll` (geometria, teste de acerto, tracinhos, rolagem do campo); testes unitários.
+- [x] M6.2 caixa e teclas (`platform/window/search.rs`, `render/chrome/search.rs`): estado por painel (`SearchState` viaja com o painel em `Parked`);
+      ação `search` (`ctrl+shift+f`, já no esquema do rusty-config; nenhuma ação ou chave nova) abre com a última consulta selecionada; o campo
+      captura as teclas só quando tem o teclado (`focus`); `Enter`/`F3`/`↓` próxima, `Shift+Enter`/`Shift+F3`/`↑` anterior, `Esc` fecha,
+      `Alt+C` maiúsculas, `Ctrl+V`/`Shift+Insert` cola, `Ctrl+A`, `Shift`+setas selecionam; IME no cursor do campo (`ime.place`); I-beam sobre o campo.
+- [x] M6.3 realce (`render.rs`): tinta de acento a 27% sobre o fundo da célula, atual em acento sólido com texto de contraste, seleção + ocorrência
+      coexistem (atual vence); as linhas só são repintadas quando seus trechos mudam (`SearchState::drawn`, como a seleção); a vista rola até a
+      atual (`scroll_to_abs_line` só se ela não estiver visível); recontagem depois de saída (com 60 ms de silêncio), de resize e de reflow.
+- [x] M6.4 comportamento: reabrir mantém a consulta (selecionada); fechar limpa os realces; consulta e flag de maiúsculas por painel; mouse (botões
+      disparam ao soltar, clique no campo posiciona o cursor, clique fora mantém a caixa e devolve o teclado ao terminal); tracinhos de acento na
+      barra de rolagem só com a caixa aberta e a contagem completa (a barra fica visível enquanto isso).
+- [x] M6.5 testes: `core/search.rs` (spans, quebra entre linhas, caracteres largos, contagem em fatias e teto, `LineEdit`), `core/chrome/tests.rs`
+      (geometria, teste de acerto, tracinhos, rolagem do campo), `platform/window/search.rs` (teclas, primeira ocorrência, passos com volta,
+      revelar no scrollback, linhas que mudam, quebra entre linhas, maiúsculas, resize), `render.rs` e `render/chrome/search.rs` (pixels do realce,
+      da caixa, dos botões, do cursor, dos tracinhos) e `tests/search_ui.rs` (janela real sob o Wine, mensagens postadas: abrir, digitar, passos,
+      rolagem até o scrollback, só as linhas que mudam são repintadas, botões e cliques, `Esc`, reabrir selecionado, uma caixa por painel, teto da
+      contagem, o timer de busca sempre desarmado no fim).
+
+Chaves, ações e opções novas: nenhuma (a ação `search` e seu atalho já existiam). `poke.exe` ganhou `key <vk>`, `type <texto>` e `seq "<cmd>;..."`.
+
+Decisões:
+- **Realce por assinatura de linha em vez de marcar linhas sujas:** as ocorrências que tocam a vista são recalculadas a cada pedido de repintura
+  (dezenas de microssegundos) e viram trechos por linha; uma linha é repintada se seus trechos diferem dos desenhados. Saída nova, rolagem, resize e
+  mudança da atual não precisam saber que linhas mudaram (uma ocorrência que quebra entre linhas muda a linha de cima sem ela estar suja).
+- **Contagem em fatias e um só timer:** uma fatia (512 linhas por passo, 6 ms) roda na hora (o caso comum termina ali); o resto, e a recontagem depois
+  de saída, roda num timer de um disparo (`TIMER_SEARCH`, 4 ms entre fatias, 60 ms de silêncio depois de saída) que só existe enquanto há contagem
+  incompleta ou velha. Os tracinhos só aparecem com a contagem completa (senão cada fatia repintaria a tela).
+- **Tracinhos fora do desenho das linhas:** a ocorrência atual mudando de tracinho não repinta a tela (a trilha é apagada e redesenhada inteira a cada
+  quadro enquanto há tracinhos); com o ponteiro na barra (variante larga, que cobre 2 px do texto) qualquer mudança repinta as linhas.
+- **Cursor da caixa não pisca:** nenhum timer ocioso; `focus` (teclado na caixa) é separado de `open` (caixa visível), por isso clicar fora mantém a
+  caixa e devolve o teclado ao terminal.
+- **Sem copiar/recortar nem palavras:** o pedido só tinha `Ctrl+V`; `Ctrl+C`/`Ctrl+X`/`Ctrl+setas` ficaram de fora (sobraram do corte feito quando o `.exe`
+  estava a 4 KB do limite; com o passe de tamanho há folga para recolocá-los). `LineEdit` guarda `Vec<char>`: mais simples e menor que `String` com deslocamentos em bytes.
+- **Lacunas:** na tela alternativa só as linhas da própria tela são realçadas e o scrollback da tela principal entra na contagem mas não pode ser
+  mostrado; a contagem passa de 999 só como `999+` e os tracinhos cobrem as primeiras 999 ocorrências; o campo não seleciona com o mouse (arrastar).
+
+Números: a busca custou ~39 KB no `.exe` (motor `Searcher`, `Count`, `LineEdit`, a caixa e o realce); com o passe de tamanho (`SZ.7` incluído)
+`rterm.exe` = 919.552 bytes (limite 1.048.576).
+
+Validar no Windows real: IME (composição no cursor do campo, `Esc`/`Enter` durante a composição), `Alt+C` (o `Alt` solto depois do atalho não pode
+abrir o menu do sistema), `Ctrl+V` com texto de várias linhas, Segoe Fluent Icons nos botões, a caixa nos 4 DPIs e em painéis estreitos, o desempenho da
+contagem num scrollback de 100 mil linhas e a recontagem durante saída contínua (`cat` de um arquivo grande com a caixa aberta).

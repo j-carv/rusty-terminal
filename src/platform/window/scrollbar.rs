@@ -21,8 +21,12 @@ use crate::core::input::Button;
 use crate::core::layout::Rect as PxRect;
 use std::time::Instant;
 
-/// What the back buffer shows of the scrollbar: the thumb and whether it is the hover variant.
-pub(super) type Shape = (PxRect, bool);
+/// What the back buffer shows of the scrollbar: the thumb, whether it is the hover variant and
+/// the search ticks.
+pub(super) type Shape = (PxRect, bool, Vec<(u32, bool)>);
+
+/// The scrollbar to draw: its rectangles, the hover variant and the search ticks.
+type Wanted = (ScrollbarLayout, bool, Vec<(u32, bool)>);
 
 /// Scrollbar state that lives between messages.
 #[derive(Default)]
@@ -55,7 +59,7 @@ impl ScrollbarState {
 
 impl State {
     /// The pane the scrollbar floats over; with several panes, inside the focus ring.
-    fn scrollbar_area(&self) -> PxRect {
+    pub(super) fn scrollbar_area(&self) -> PxRect {
         let pane = self.cur_pane_rect();
         if self.panes_shared() {
             inset(pane, self.renderer.metrics().focus_border)
@@ -83,6 +87,11 @@ impl State {
         )
     }
 
+    /// The widest rail of the pane (what a repaint of the ticks must cover).
+    pub(super) fn scrollbar_layout_wide(&self) -> Option<ScrollbarLayout> {
+        self.scrollbar_layout(true)
+    }
+
     /// Hovered or dragged: the wide, stronger variant.
     fn scrollbar_engaged(&self) -> bool {
         self.sb.hover || self.sb.grab.is_some()
@@ -94,18 +103,33 @@ impl State {
         })
     }
 
-    /// The thumb that should be on screen now (and its variant), if any.
-    fn scrollbar_wanted(&self) -> Option<(ScrollbarLayout, bool)> {
+    /// The thumb that should be on screen now, its variant and the search ticks, if any. An open
+    /// search with matches keeps the scrollbar up, so the ticks can be seen.
+    #[inline(never)]
+    fn scrollbar_wanted(&self) -> Option<Wanted> {
         let engaged = self.scrollbar_engaged();
+        let layout = self.scrollbar_layout(engaged)?;
+        let ticks = self.search_ticks(&layout);
+        let ms = if ticks.is_empty() {
+            self.ms_since_scroll()
+        } else {
+            0
+        };
         let offset = self.session.term.grid.display_offset();
-        if !scrollbar_visible(offset, self.ms_since_scroll(), engaged) {
-            return None;
-        }
-        self.scrollbar_layout(engaged).map(|l| (l, engaged))
+        scrollbar_visible(offset, ms, engaged).then_some((layout, engaged, ticks))
     }
 
+    /// What identifies the scrollbar on screen. At rest the tick of the current match is not
+    /// part of it: ticks sit in the padding and the rail is wiped before every paint, so a
+    /// moving tick costs no row. While hovered the rail overlaps the text, so any change counts.
+    #[inline(never)]
     fn scrollbar_shape(&self) -> Option<Shape> {
-        self.scrollbar_wanted().map(|(l, wide)| (l.thumb, wide))
+        self.scrollbar_wanted().map(|(l, wide, mut ticks)| {
+            if !wide {
+                ticks.iter_mut().for_each(|t| t.1 = false);
+            }
+            (l.thumb, wide, ticks)
+        })
     }
 
     /// The scrollbar differs from what was drawn, so the grid rows must be redrawn.
@@ -115,7 +139,8 @@ impl State {
 
     /// Before the rows are drawn: wipes the old thumb when the scrollbar changed.
     pub(super) fn scrollbar_prepare_paint(&mut self) {
-        if let Some((old, _)) = self.sb.drawn.filter(|_| self.scrollbar_changed()) {
+        let old = self.sb.drawn.as_ref().map(|d| d.0);
+        if let Some(old) = old.filter(|_| self.scrollbar_changed()) {
             self.renderer.clear_area(old);
         }
     }
@@ -123,10 +148,13 @@ impl State {
     /// After the rows are drawn: paints the thumb on top and remembers it.
     pub(super) fn scrollbar_paint(&mut self) {
         let wanted = self.scrollbar_wanted();
-        if let Some((layout, wide)) = &wanted {
-            self.renderer.paint_scrollbar(layout, *wide);
+        if let Some((layout, wide, ticks)) = &wanted {
+            if !wide && !ticks.is_empty() {
+                self.renderer.clear_area(layout.track);
+            }
+            self.renderer.paint_scrollbar(layout, *wide, ticks);
         }
-        self.sb.drawn = wanted.map(|(l, wide)| (l.thumb, wide));
+        self.sb.drawn = self.scrollbar_shape();
     }
 
     /// Notices a change of the scroll position (from the wheel, keys, a drag, typing...): the
