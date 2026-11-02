@@ -19,6 +19,9 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   scripts e testes são sempre escritos por subagentes.
 - **Modelos dos subagentes:** Haiku 5.5 com effort `xhigh` ou Sonnet 5.5 com effort `medium`/`high`.
   Opus 5.5 **somente** para bugs extremos.
+  - **ATUALIZAÇÃO (2026-11-02, pedido do usuário): daqui em diante SOMENTE subagentes Haiku 5.5 com effort `high`**
+    (nada de Sonnet/Opus nos subagentes). Tarefas grandes devem ser quebradas em pedaços menores e bem especificados
+    para caber no Haiku.
   - Uso atual: Sonnet `high` para milestones grandes/arriscados (Win32, parser, render);
     Sonnet `medium` ou Haiku `xhigh` para módulos puros e bem especificados.
 - **Paralelismo:** módulos com arquivos disjuntos rodam em paralelo, cada subagente num git worktree
@@ -188,7 +191,15 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   explícito. Fase 1 (em andamento num worktree): `docs/MODS.md` (API completa + exemplos), DLL + shim C, host em
   `src/core/mods/` e `src/platform/mods/`, testes. Fase 2 (depois do merge de imagens e win32-input): ligar eventos/ações/UI
   (barra de status, overlays, paleta, menus, seção no rusty-config, hot reload) na janela.
-- **Retomado (2026-11-02, sessão 3):** três subagentes terminando as branches `wip/*` abaixo em worktrees (commits sem push; o orquestrador faz o merge). Se a sessão cair, retomar a partir das branches `wip/*` no GitHub conforme a lista.
+- **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
+  - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
+  - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits
+    menores (1º: `0a050ea` núcleo de imagens); a `wip/terminal-images` antiga é o WIP original (histórico diferente, não sobrescrita).
+    Pode haver trabalho posterior não commitado que se perdeu com o container; conferir.
+  - `wip/luau-mods` — fase 1 dos mods em Luau, WIP não verificado (checar se o fonte do Luau em `vendor/luau/` foi baixado;
+    se o download foi bloqueado, ver `BLOCKED.md`).
+  - Retomar cada uma com **Haiku 5.5 high**, em pedaços pequenos, rodando `scripts/verify.sh` antes de cada commit.
+- (Histórico) **Retomado (2026-11-02, sessão 3):** três subagentes terminando as branches `wip/*` abaixo em worktrees (commits sem push; o orquestrador faz o merge). Se a sessão cair, retomar a partir das branches `wip/*` no GitHub conforme a lista.
 - (Histórico) **PAUSADO de novo a pedido do usuário (2026-11-02, sessão 3).** Três frentes ficaram pela
   metade, cada uma salva numa branch própria no GitHub (base: esta branch de integração). Nada delas foi mergeado aqui.
   Retomar cada uma num worktree: `git checkout -b <nova> origin/<wip>`, rodar `scripts/verify.sh`, terminar o que falta,
