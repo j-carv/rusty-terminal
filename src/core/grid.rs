@@ -312,6 +312,29 @@ pub struct Grid {
     pub clipboard_requests: Vec<ClipboardRequest>,
 }
 
+/// Ascending dirty row numbers, found a word of the bitmap at a time.
+struct DirtyRows<'a> {
+    words: &'a [u64],
+    word: usize,
+    bits: u64,
+    rows: usize,
+}
+
+impl Iterator for DirtyRows<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        while self.bits == 0 {
+            self.word += 1;
+            self.bits = *self.words.get(self.word)?;
+        }
+        let row = self.word * 64 + self.bits.trailing_zeros() as usize;
+        self.bits &= self.bits - 1;
+        // Bits past the last row (kept set by `mark_all_dirty`) are not rows.
+        (row < self.rows).then_some(row)
+    }
+}
+
 fn default_tabs(cols: usize) -> Vec<bool> {
     (0..cols).map(|i| i % 8 == 0).collect()
 }
@@ -595,8 +618,19 @@ impl Grid {
         }
     }
 
+    /// Marks screen rows `top..=bottom` as changed (a scroll or line insert/delete).
+    pub(crate) fn mark_dirty_range(&mut self, top: usize, bottom: usize) {
+        let offset = self.display_offset();
+        for row in top + offset..=bottom + offset {
+            if let Some(w) = self.dirty.get_mut(row / 64) {
+                *w |= 1 << (row % 64);
+            }
+        }
+    }
+
     pub fn mark_all_dirty(&mut self) {
-        self.dirty = vec![u64::MAX; self.rows.div_ceil(64)];
+        self.dirty.clear();
+        self.dirty.resize(self.rows.div_ceil(64), u64::MAX);
     }
 
     pub fn is_dirty(&self, row: usize) -> bool {
@@ -606,7 +640,12 @@ impl Grid {
     }
 
     pub fn dirty_rows(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.rows).filter(|&r| self.is_dirty(r))
+        DirtyRows {
+            words: &self.dirty,
+            word: 0,
+            bits: self.dirty.first().copied().unwrap_or(0),
+            rows: self.rows,
+        }
     }
 
     pub fn any_dirty(&self) -> bool {
@@ -798,7 +837,7 @@ impl Grid {
         }
         let added = self.scrollback.end_abs() - pushed_before;
         self.anchor_view(added);
-        (top..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(top, bottom);
     }
 
     pub(crate) fn scroll_down(&mut self, n: usize) {
@@ -814,7 +853,7 @@ impl Grid {
             row.cells.fill(blank);
             row.wrapped = false;
         }
-        (top..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(top, bottom);
     }
 
     /// IL: only when the cursor is inside the scroll region.
@@ -831,7 +870,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
-        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
 
@@ -849,7 +888,7 @@ impl Grid {
             r.cells.fill(blank);
             r.wrapped = false;
         }
-        (row..=bottom).for_each(|r| self.mark_dirty(r));
+        self.mark_dirty_range(row, bottom);
         self.carriage_return();
     }
 
