@@ -288,7 +288,8 @@ O arquivo padrão é `%APPDATA%\Rusty\rusty.conf`. `--config <arquivo>` usa outr
 
 1. Copie [`config.example.ini`](config.example.ini) para `%APPDATA%\Rusty\rusty.conf`. Ele lista todas as
    opções com os valores padrão e explica a sintaxe.
-2. Edite à mão, ou abra a TUI com `Ctrl+,` no Rusty ou com `rusty-config` em qualquer terminal. A TUI
+2. Edite à mão, ou abra a TUI com `Ctrl+,` no Rusty ou com `rusty-config` em qualquer terminal (no PATH só com
+   `install.ps1 -AddToPath`; sem isso, pelo caminho completo do `rusty-config.exe` na pasta de instalação). A TUI
    grava o arquivo preservando os comentários (guia em [docs/CONFIG-TUI.md](docs/CONFIG-TUI.md)).
 3. Salve: o Rusty recarrega o arquivo sozinho. Um erro em qualquer linha rejeita o arquivo inteiro, a
    configuração anterior continua valendo e o erro vai para o log.

@@ -65,6 +65,8 @@ Invoke-Step 'install-check' {
     if (-not $py) { Write-Host 'install-check: SKIP (Python nao encontrado; instale para rodar scripts\install-check.py)' }
     else { & $py -I "$PSScriptRoot\install-check.py" }
 }
+# (f3) motor de mods em Luau: rusty-luau.dll (cache) e o teste dela carregada, como o rterm.exe faria
+Invoke-Step 'luau-engine' { & "$PSScriptRoot\test-luau-engine.ps1" }
 # (g) pureza do nucleo
 Invoke-Step 'check-core-purity' { Test-CorePurity }
 

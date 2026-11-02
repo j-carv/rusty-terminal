@@ -10,36 +10,28 @@ A interface é em inglês (decisão do usuário: nada de dicas longas na tela, s
 
 | Forma | Observação |
 | --- | --- |
-| `rusty-config` | em qualquer shell (conhost, Windows Terminal, Rusty) |
-| `rusty config` | subcomando do `rterm.exe`: **a fazer na integração** (`src/main.rs`/`src/platform/*` não são deste trabalho) |
-| `Ctrl+,` no Rusty | abre uma janela pequena do Rusty rodando `rusty-config`: **a fazer na integração** |
-| `/config` no PowerShell | ver abaixo |
-| `rusty-config --config <arquivo>` | edita outro arquivo (também `$RUSTY_CONFIG`) |
+| `rusty-config` | em qualquer terminal (conhost, Windows Terminal, Rusty), pelo caminho completo ou por nome se a pasta de instalação estiver no PATH (`scripts\install.ps1 -AddToPath`) |
+| `rusty config` | **não existe**: o `rterm.exe` não tem subcomando e recusa o argumento (`unknown argument`, `parse_args` em `src/main.rs`) |
+| `Ctrl+,` no Rusty | **feito**: `ctrl+comma = open_settings` (padrão de `config.rs`) abre uma janela nova do Rusty, 100x30, com o `rusty-config.exe` da pasta do `rterm.exe` e o arquivo em uso. Sem o `.exe` ao lado, a janela mostra uma linha e espera uma tecla |
+| `/config` no PowerShell | **feito** em `shell/rusty-init.ps1`, ver abaixo |
+| `rusty-config --config <arquivo>` | edita outro arquivo; sem `--config`, vale `$RUSTY_CONFIG`; sem nenhum dos dois, o arquivo padrão |
 
 Arquivo padrão (`rterm::core::settings::file::default_path`): `%APPDATA%\Rusty\rusty.conf`, ou
 `$XDG_CONFIG_HOME/rusty/rusty.conf`, ou `~/.config/rusty/rusty.conf`. Arquivo inexistente vale como vazio e é criado ao salvar.
 
 ### `/config` no PowerShell
 
-O PowerShell trata um nome com `/` como caminho antes de procurar funções, então `/config` como nome de função pode não ser
-resolvido. A forma mais segura é uma função `rconfig` e um atalho no PSReadLine que reescreve `/config` ao apertar Enter:
+O PowerShell trata um nome com `/` como caminho antes de procurar funções, então `/config` como nome de função não é
+resolvido. Por isso o `shell/rusty-init.ps1` (M7) faz duas coisas, quando carregado (pelo `$PROFILE`, por `install.ps1 -PromptProfile`
+ou por `. "<pasta>\shell\rusty-init.ps1"`):
 
-```powershell
-function rconfig { rusty-config @args }
-Set-Item -Path 'function:/config' -Value { rusty-config @args }   # tenta o nome literal
-Set-PSReadLineKeyHandler -Key Enter -ScriptBlock {
-    $line = $null; $cursor = $null
-    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
-    if ($line.Trim() -eq '/config') {
-        [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
-        [Microsoft.PowerShell.PSConsoleReadLine]::Insert('rusty-config')
-    }
-    [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
-}
-```
+- `rconfig` roda o `rusty-config.exe`: primeiro procura no `PATH`; depois, uma pasta acima de `shell\` (a instalação) e uma pasta
+  acima da pasta de `rusty-prompt.exe`. Sem o `.exe`, escreve um erro e não faz nada.
+- `/config` digitado sozinho e confirmado com Enter vira `rconfig` (handler do PSReadLine). A função `/config` também é definida
+  com o nome literal, para os shells que aceitam esse nome. A troca no Enter só existe com o PSReadLine ativo; `rconfig` não depende dele.
 
-Integrado no `shell/rusty-init.ps1` (M7): a função `rconfig` procura o `rusty-config.exe` no `PATH` e na pasta da instalação, e o
-manipulador do Enter vale também com o prompt transiente ligado. `RUSTY_NO_CONFIG=1` desliga os dois.
+`RUSTY_NO_CONFIG=1` (definido antes de carregar o arquivo) desliga `rconfig`, a função `/config` e a troca no Enter. O script nunca
+rodou num PowerShell real neste projeto (ver `validar` no README).
 
 ## O letreiro RUSTY
 
@@ -124,26 +116,37 @@ tela mostra a linha e o erro, e depois de salvar avisa se o erro continua.
 `scripts/demo/config-shots.sh` gera `docs/screenshots/config-tui-*.png` (com `LOGO_PREVIEW=arquivo.png` também uma ampliação só do letreiro) com o renderizador GDI do próprio Rusty
 (`examples/config_shot.rs`: o quadro VT entra direto no núcleo do terminal). Rodar o `rusty-config` dentro da janela do Rusty no
 Wine 9 **não** serve para captura: o conhost do Wine embaralha a saída de TUIs que passa pelo ConPTY (ver `BLOCKED.md`). A fonte
-das capturas é DejaVu Sans Mono (tem as caixas arredondadas); com a fonte padrão do Wine os cantos `╭╮╰╯` e formas geométricas
-saem como quadradinhos.
+das capturas é DejaVu Sans Mono (tem as caixas arredondadas). Antes do desenho nativo dos glifos, os cantos `╭╮╰╯` e formas
+geométricas saíam como quadradinhos com a fonte padrão do Wine; com `[font] builtin_glyphs` (padrão `true`) isso não foi reverificado.
 
-## Integração que falta no terminal
+## Integração: feito e pendente
 
-1. `Ctrl+,` (nova ação em `config.rs`, p. ex. `open_settings`): abrir uma janela pequena do Rusty (~100x30) rodando `rusty-config`.
-2. `rusty config` como subcomando do `rterm.exe`; instalar `rusty-config.exe` ao lado do `rterm.exe` (e no PATH).
-3. Recarga a quente do arquivo (o toast promete "aplica na hora"): observar o arquivo (a gravação é atômica, então o rename é o
-   evento) e usar `config::reload`.
-4. Dentro do `rusty-config` o terminal deve entregar todas as teclas à aplicação (a captura de atalhos precisa ver `Ctrl+Shift+T`
-   etc.; atalhos do próprio Rusty não podem consumi-las enquanto o foco é dessa janela).
-5. Glifos `╭╮╰╯` desenhados nativamente (hoje dependem da fonte), para a moldura arredondada não depender dela.
+1. **Feito**: `Ctrl+,` (`Action::OpenSettings` em `src/platform/window.rs`, `open_settings` em `src/platform/window/frame.rs`,
+   argumentos em `src/platform/spawn.rs`).
+2. **Feito**: o instalador copia `rusty-config.exe` para a pasta de instalação (`scripts/install.ps1`; `-ConfigSource` diz de
+   onde). A pasta só entra no PATH com `-AddToPath`. `-PromptProfile` grava no perfil o bloco que carrega o `rusty-init.ps1`
+   (exige o `rusty-prompt.exe` instalado, ou seja, sem `-NoPrompt`).
+3. **Não feito**: subcomando `rusty config` no `rterm.exe`.
+4. **Feito**: recarga a quente. A janela observa a pasta do arquivo (`src/platform/watch.rs` posta `WM_CONFIG`;
+   `src/platform/window/reload.rs` relê o arquivo e chama `config::reload`). Arquivo com erro mantém a configuração anterior e
+   registra o erro no stderr. O TUI mostra só "Saved ✓" ao gravar.
+5. **Pendente**: teclas dentro do `rusty-config`. Em `route_key` (`src/platform/window.rs`) as ligações do Rusty são testadas
+   primeiro e, quando a ação roda, a tecla é consumida. Não há exceção para a janela do `rusty-config`: em `src/platform/`
+   o nome só aparece para abrir a janela (`window.rs`, `frame.rs`, `spawn.rs`). Por isso `Ctrl+Shift+T` abre uma aba em vez de chegar ao TUI, e a captura de atalhos não recebe
+   essas teclas.
+6. **Feito (padrão)**: glifos desenhados pelo próprio Rusty. Com `[font] builtin_glyphs = true` (padrão), U+2500–U+257F são
+   desenhados pelo terminal, cantos arredondados `╭╮╰╯` inclusive (`src/core/glyphs.rs`, `src/platform/glyphs_gdi.rs`). Fora do
+   Rusty (conhost, Windows Terminal) o TUI ainda depende da fonte. Não conferido visualmente nesta revisão.
 
 ## Faltando no `config.rs` (não editado aqui)
 
-- Chaves de ícone (`[window] icon`), opacidade e avançadas: o esquema só tem o que o `config.rs` aceita (hoje inclui `[mouse]`
-  e `[clipboard]`). Veja "Como estender".
-- API pública: `parse_chord`, nomes de ação (`Action` ↔ texto) e a tabela de temas embutidos. Hoje o `settings` reimplementa
-  `parse_chord` (com teste de equivalência) e deriva o nome da ação do `Debug`.
-- Temas embutidos `rusty-dark`/`rusty-light`: o seletor escreve a seção `[themes.<nome>]`, o que continua valendo quando existirem.
+- Opacidade da janela: o `config.rs` não tem a chave, então ela não está no esquema. O esquema só tem o que o `config.rs` aceita
+  (hoje inclui `[window] icon` = `rusted`/`forged`, `[mouse]` e `[clipboard]`). Veja "Como estender".
+- API pública: `parse_chord` e `parse_action` são funções privadas de `config.rs`, e a tabela de temas embutidos (`builtin_theme`)
+  também. Por isso o `settings` reimplementa `parse_chord` (`src/core/settings/chords.rs`, com teste de equivalência) e deriva o
+  nome da ação do `Debug` (`action_name`).
+- Temas: `rusty-dark`, `rusty-light` e `campbell` estão no `config.rs`. Os outros temas do seletor são gravados como
+  `[themes.<nome>]` quando escolhidos.
 
 ## Como estender o esquema (chave nova no `config.rs`)
 

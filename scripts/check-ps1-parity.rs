@@ -30,7 +30,7 @@ const SH_WITHOUT_PS1: &[&str] = &["screenshot.sh", "check-ps1-parity.sh"];
 /// Scripts .ps1 do gate (os que tem .sh) e o verify.ps1: precisam de `exit` explicito etc.
 const GATE_PS1: &[&str] = &[
     "verify", "check-deps", "check-ram", "check-ram-splits", "check-size", "bench", "bench-idle",
-    "bench-startup", "bench-flood", "stress",
+    "bench-startup", "bench-flood", "stress", "test-luau-engine",
 ];
 /// Cada .sh e os .ps1 que juntos fazem o mesmo trabalho.
 const GROUPS: &[(&str, &[&str])] = &[
@@ -44,6 +44,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("bench-startup", &["bench-startup"]),
     ("bench-flood", &["bench-flood"]),
     ("stress", &["stress"]),
+    ("test-luau-engine", &["test-luau-engine"]),
 ];
 /// Literais que precisam aparecer no .sh E no .ps1 do grupo (limiares e argumentos).
 const NEEDLES: &[(&str, &[&str])] = &[
@@ -59,6 +60,7 @@ const NEEDLES: &[(&str, &[&str])] = &[
     ("bench-idle", &["IDLE_SECS", "IDLE_TAIL", "IDLE_MAX", "20000", "blur", "RTERM_PERF_LOG", "uiping", "run_ms", "msgs_per_s"]),
     ("bench-startup", &["--measure-ram 1200", "RTERM_STARTUP_LOG", "BENCH_STARTUP_ARGS", "BENCH_QUIET", "first-frame", "first-output-frame"]),
     ("bench-flood", &["FLOOD_MB", "FLOOD_BLOCK", "FLOOD_HOLD", "FLOOD_CAP", "FLOOD_KEYS", "65536", "600", "20000", "RTERM_PERF_LOG", "RTERM_INPUT_LOG", "uiping"]),
+    ("test-luau-engine", &["build-luau", "rusty-luau.dll", "test_engine.cpp", "-Werror"]),
     ("stress", &["--test-threads=4", "--test-threads=1", "stress_core", "stress_window", "RTERM_STRESS_FULL", "RTERM_STRESS_EXE", "a_copydata_flood", "--ignored", "nucleo", "janela", "bugs", "release", "tudo"]),
 ];
 /// Variaveis de ambiente do .sh que nao fazem sentido no Windows.
@@ -582,7 +584,8 @@ fn skip_here_string(ch: &[char], mut i: usize, line: &mut usize, code: &mut Stri
 }
 
 const PS7_ONLY: &[&str] = &["&&", "||", "??", "?.", "?[", "-Parallel", "-ThrottleLimit", "-AsHashtable", "utf8NoBOM", "utf8BOM", "Join-String", "Get-Error", "Start-ThreadJob", "-NoProxy", "-SkipHttpErrorCheck"];
-const BASHISMS: &[&str] = &["$((", "/dev/null", ";;", "$@", "set -e", "#!/"];
+// `$((` nao entra: no PowerShell e a subexpressao `$( (expr).Prop )` valida (build-luau.ps1 usa).
+const BASHISMS: &[&str] = &["/dev/null", ";;", "$@", "set -e", "#!/"];
 const BASH_LINE_START: &[&str] = &["fi", "then", "done", "esac", "elif", "local", "export", "source", "unset", "echo -e", "[ -"];
 
 fn lint_line(n: usize, line: &str, errors: &mut Vec<String>) {

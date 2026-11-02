@@ -288,7 +288,8 @@ The default file is `%APPDATA%\Rusty\rusty.conf`. `--config <file>` uses another
 
 1. Copy [`config.example.ini`](config.example.ini) to `%APPDATA%\Rusty\rusty.conf`. It lists every option
    with its default value and explains the syntax.
-2. Edit by hand, or open the TUI with `Ctrl+,` in Rusty or with `rusty-config` in any terminal. The TUI
+2. Edit by hand, or open the TUI with `Ctrl+,` in Rusty or with `rusty-config` in any terminal (on PATH only
+   with `install.ps1 -AddToPath`; otherwise by the full path of `rusty-config.exe` in the install folder). The TUI
    writes the file and keeps the comments (guide in [docs/CONFIG-TUI.md](docs/CONFIG-TUI.md)).
 3. Save: Rusty reloads the file by itself. An error on any line rejects the whole file, the previous
    configuration stays in effect, and the error goes to the log.
