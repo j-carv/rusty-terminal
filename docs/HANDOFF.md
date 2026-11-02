@@ -203,6 +203,12 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   permissão **`pane_text`** (decisão: mais seguro que o rascunho, ajustar MODS.md e o modelo de permissões em `src/core/mods`); configurações de mod no
   `mod.ini` `[setting.<key>]` — aprovado; entrada do Luau em `DEPS.md` é obrigatória (conferir se a `wip/luau-mods` já tem).
   Paleta de comandos, barra de status, overlays e `[mods]` no `config.rs` ainda não existem: são a fase 2.
+- **win32-input-mode (?9001) mergeado (sessão 3)** na branch de integração: núcleo + janela + `docs/KEYS.md` + passo ?9001 em
+  `scripts/demo/check-keys.sh`; gate verde no worktree (`.exe` 840 KB); testes nativos verdes após o merge. Falta só o Windows real
+  (PSReadLine, ConPTY emitindo `CSI ?9001 h`, Uc exato de Ctrl+Backspace, AltGr/IME/dead keys, colar com ?9001).
+  **Pegadinha do gate:** `CHECK_DISPLAY` recebe só o número (`61`, não `:61`); um socket velho em `/tmp/.X11-unix/X<n>` sem Xvfb faz o
+  `lib.sh` achar que o display existe e os passos com janela falham — usar um número sem socket. TODO: `lib.sh` deve testar se o
+  display responde antes de confiar no socket.
 - (Histórico) **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
   - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
   - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits
