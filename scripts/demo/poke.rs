@@ -15,6 +15,10 @@
 //      poke.exe <espera_ms> key <vk>                   tecla virtual (down + up) postada na janela
 //      poke.exe <espera_ms> type <texto>               um WM_CHAR por caractere
 //      poke.exe <espera_ms> seq "<cmd>;<cmd>;..."      varios comandos em ordem (key/type/click/move/wait <ms>)
+//      poke.exe <espera_ms> feed <aba> <arquivo>       faz a aba (de 1; 0 = a ativa) imprimir o conteudo do arquivo, como se o programa
+//                                                      dela o tivesse escrito (WM_COPYDATA; o rterm precisa de RTERM_FEED=1)
+//      poke.exe <espera_ms> cmove <x> <y>              como move, com Ctrl segurado (MK_CONTROL): passa o mouse sobre um link
+//      poke.exe <espera_ms> cclick <x> <y>             clique do botao esquerdo com Ctrl segurado (abre o link)
 //      poke.exe <espera_ms> splitdrag <pm> <y> <dx>    pressiona no x = pm/1000 da largura (uma divisoria vertical) e arrasta dx pixels, sem soltar
 // Coordenadas negativas contam a partir do lado direito (x) ou de baixo (y) da area cliente.
 use std::ffi::c_void;
@@ -24,11 +28,14 @@ use std::time::{Duration, Instant};
 extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
     fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+    fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
     fn GetClientRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
     fn ClientToScreen(hwnd: *mut c_void, point: *mut [i32; 2]) -> i32;
     fn SetCursorPos(x: i32, y: i32) -> i32;
 }
 
+const WM_COPYDATA: u32 = 0x004A;
+const MK_CONTROL: usize = 0x0008;
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_KEYUP: u32 = 0x0101;
 const WM_CHAR: u32 = 0x0102;
@@ -143,6 +150,29 @@ fn run(hwnd: *mut c_void, args: &[String]) {
                 SetCursorPos(screen[0], screen[1]);
             }
             post(WM_MOUSEMOVE, 0, x, y);
+        }
+        Some("cmove") => {
+            let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
+            let mut screen = [x, y];
+            // SAFETY: janela valida e um POINT vivo; o ponteiro real fica sobre a janela.
+            unsafe {
+                ClientToScreen(hwnd, &mut screen);
+                SetCursorPos(screen[0], screen[1]);
+            }
+            post(WM_MOUSEMOVE, MK_CONTROL, x, y);
+        }
+        Some("cclick") => {
+            let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));
+            post(WM_MOUSEMOVE, MK_CONTROL, x, y);
+            post(WM_LBUTTONDOWN, MK_LBUTTON | MK_CONTROL, x, y);
+            post(WM_LBUTTONUP, MK_CONTROL, x, y);
+        }
+        Some("feed") => {
+            let data = std::fs::read(&args[4]).expect("ler o arquivo");
+            // COPYDATASTRUCT: dwData (a aba), cbData, lpData.
+            let cd: [usize; 3] = [arg(&args, 3) as usize, data.len(), data.as_ptr() as usize];
+            // SAFETY: janela valida; a mensagem e sincrona, entao `data` e `cd` vivem durante a chamada.
+            unsafe { SendMessageW(hwnd, WM_COPYDATA, 0, cd.as_ptr() as isize) };
         }
         Some("press") => {
             let (x, y) = (abs(arg(&args, 3), cw), abs(arg(&args, 4), ch));

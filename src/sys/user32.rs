@@ -21,6 +21,7 @@ pub type WndProc = unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam) -> Lresu
 // ----- window messages -----
 pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_SIZE: u32 = 0x0005;
+pub const WM_COPYDATA: u32 = 0x004A;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_GETICON: u32 = 0x007F;
 pub const WM_SETICON: u32 = 0x0080;
@@ -109,6 +110,10 @@ pub const SM_CXPADDEDBORDER: i32 = 92;
 
 /// `TrackMouseEvent` flags.
 pub const TME_LEAVE: u32 = 0x2;
+/// `FlashWindowEx` flags: stop; taskbar button; flash until the window is in front.
+pub const FLASHW_STOP: u32 = 0;
+pub const FLASHW_TRAY: u32 = 0x2;
+pub const FLASHW_TIMERNOFG: u32 = 0xC;
 pub const TME_NONCLIENT: u32 = 0x10;
 /// `TrackPopupMenu` flags.
 pub const TPM_RIGHTBUTTON: u32 = 0x2;
@@ -198,6 +203,24 @@ pub struct TrackMouseEventData {
     pub flags: u32,
     pub hwnd: Hwnd,
     pub hover_time: u32,
+}
+
+/// `COPYDATASTRUCT` (winuser.h): the data of `WM_COPYDATA`.
+#[repr(C)]
+pub struct CopyDataStruct {
+    pub data: usize,
+    pub len: u32,
+    pub ptr: *const c_void,
+}
+
+/// `FLASHWINFO` (winuser.h).
+#[repr(C)]
+pub struct FlashInfo {
+    pub size: u32,
+    pub hwnd: Hwnd,
+    pub flags: u32,
+    pub count: u32,
+    pub timeout: u32,
 }
 
 #[repr(C)]
@@ -317,6 +340,7 @@ extern "system" {
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
     pub fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
     pub fn TrackMouseEvent(track: *mut TrackMouseEventData) -> Bool;
+    pub fn FlashWindowEx(info: *const FlashInfo) -> Bool;
     pub fn IsZoomed(hwnd: Hwnd) -> Bool;
     pub fn GetSystemMenu(hwnd: Hwnd, revert: Bool) -> Hmenu;
     pub fn CreatePopupMenu() -> Hmenu;

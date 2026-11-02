@@ -94,6 +94,8 @@ pub struct StripView<'a> {
     /// A tab's own icon (a profile's `icon`), indexed like `tabs`; null (or past the end) means
     /// the application icon.
     pub tab_icons: &'a [Handle],
+    /// Tabs whose dot is red (a command failed), indexed like `tabs`; past the end means no.
+    pub failed: &'a [bool],
     /// Control under the pointer.
     pub hover: Hit,
     /// Control being pressed.
@@ -651,7 +653,8 @@ impl Renderer {
         let with_icon = !handle.is_null() && room > icon + gap + scale(MIN_TITLE_PX, self.dpi);
         if let Some((slot, kind)) = t.indicator {
             let slot_w = if with_icon { icon } else { slot.w as i32 };
-            self.paint_indicator(slot, slot_w, kind, under);
+            let failed = v.failed.get(t.index).copied().unwrap_or(false);
+            self.paint_indicator(slot, slot_w, (kind, failed), under);
         } else if with_icon {
             let y = t.rect.y as i32 + (t.rect.h as i32 - icon) / 2;
             // SAFETY: live memory DC and an icon handle that outlives the call (the window
@@ -695,7 +698,13 @@ impl Renderer {
     /// muted colour for the bell (which wins). Both are drawn here, never from a font, so they
     /// look the same everywhere. The mark is centred in the first `slot_w` pixels of the box
     /// the layout reserved (the icon's slot, or the whole box when there is no icon).
-    fn paint_indicator(&mut self, r: PxRect, slot_w: i32, kind: Indicator, under: Rgb) {
+    fn paint_indicator(
+        &mut self,
+        r: PxRect,
+        slot_w: i32,
+        (kind, failed): (Indicator, bool),
+        under: Rgb,
+    ) {
         let p = self.palette;
         let cx = r.x as f32 + slot_w as f32 / 2.0;
         let cy = r.y as f32 + r.h as f32 / 2.0;
@@ -708,7 +717,8 @@ impl Renderer {
                 self.draw_shape(
                     (cx - side / 2.0, cy - side / 2.0, side),
                     &|u, v| (u - 0.5).powi(2) + (v - 0.5).powi(2) <= reach * reach,
-                    p.accent,
+                    // The theme's red after a failed command.
+                    if failed { p.ansi[1] } else { p.accent },
                     under,
                 );
             }
@@ -965,6 +975,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
@@ -1005,6 +1016,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::ScrollRight,
             pressed: None,
             focused: true,
@@ -1039,6 +1051,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,
@@ -1077,6 +1090,7 @@ mod tests {
             tabs: &tabs,
             icon: null_mut(),
             tab_icons: &[],
+            failed: &[],
             hover: Hit::None,
             pressed: None,
             focused: true,

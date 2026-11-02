@@ -63,6 +63,8 @@ pub(super) struct TabInfo {
     pub activity: bool,
     /// The bell rang while the tab was in the background.
     pub bell: bool,
+    /// A command that failed (or a notification) lit the dot: it is red.
+    pub failed: bool,
     /// The profile's `icon` (`rusted`, `forged` or the path of an `.ico`); `None` shows the
     /// application icon.
     pub icon: Option<String>,
@@ -76,6 +78,7 @@ impl TabInfo {
             created: Instant::now(),
             activity: false,
             bell: false,
+            failed: false,
             icon,
             launch,
         }
@@ -235,6 +238,16 @@ impl State {
                     activity: info.is_some_and(|t| t.activity),
                     bell: info.is_some_and(|t| t.bell),
                 }
+            })
+            .collect()
+    }
+
+    /// Per tab, whether its dot is red.
+    pub(super) fn tab_failed_flags(&self) -> Vec<bool> {
+        (0..self.tabs.len())
+            .map(|i| {
+                let info = self.key_at(i).and_then(|key| self.info.get(&key));
+                info.is_some_and(|t| t.failed)
             })
             .collect()
     }
@@ -408,6 +421,7 @@ impl State {
         if let Some(info) = key.and_then(|k| self.info.get_mut(&k)) {
             info.activity = false;
             info.bell = false;
+            info.failed = false;
         }
         // Whatever rang while the tab was away is not news once it is in front.
         for tab in self.parked.values_mut() {
@@ -545,7 +559,6 @@ impl State {
     /// active tab then repaints its own dirty rows; a pane of a background tab only updates
     /// the strip (the activity dot and the bell).
     fn on_background_pty(&mut self, id: u32) -> Outcome {
-        let visible = self.pane_rects.iter().any(|(p, _)| *p == id);
         let Some(tab) = self.parked.get_mut(&id) else {
             return Outcome::handled();
         };
@@ -574,6 +587,15 @@ impl State {
             }
         }
         let exited = ended || tab.session.pty.wait_exit(Duration::ZERO);
+        self.finish_background(id, fed, exited)
+    }
+
+    /// What follows output of a pane that is not focused (`fed` bytes were just fed to it).
+    pub(super) fn finish_background(&mut self, id: u32, fed: usize, exited: bool) -> Outcome {
+        let visible = self.pane_rects.iter().any(|(p, _)| *p == id);
+        let Some(tab) = self.parked.get_mut(&id) else {
+            return Outcome::handled();
+        };
         let grid = &mut tab.session.term.grid;
         let title_changed = std::mem::take(&mut grid.title_changed);
         // A pane nobody is typing into does not get to write to the clipboard.
@@ -582,6 +604,7 @@ impl State {
         let rang = bells != tab.bells_seen;
         if visible {
             tab.bells_seen = bells;
+            self.deliver_alerts(id);
             if exited {
                 return self.pane_exited(id);
             }
@@ -591,7 +614,7 @@ impl State {
             .tab_index_of_pane(id)
             .and_then(|i| self.key_at(i))
             .unwrap_or(0);
-        let mut repaint = title_changed;
+        let mut repaint = title_changed | self.deliver_alerts(id);
         if let Some(info) = self.info.get_mut(&key) {
             let started = info.created.elapsed() >= STARTUP_GRACE;
             if started && fed > 0 && !info.activity {

@@ -62,6 +62,7 @@ mod pointer;
 mod reload;
 mod scrollbar;
 mod search;
+mod shellint;
 mod tabs;
 
 use crate::core::config::{Action, Config, ConfigError, IconChoice};
@@ -257,6 +258,10 @@ struct State {
     chrome: frame::ChromeState,
     /// The overlay scrollbar (see `scrollbar.rs`).
     sb: scrollbar::ScrollbarState,
+    /// The taskbar button is flashing for an alert (see `shellint.rs`).
+    flashing: bool,
+    /// `RTERM_FEED=1`: `WM_COPYDATA` may feed output to a pane (see `shellint.rs`).
+    feed_ok: bool,
     /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
@@ -383,6 +388,7 @@ impl State {
             u32api::WM_RBUTTONUP => self.on_button(Button::Right, false, wparam, lparam),
             u32api::WM_MOUSEWHEEL => self.on_wheel(wparam, lparam, false),
             u32api::WM_MOUSEHWHEEL => self.on_wheel(wparam, lparam, true),
+            u32api::WM_COPYDATA => self.on_copy_data(lparam),
             u32api::WM_CAPTURECHANGED => self.on_capture_lost(),
             u32api::WM_CANCELMODE => self.on_cancel_mode(),
             u32api::WM_IME_STARTCOMPOSITION => {
@@ -430,6 +436,7 @@ impl State {
             latency.output();
         }
         let update = self.after_output();
+        self.deliver_alerts(self.cur);
         let exited = ended || self.session.pty.wait_exit(Duration::ZERO);
         if exited {
             return self.active_child_exited();
@@ -554,6 +561,9 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        if focused {
+            self.stop_flash();
+        }
         self.search_invalidate_box();
         self.invalidate_strip();
         if !focused {
@@ -860,6 +870,10 @@ impl State {
             }
             Action::ScrollToTop => self.scroll_view(|grid| grid.set_display_offset(usize::MAX)),
             Action::ScrollToBottom => self.scroll_view(|grid| grid.scroll_to_bottom()),
+            Action::ScrollToPrevPrompt => self.jump_prompt(false),
+            Action::ScrollToNextPrompt => self.jump_prompt(true),
+            Action::SelectLastOutput => Some(self.select_last_output()),
+            Action::CopyLastOutput => Some(self.copy_last_output()),
             // Without a selection the key does nothing (it must not become a Ctrl+C).
             Action::Copy => {
                 self.copy_selection(false);
@@ -1390,6 +1404,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         drawn_sel,
         chrome: frame::ChromeState::new(),
         sb,
+        flashing: false,
+        feed_ok: std::env::var_os("RTERM_FEED").is_some_and(|v| v == "1"),
         config_path: options.config_path.clone(),
         config_text: applied_text(options.config_path.as_deref()),
         _watcher: watch_config(options.config_path.as_deref(), hwnd),

@@ -1,10 +1,12 @@
 //! One terminal session: the PTY plus the pure-core `Terminal` it feeds.
 
+use crate::core::shellui::ShellWatch;
 use crate::core::vt::Terminal;
 use crate::platform::pty::{Notifier, Pty, SpawnSpec};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 /// Sessions dropped so far in this process (a drop closes the pseudo console, kills the child
 /// and joins the reader thread, see `Pty`). Tests use it to prove that closing a tab releases
@@ -20,6 +22,8 @@ pub fn dropped_count() -> usize {
 pub struct Session {
     pub pty: Pty,
     pub term: Terminal,
+    /// Commands that ended and notifications the shell sent, until the window looks at them.
+    pub watch: ShellWatch,
 }
 
 impl Drop for Session {
@@ -41,6 +45,7 @@ impl Session {
         Ok(Session {
             pty,
             term: Terminal::new(cols as usize, rows as usize),
+            watch: ShellWatch::default(),
         })
     }
 
@@ -65,6 +70,7 @@ impl Session {
         Ok(Session {
             pty,
             term: Terminal::new(cols as usize, rows as usize),
+            watch: ShellWatch::default(),
         })
     }
 
@@ -72,6 +78,7 @@ impl Session {
     /// child. conhost asks such questions at startup and waits for the answers.
     pub fn feed(&mut self, bytes: &[u8]) -> io::Result<()> {
         self.term.feed(bytes);
+        self.watch.absorb(&mut self.term.grid, Instant::now());
         self.flush_responses()
     }
 

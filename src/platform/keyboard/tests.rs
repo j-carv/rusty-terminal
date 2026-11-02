@@ -389,6 +389,20 @@ fn default_bindings_resolve_from_virtual_keys() {
     assert_eq!(bound(vk::NEXT, Mods::SHIFT), Some(Action::ScrollPageDown));
     assert_eq!(bound(vk::HOME, ctrl_shift()), Some(Action::ScrollToTop));
     assert_eq!(bound(vk::END, ctrl_shift()), Some(Action::ScrollToBottom));
+    assert_eq!(
+        bound(vk::UP, ctrl_shift()),
+        Some(Action::ScrollToPrevPrompt)
+    );
+    assert_eq!(
+        bound(vk::DOWN, ctrl_shift()),
+        Some(Action::ScrollToNextPrompt)
+    );
+    assert_eq!(
+        bound(b'O' as u32, ctrl_shift()),
+        Some(Action::CopyLastOutput)
+    );
+    // Ctrl+Up / Ctrl+Down and Alt+Shift+Up (resize) are not the prompt keys.
+    assert_eq!(bound(vk::UP, Mods::CTRL), None);
     // Shift+Home / Shift+End belong to the program (selection in line editors).
     assert_eq!(bound(vk::HOME, Mods::SHIFT), None);
     assert_eq!(bound(vk::END, Mods::SHIFT), None);

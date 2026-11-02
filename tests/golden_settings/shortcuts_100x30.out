@@ -8,14 +8,14 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌   ▟▀▙     ▟▀▙
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
- ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/47 ─╮
+ ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/51 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
  │                      │ │▌ ◆ New tab                             Ctrl   T                       ┃
  │  ▦ ANSI palette      │ │    Close tab                          unbound                         ┃
  │                      │ │    Close pane                          Ctrl   Shift   W               ┃
  │  A Font           ◆1 │ │    Next tab                            Ctrl   Tab                     ┃
  │                      │ │    Previous tab                        Ctrl   Shift   Tab             ┃
- │  ▮ Cursor         ◆1 │ │    Move tab left                       Ctrl   Shift   PgUp            ┃
+ │  ▮ Cursor         ◆1 │ │    Move tab left                       Ctrl   Shift   PgUp            │
  │                      │ │    Move tab right                      Ctrl   Shift   PgDn            │
  │  ▢ Window            │ │    Go to tab 1                         Ctrl   Alt   1                 │
  │                      │ │    Go to tab 2                         Ctrl   Alt   2                 │
@@ -389,7 +389,7 @@ r14 c73-79 fg=#d7dae0 bg=#27292d
 r14 c80 fg=#0f1115 bg=#0f1115
 r14 c81-86 fg=#d7dae0 bg=#27292d
 r14 c87-97 fg=#0f1115 bg=#0f1115
-r14 c98 fg=#8b93a1 bg=#0f1115
+r14 c98 fg=#e8743b bg=#0f1115
 r14 c99 fg=#16181d bg=#16181d
 r15 c0 fg=#16181d bg=#16181d
 r15 c1 fg=#2a2f38 bg=#0f1115

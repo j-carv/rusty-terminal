@@ -49,6 +49,9 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("shift+pagedown", "scroll_page_down"),
     ("ctrl+shift+home", "scroll_to_top"),
     ("ctrl+shift+end", "scroll_to_bottom"),
+    ("ctrl+shift+up", "scroll_to_prev_prompt"),
+    ("ctrl+shift+down", "scroll_to_next_prompt"),
+    ("ctrl+shift+o", "copy_last_output"),
     ("ctrl+alt+1", "select_tab_1"),
     ("ctrl+alt+2", "select_tab_2"),
     ("ctrl+alt+3", "select_tab_3"),
@@ -271,6 +274,20 @@ pub struct Clipboard {
     pub osc52_max_bytes: u32,
 }
 
+/// `[shell_integration]`: what the window does with the marks and events of shells that speak
+/// OSC 133 (the Rusty prompt, and the scripts of other terminals).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellIntegration {
+    /// Ticks for finished commands on the scrollbar (muted ok, red failed).
+    pub marks: bool,
+    /// A command that ran at least this many seconds and ended out of sight flashes the
+    /// taskbar button and lights its tab (0 turns it off).
+    pub notify_after_secs: u32,
+    /// Command that Ctrl+click on `file:line:col` runs; `{path}`, `{line}` and `{col}` are
+    /// replaced. Empty turns it off.
+    pub editor: String,
+}
+
 /// `[shell]`: program started in each new tab, and what the terminal prepares for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -413,6 +430,14 @@ pub enum Action {
     ScrollToTop,
     /// Scroll the view back to the live screen.
     ScrollToBottom,
+    /// Scroll the view to the previous shell prompt (OSC 133).
+    ScrollToPrevPrompt,
+    /// Scroll the view to the next shell prompt, or to the live screen after the last one.
+    ScrollToNextPrompt,
+    /// Select the output of the last command.
+    SelectLastOutput,
+    /// Copy the output of the last command to the clipboard.
+    CopyLastOutput,
 }
 
 /// A fully resolved configuration. Absent keys hold their defaults.
@@ -436,6 +461,8 @@ pub struct Config {
     pub keys: KeyMap,
     /// `[shell]`.
     pub shell: Shell,
+    /// `[shell_integration]`.
+    pub shell_integration: ShellIntegration,
     /// `[profile.<name>]` sections, in file order.
     pub profiles: Vec<Profile>,
 }
@@ -551,6 +578,11 @@ impl Default for Config {
                 unix_aliases: true,
                 rusty_prompt: false,
             },
+            shell_integration: ShellIntegration {
+                marks: true,
+                notify_after_secs: 10,
+                editor: String::new(),
+            },
             profiles: Vec::new(),
         }
     }
@@ -652,6 +684,7 @@ enum Section {
     Clipboard,
     Keys,
     Shell,
+    ShellIntegration,
     /// `[themes.<name>]`.
     Theme(String),
     /// `[profile.<name>]`.
@@ -809,6 +842,9 @@ impl Parser {
             Section::Scrollback => scrollback_key(&mut self.cfg.scrollback, key, v),
             Section::Cursor => cursor_key(&mut self.cfg.cursor, key, v),
             Section::Shell => shell_key(&mut self.cfg.shell, key, v),
+            Section::ShellIntegration => {
+                shell_integration_key(&mut self.cfg.shell_integration, key, v)
+            }
             Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
             Section::Clipboard => clipboard_key(&mut self.cfg.clipboard, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
@@ -903,6 +939,7 @@ fn label(section: &Section) -> String {
         Section::Clipboard => "[clipboard]".into(),
         Section::Keys => "[keys]".into(),
         Section::Shell => "[shell]".into(),
+        Section::ShellIntegration => "[shell_integration]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
         Section::Profile(name) => format!("[profile.{name}]"),
         Section::Unknown => "an unknown section".into(),
@@ -920,6 +957,7 @@ fn section_named(name: &str) -> Option<Section> {
         "clipboard" => Section::Clipboard,
         "keys" => Section::Keys,
         "shell" => Section::Shell,
+        "shell_integration" => Section::ShellIntegration,
         _ => {
             if let Some(profile) = name.strip_prefix("profile.") {
                 let profile = profile.trim();
@@ -1287,6 +1325,16 @@ fn shell_key(shell: &mut Shell, key: &str, v: &Value) -> Result<(), Problem> {
     Ok(())
 }
 
+fn shell_integration_key(si: &mut ShellIntegration, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "marks" => si.marks = want_bool(v)?,
+        "notify_after_secs" => si.notify_after_secs = want_int(v, 0, 86_400)?,
+        "editor" => si.editor = want_text(v)?,
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
 /// `[profile.<name>]` keys: `command`, `cwd`, `icon`, `title`.
 fn profile_key(profile: &mut Profile, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
@@ -1442,6 +1490,10 @@ fn parse_action(name: &str) -> Result<Action, String> {
         "scroll_page_down" => Action::ScrollPageDown,
         "scroll_to_top" => Action::ScrollToTop,
         "scroll_to_bottom" => Action::ScrollToBottom,
+        "scroll_to_prev_prompt" => Action::ScrollToPrevPrompt,
+        "scroll_to_next_prompt" => Action::ScrollToNextPrompt,
+        "select_last_output" => Action::SelectLastOutput,
+        "copy_last_output" => Action::CopyLastOutput,
         _ => {
             if let Some(n) = name.strip_prefix("select_tab_").and_then(parse_tab_number) {
                 Action::SelectTab(n)
@@ -1712,6 +1764,37 @@ title = "PS 7"
         assert!(first_error("[clipboard]\nosc52_read = yes\n")
             .message
             .contains("true or false"));
+    }
+
+    #[test]
+    fn shell_integration_section_defaults_and_keys() {
+        let si = Config::default().shell_integration;
+        assert!(si.marks && si.editor.is_empty());
+        assert_eq!(si.notify_after_secs, 10);
+        let text = "[shell_integration]\nmarks = false\nnotify_after_secs = 0\neditor = \"code -g {path}:{line}\"\n";
+        let si = ok(text).shell_integration;
+        assert!(!si.marks);
+        assert_eq!(si.notify_after_secs, 0);
+        assert_eq!(si.editor, "code -g {path}:{line}");
+        assert!(
+            first_error("[shell_integration]\nnotify_after_secs = 86401\n")
+                .message
+                .contains("out of range")
+        );
+        assert!(first_error("[shell_integration]\nmarks = 1\n")
+            .message
+            .contains("true or false"));
+        // The prompt actions have names and default keys.
+        let cfg = Config::default();
+        for (key, action) in [
+            ("ctrl+shift+up", Action::ScrollToPrevPrompt),
+            ("ctrl+shift+down", Action::ScrollToNextPrompt),
+            ("ctrl+shift+o", Action::CopyLastOutput),
+        ] {
+            assert_eq!(cfg.action_for(&chord(key)), Some(action), "{key}");
+        }
+        let cfg = ok("[keys]\nf5 = select_last_output\n");
+        assert_eq!(cfg.action_for(&chord("f5")), Some(Action::SelectLastOutput));
     }
 
     #[test]
