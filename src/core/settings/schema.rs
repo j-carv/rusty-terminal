@@ -747,6 +747,12 @@ pub static SETTINGS: &[Setting] = &[
         "Moves the focused pane edge down.",
     ),
     chord(
+        "toggle_zoom_pane",
+        "alt+shift+z",
+        "Zoom pane",
+        "Makes the focused pane fill the tab, or shows all the panes again.",
+    ),
+    chord(
         "copy",
         "ctrl+shift+c ctrl+insert",
         "Copy",

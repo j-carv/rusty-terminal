@@ -32,6 +32,7 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("alt+shift+down", "resize_down"),
     ("alt+shift+left", "resize_left"),
     ("alt+shift+right", "resize_right"),
+    ("alt+shift+z", "toggle_zoom_pane"),
     ("ctrl+tab", "next_tab"),
     ("ctrl+shift+tab", "prev_tab"),
     ("ctrl+shift+pageup", "move_tab_left"),
@@ -388,6 +389,8 @@ pub enum Action {
     Focus(Direction),
     /// Move the focused pane's edge towards a direction.
     Resize(Direction),
+    /// Make the focused pane fill the tab, or show all the panes again.
+    ToggleZoomPane,
     /// Copy the selection.
     Copy,
     /// Paste the clipboard.
@@ -1272,6 +1275,7 @@ fn parse_action(name: &str) -> Result<Action, String> {
         "move_tab_right" => Action::MoveTabRight,
         "split_vertical" => Action::SplitVertical,
         "split_horizontal" => Action::SplitHorizontal,
+        "toggle_zoom_pane" => Action::ToggleZoomPane,
         "copy" => Action::Copy,
         "paste" => Action::Paste,
         "search" => Action::Search,
