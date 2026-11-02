@@ -127,9 +127,12 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **Prompt enxuto + logo RUSTY** (Sonnet `high`): tema padrão mínimo do `rusty-prompt` (rico vira `full`) e wordmark
   detalhada no `rusty-config`. Display 108/118.
-Parados pelo usuário (2026-11-02) com trabalho NÃO commitado nos worktrees locais (perde-se se o container cair):
-- **M7 abas** (`.claude/worktrees/agent-a0ded20512ee8a0f6`, ~1100 linhas em 21 arquivos) — não relançar sem o usuário pedir.
-- **Glifos nativos** (`.claude/worktrees/agent-a74aaee15560fed53`, início) — idem.
+- **M7 abas** (Sonnet `high`, retomado do WIP local `wip-m7-tabs`): sessões múltiplas, barra enxuta (ícone + título,
+  × só no hover, ponto de atividade discreto), arrastar/fechar/overflow, atalhos, pwsh→powershell→cmd, perfis, nova aba
+  no cwd, `bin\` dos utilitários no PATH + `rusty-unix.ps1`, `/config`/`rconfig`; prints `ui-tabs*.png`. Display 106/116.
+- **Glifos nativos** (Sonnet `medium`, retomado do WIP local `wip-glyphs`): caixa, blocos, sextantes, Powerline desenhados
+  pelo Rusty; print `ui-glyphs.png`. Display 107/117.
+(As branches locais `wip-*` só existem neste container; o trabalho final chega pela branch de integração.)
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
