@@ -28,3 +28,5 @@ strip = true
 
 [workspace]
 members = ["prompt"]
+# Git worktrees of other branches live under .claude/worktrees/; they are separate checkouts, not members.
+exclude = [".claude"]
