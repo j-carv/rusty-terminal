@@ -61,6 +61,7 @@ mod clip;
 mod frame;
 mod idmap;
 mod links;
+mod mods;
 mod panes;
 mod pointer;
 mod reload;
@@ -112,6 +113,8 @@ const WM_NEW_TAB: u32 = u32api::WM_APP + 4;
 /// Posted by the first paint: the work that is not needed for the first frame (the icons, the
 /// config watcher).
 const WM_DEFERRED: u32 = u32api::WM_APP + 5;
+/// The mods folder changed (posted by the watch thread of `mods.rs`).
+const WM_MODS: u32 = u32api::WM_APP + 6;
 const TIMER_BLINK: usize = 1;
 const TIMER_SYNC: usize = 2;
 /// Scrolls the view while a selection is dragged above or below the window.
@@ -338,6 +341,8 @@ struct State {
     /// keyboard and mouse input go first (a posted message would otherwise always win).
     feed_more: bool,
     dwm: Dwm,
+    /// The enabled mods, when `[mods] enabled` names any (see `mods.rs`); `None` otherwise.
+    mods: Option<Box<mods::ModsState>>,
 }
 
 thread_local! {
@@ -452,9 +457,21 @@ impl State {
     }
 
     fn handle(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
+        if self.mods.is_none() {
+            return self.handle_message(msg, wparam, lparam);
+        }
+        // Mods hear about a selection that started or ended with this message.
+        let selected = self.selection.is_active();
+        let outcome = self.handle_message(msg, wparam, lparam);
+        self.mods_selection(selected);
+        outcome
+    }
+
+    fn handle_message(&mut self, msg: u32, wparam: Wparam, lparam: Lparam) -> Outcome {
         perf::trace_message(msg);
         match msg {
             WM_PTY => self.on_pty_message(wparam as u32),
+            WM_MODS => self.on_mods_changed(),
             WM_NEW_TAB => {
                 self.open_profile_tab(wparam as u8);
                 Outcome {
@@ -614,6 +631,9 @@ impl State {
             grid.title_changed = false;
             title_changed = true;
         }
+        if title_changed {
+            self.mods_title(self.cur);
+        }
         let reverse = self.session.term.grid.modes.reverse_video;
         if title_changed {
             // Some programs (and the Wine console host) set the same title again and again:
@@ -728,6 +748,7 @@ impl State {
         if !focused {
             self.show_pointer();
             self.links_leave();
+            self.mods_flush();
         }
         self.blink_on = true;
         self.mark_cursor_rows();
@@ -1007,6 +1028,10 @@ impl State {
         };
         self.sys_char_is_text = false;
         self.links_modifiers(ev.mods.ctrl, ev.mods.shift);
+        // A mod's key handler sees the press first, before any binding or the program does.
+        if self.mods_key(&ev) {
+            return KeyRoute::Consumed(Outcome::handled());
+        }
         // Esc while a tab is dragged puts it back where it was.
         if ev.vk == VK_ESCAPE && self.chrome.drag.is_some() {
             if !ev.flags.released {
@@ -1686,6 +1711,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         frame_timer: false,
         feed_more: false,
         dwm,
+        mods: None,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.
@@ -1695,6 +1721,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     perf::mark("on_size");
     // The window is called what its tab is called (the shell sets a title of its own later).
     state.apply_window_title();
+    // The mods start now, so they see the tabs of the command line too (none when none is enabled).
+    state.mods_start();
     // More tabs from the command line start in the background, so the first one stays active.
     for (i, cmd) in options.tabs.iter().enumerate() {
         let spec = tabs::TabSpec {

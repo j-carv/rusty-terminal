@@ -33,6 +33,7 @@ use crate::core::input::Button;
 use crate::core::layout::{
     CloseOutcome, Dir, DividerHandle, Geometry, PaneId, Rect as PxRect, Tabs,
 };
+use crate::core::mods::events::{Event, PaneRef};
 use crate::platform::render::Renderer;
 use crate::platform::shell;
 use crate::sys::user32::{self as u32api, Point};
@@ -164,8 +165,12 @@ impl State {
             }
         }
         let mut changed = false;
+        let mut resized = Vec::new();
         for (id, cols, rows) in sizes {
-            changed |= self.resize_pane(id, cols, rows);
+            if self.resize_pane(id, cols, rows) {
+                changed = true;
+                resized.push((id, cols, rows));
+            }
         }
         let now = self.layout_rects(geo);
         let moved: Vec<(u32, PxRect)> = now
@@ -192,6 +197,8 @@ impl State {
             // SAFETY: valid window handle; a null rect invalidates the whole client area.
             unsafe { u32api::InvalidateRect(self.hwnd, std::ptr::null(), 0) };
         }
+        // Last, when the layout is complete: a mod's request may lay the panes out again.
+        self.mods_resized(&resized);
         any
     }
 
@@ -397,6 +404,8 @@ impl State {
         self.apply_window_title();
         self.invalidate_strip();
         self.pane_event("focus");
+        let tab = self.tab_key_of(new);
+        self.mods_dispatch(Event::PaneFocused(PaneRef { tab, pane: new }), false);
         true
     }
 
@@ -560,6 +569,8 @@ impl State {
         self.apply_window_title();
         self.invalidate_strip();
         self.pane_event("split");
+        self.mods_dispatch(Event::PaneOpened(PaneRef { tab: key, pane: id }), false);
+        self.mods_dispatch(Event::PaneFocused(PaneRef { tab: key, pane: id }), false);
         handled(true)
     }
 
@@ -603,6 +614,7 @@ impl State {
         if self.tabs.tabs()[tab].pane_count() == 1 {
             return self.close_tab_at(tab);
         }
+        let key = self.tabs.tabs()[tab].id();
         let Some(pane) = self.pane_id(id) else {
             return false;
         };
@@ -629,6 +641,17 @@ impl State {
         }
         self.invalidate_strip();
         self.pane_event("closed");
+        self.mods_dispatch(Event::PaneClosed(PaneRef { tab: key, pane: id }), false);
+        if active && had_focus {
+            let focused = self.cur;
+            self.mods_dispatch(
+                Event::PaneFocused(PaneRef {
+                    tab: key,
+                    pane: focused,
+                }),
+                false,
+            );
+        }
         false
     }
 

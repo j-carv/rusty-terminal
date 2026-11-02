@@ -61,6 +61,10 @@ struct PaneLine {
     dropped: u32,
 }
 
+/// The id of the first pane of a tab. Pane ids start at 1 (`core::layout`), so the first pane
+/// that a window starts is 1.
+const FIRST_PANE: u32 = 1;
+
 /// Reads `rterm: pane <event>: count=2 focus=1 zoomed=false grid=61x28 dropped=0`.
 fn parse_pane_line(line: &str) -> Option<PaneLine> {
     let rest = line.strip_prefix("rterm: pane ")?;
@@ -271,7 +275,7 @@ fn keys_split_focus_resize_zoom_and_close_panes_and_free_their_sessions() {
     w.key(F5);
     let split = w.pane("split");
     assert_eq!((split.count, split.zoomed), (2, false));
-    let first = 0;
+    let first = FIRST_PANE;
     assert_ne!(split.focus, first, "the new pane takes the focus");
     let right = split.focus;
     w.key(F6);
@@ -371,7 +375,7 @@ fn the_mouse_focuses_the_pane_under_it_and_drags_the_divider() {
     w.mouse(user32::WM_LBUTTONDOWN, 1, (x, y));
     w.mouse(user32::WM_LBUTTONUP, 0, (x, y));
     let focused = w.pane("focus");
-    assert_eq!(focused.focus, 0);
+    assert_eq!(focused.focus, FIRST_PANE);
     assert_eq!(focused.count, 2);
     // A press on the divider, a drag 80 pixels to the right and the release.
     let y = (geo.area.y + geo.area.h / 2) as i32;
@@ -393,7 +397,7 @@ fn the_mouse_focuses_the_pane_under_it_and_drags_the_divider() {
         resized = line;
     }
     assert_eq!(
-        resized.focus, 0,
+        resized.focus, FIRST_PANE,
         "dragging a divider does not move the focus"
     );
     assert!(
@@ -408,7 +412,12 @@ fn the_mouse_focuses_the_pane_under_it_and_drags_the_divider() {
     w.mouse(user32::WM_LBUTTONDOWN, 1, (x, y));
     w.mouse(user32::WM_LBUTTONUP, 0, (x, y));
     let again = w.pane("focus");
-    assert_eq!(again.focus, 1);
+    // The split is the second pane of the tab, so its id follows the first one.
+    assert_eq!(
+        again.focus,
+        FIRST_PANE + 1,
+        "the click focuses the pane it was on"
+    );
     // Esc with nothing to cancel is harmless, and the window closes normally.
     w.key(ESCAPE);
     let status = w.close_and_wait();
@@ -430,7 +439,7 @@ fn a_pane_whose_child_exits_closes_alone_and_frees_its_session() {
     let closed = w.pane("closed");
     assert_eq!(closed.count, 1);
     assert_eq!(closed.dropped, 1, "the exited pane's session was dropped");
-    assert_eq!(closed.focus, 0, "the focus went to the sibling");
+    assert_eq!(closed.focus, FIRST_PANE, "the focus went to the sibling");
     let status = w.close_and_wait();
     assert!(status.success(), "status: {status:?}");
 }

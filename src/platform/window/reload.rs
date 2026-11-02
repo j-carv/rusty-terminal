@@ -40,6 +40,7 @@ impl State {
     /// Makes `new` the running config.
     fn apply_config(&mut self, new: Config) -> Outcome {
         let old = std::mem::replace(&mut self.config, new);
+        self.mods_config_changed(&old.mods);
         let cfg = &self.config;
         self.renderer.set_config(cfg);
         frame::apply_dwm(&self.dwm, self.hwnd, &cfg.colors);

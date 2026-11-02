@@ -258,6 +258,23 @@ pub struct Finished {
     pub took: Duration,
 }
 
+/// Something a shell or the program in a pane did, for the mods (`command_started` and the
+/// others in docs/MODS.md section 8). Recorded only while [`ShellWatch::record`] is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellEvent {
+    /// A command's output started (OSC 133 `C`).
+    Started,
+    /// A command ended (OSC 133 `D`). `took` is zero when no `C` came before it.
+    Ended { exit: Option<i32>, took: Duration },
+    /// A BEL arrived.
+    Bell,
+    /// The working directory changed (OSC 7 or 9;9). The new one is in the grid's `cwd`.
+    Cwd,
+}
+
+/// Most events kept between two looks of the window; older ones go first.
+const EVENTS_MAX: usize = 64;
+
 /// What a session saw from its shell since the window last looked.
 #[derive(Debug, Default)]
 pub struct ShellWatch {
@@ -267,9 +284,22 @@ pub struct ShellWatch {
     pub finished: Vec<Finished>,
     /// Desktop notifications asked for (OSC 9, OSC 777).
     pub notices: usize,
+    /// Events for the mods, in order. Filled only when `record` is set (no mod, no events).
+    pub events: Vec<ShellEvent>,
+    /// Whether [`ShellWatch::absorb`] keeps `events` at all.
+    pub record: bool,
+    /// The bell count seen by the last `absorb`.
+    bells_seen: u32,
 }
 
 impl ShellWatch {
+    fn push(&mut self, event: ShellEvent) {
+        if self.events.len() >= EVENTS_MAX {
+            self.events.remove(0);
+        }
+        self.events.push(event);
+    }
+
     /// Empties the grid's event queues, stamping them with `now`.
     pub fn absorb(&mut self, grid: &mut Grid, now: Instant) {
         for s in grid.command_started.drain(..) {
@@ -277,22 +307,39 @@ impl ShellWatch {
                 self.started.remove(0);
             }
             self.started.push((s.seq, now));
+            if self.record {
+                self.push(ShellEvent::Started);
+            }
         }
         for f in grid.command_finished.drain(..) {
             let at = f
                 .seq
                 .and_then(|seq| self.started.iter().position(|s| s.0 == seq));
-            if let Some(at) = at {
-                let (_, began) = self.started.remove(at);
+            let began = at.map(|at| self.started.remove(at).1);
+            if let Some(began) = began {
                 self.finished.push(Finished {
                     exit: f.exit,
                     took: now.saturating_duration_since(began),
                 });
             }
+            if self.record {
+                let took =
+                    began.map_or(Duration::ZERO, |began| now.saturating_duration_since(began));
+                self.push(ShellEvent::Ended { exit: f.exit, took });
+            }
         }
         self.finished
             .drain(..self.finished.len().saturating_sub(16));
         self.notices += grid.notifications.drain(..).count();
+        if self.record {
+            if grid.bell_count != self.bells_seen {
+                self.bells_seen = grid.bell_count;
+                self.push(ShellEvent::Bell);
+            }
+            if std::mem::take(&mut grid.cwd_changed) {
+                self.push(ShellEvent::Cwd);
+            }
+        }
     }
 
     /// What waits for the window, leaving the commands that are still running in place.
@@ -301,6 +348,9 @@ impl ShellWatch {
             started: Vec::new(),
             finished: std::mem::take(&mut self.finished),
             notices: std::mem::take(&mut self.notices),
+            events: std::mem::take(&mut self.events),
+            record: self.record,
+            bells_seen: self.bells_seen,
         }
     }
 

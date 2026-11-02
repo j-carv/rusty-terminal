@@ -170,13 +170,16 @@ impl State {
     /// Looks at what pane `id` saw from its shell and alerts the user when it was out of sight.
     /// True when the strip has to be painted again.
     pub(super) fn deliver_alerts(&mut self, id: u32) -> bool {
-        let watch = if id == self.cur {
+        let mut watch = if id == self.cur {
             self.session.watch.take()
         } else if let Some(p) = self.parked.get_mut(&id) {
             p.session.watch.take()
         } else {
             return false;
         };
+        // The mods hear what the shell and the program of the pane did (`events` is empty when
+        // no mod is enabled: nothing is recorded then).
+        self.mods_shell(id, std::mem::take(&mut watch.events));
         if !watch.pending() {
             return false;
         }
@@ -204,7 +207,7 @@ impl State {
     }
 
     /// Flashes the taskbar button until the window comes to the front.
-    fn flash_taskbar(&mut self) {
+    pub(super) fn flash_taskbar(&mut self) {
         if !self.flashing {
             self.flashing = true;
             self.flash(u32api::FLASHW_TRAY | u32api::FLASHW_TIMERNOFG);

@@ -288,7 +288,7 @@ impl State {
         }
     }
 
-    fn shell_open(&self, what: &str, file: &str, params: Option<&str>) {
+    pub(super) fn shell_open(&self, what: &str, file: &str, params: Option<&str>) {
         let args = params.unwrap_or("");
         if self.open_log {
             eprintln!("rterm: open {what}: {file} {args}");

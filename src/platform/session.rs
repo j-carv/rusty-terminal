@@ -5,7 +5,7 @@ use crate::core::vt::Terminal;
 use crate::platform::pty::{Notifier, Pty, SpawnSpec};
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// Sessions dropped so far in this process (a drop closes the pseudo console, kills the child
@@ -16,6 +16,21 @@ static DROPPED: AtomicUsize = AtomicUsize::new(0);
 /// How many sessions have been dropped since the process started.
 pub fn dropped_count() -> usize {
     DROPPED.load(Ordering::Relaxed)
+}
+
+/// Set while mods run: sessions then keep the shell events the mods read. Off, nothing is kept.
+static RECORD_EVENTS: AtomicBool = AtomicBool::new(false);
+
+/// Turns the recording of shell events on for the sessions started from now on (and the ones
+/// that exist, by the caller).
+pub fn record_shell_events(on: bool) {
+    RECORD_EVENTS.store(on, Ordering::Relaxed);
+}
+
+fn new_watch() -> ShellWatch {
+    let mut watch = ShellWatch::default();
+    watch.record = RECORD_EVENTS.load(Ordering::Relaxed);
+    watch
 }
 
 /// A running child on a pseudo console together with the screen state it produces.
@@ -45,7 +60,7 @@ impl Session {
         Ok(Session {
             pty,
             term: Terminal::new(cols as usize, rows as usize),
-            watch: ShellWatch::default(),
+            watch: new_watch(),
         })
     }
 
@@ -70,7 +85,7 @@ impl Session {
         Ok(Session {
             pty,
             term: Terminal::new(cols as usize, rows as usize),
-            watch: ShellWatch::default(),
+            watch: new_watch(),
         })
     }
 

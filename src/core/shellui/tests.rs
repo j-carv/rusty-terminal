@@ -268,6 +268,40 @@ fn taking_the_events_keeps_the_commands_that_still_run() {
     assert!(!w.pending());
 }
 
+#[test]
+fn recorded_events_for_the_mods_come_in_a_fixed_order_and_only_when_asked() {
+    let mut t = term_with("");
+    let t0 = Instant::now();
+    let mut quiet = ShellWatch::default();
+    t.feed(b"\x1b]133;C\x07\x07\x1b]7;file:///C:/src\x07\x1b]133;D;5\x07");
+    quiet.absorb(&mut t.grid, t0);
+    assert!(quiet.events.is_empty());
+    // The same bytes again, recorded: started, ended, bell and directory, in that order.
+    let mut t = term_with("");
+    let mut w = ShellWatch {
+        record: true,
+        ..ShellWatch::default()
+    };
+    t.feed(b"\x1b]133;C\x07\x07\x1b]7;file:///C:/src\x07\x1b]133;D;5\x07");
+    w.absorb(&mut t.grid, t0);
+    assert_eq!(
+        w.events,
+        vec![
+            ShellEvent::Started,
+            ShellEvent::Ended {
+                exit: Some(5),
+                took: Duration::ZERO
+            },
+            ShellEvent::Bell,
+            ShellEvent::Cwd,
+        ]
+    );
+    assert!(!t.grid.cwd_changed, "the flag is the watch's to clear");
+    let taken = w.take();
+    assert_eq!(taken.events.len(), 4);
+    assert!(w.events.is_empty());
+}
+
 fn watch(secs: u64, exit: i32) -> ShellWatch {
     ShellWatch {
         finished: vec![Finished {

@@ -26,6 +26,7 @@ use super::{default_cursor_sequence, frame, Outcome, State, FEED_BUDGET, FEED_SL
 use crate::core::chrome::{scroll_to_reveal, Hit, StripLayout, TabView};
 use crate::core::config::Config;
 use crate::core::input;
+use crate::core::mods::events::{Event, PaneRef};
 use crate::core::selection::Selection;
 use crate::platform::pty::SpawnSpec;
 use crate::platform::render::CursorView;
@@ -227,7 +228,7 @@ impl State {
     }
 
     /// The key of tab `index` in `info`.
-    fn key_at(&self, index: usize) -> Option<u32> {
+    pub(super) fn key_at(&self, index: usize) -> Option<u32> {
         self.tabs.tabs().get(index).map(|t| t.id())
     }
 
@@ -395,6 +396,8 @@ impl State {
             self.invalidate_strip();
         }
         self.log_tabs("opened");
+        self.mods_dispatch(Event::TabOpened(key), false);
+        self.mods_dispatch(Event::PaneOpened(PaneRef { tab: key, pane: id }), false);
         Ok(())
     }
 
@@ -475,6 +478,12 @@ impl State {
         self.apply_window_title();
         self.invalidate_strip();
         self.log_tabs("active");
+        // The mods hear about it once the tab is in place (their requests may switch again).
+        if let Some(tab) = key {
+            let pane = self.cur;
+            self.mods_dispatch(Event::TabFocused(tab), false);
+            self.mods_dispatch(Event::PaneFocused(PaneRef { tab, pane }), false);
+        }
     }
 
     /// The window's title is the active tab's.
@@ -555,14 +564,20 @@ impl State {
         }
         // Switching does not move the tabs, but look the tab up again all the same.
         let index = self.tabs.tabs().iter().position(|t| t.id() == key);
+        let mut closed = Vec::new();
         for pane in index.map_or_else(Vec::new, |i| self.tabs.close_tab(i)) {
             // The session is dropped here: pseudo console closed, child killed, reader joined.
             drop(self.parked.remove(&pane.value()));
+            closed.push(pane.value());
         }
         self.info.remove(&key);
         self.reveal_active_tab();
         self.invalidate_strip();
         self.log_tabs("closed");
+        for pane in closed {
+            self.mods_dispatch(Event::PaneClosed(PaneRef { tab: key, pane }), false);
+        }
+        self.mods_dispatch(Event::TabClosed(key), false);
         false
     }
 
@@ -651,11 +666,17 @@ impl State {
         let rang = bells != tab.bells_seen;
         if visible {
             tab.bells_seen = bells;
+            if title_changed {
+                self.mods_title(id);
+            }
             self.deliver_alerts(id);
             if exited {
                 return self.pane_exited(id);
             }
             return self.repaint_visible_pane(id, sync);
+        }
+        if title_changed {
+            self.mods_title(id);
         }
         let key = self
             .tab_index_of_pane(id)

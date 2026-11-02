@@ -3,7 +3,7 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ › Shell ›                          ○ ○ ○ ○ ○ ○ ○ ○ ○ ●
- ╭─ Shell ────────────────────────────────────────── 1/7 ─╮
+ ╭─ Shell ────────────────────────────────────────── 1/8 ─╮
  │▌   Program                   auto                      │
  │    Unix commands             ━━●  On                   │
  │    Unix aliases              ━━●  On                   │
@@ -11,7 +11,7 @@ cursor 17,59 pending-wrap
  │    Command marks             ━━●  On                   │
  │    Long command alert        ●───────────────  10 s    │
  │    Editor command                                      │
- │                                                        │
+ │    Mods                                                │
  │                                                        │
  │                                                        │
  │                                                        │
@@ -138,7 +138,9 @@ r9 c58 fg=#e8743b bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
 r10 c1 fg=#e8743b bg=#0f1115
-r10 c2-57 fg=#0f1115 bg=#0f1115
+r10 c2-5 fg=#0f1115 bg=#0f1115
+r10 c6-9 fg=#d7dae0 bg=#0f1115
+r10 c10-57 fg=#0f1115 bg=#0f1115
 r10 c58 fg=#e8743b bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d
 r11 c0 fg=#16181d bg=#16181d

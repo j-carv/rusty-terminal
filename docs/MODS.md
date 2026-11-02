@@ -385,7 +385,37 @@ do orquestrador de 2026-11-02, que aceitou os desvios:
 | `rusty.notify` com 200 caracteres | 512 bytes, somando "nome: ". |
 | Dados em `mod-data\<nome>\store.json` (D7) | `store.txt`, na mesma pasta. |
 | Erro de execução desativa na hora (pedido inicial) | 5 erros em 60 s desativam (6.4). Decidido pelo orquestrador. |
-| Eventos com campos extras (`tab` em `resize`, `repeat` e `text` em `key`, `dropped` em `output_line`) | Ficam de fora: o núcleo ainda não carrega esses campos (fase 2). |
+| Eventos com campos extras (`repeat` e `text` em `key`, `dropped` em `output_line`) | Ficam de fora: o núcleo ainda não carrega esses campos (fase 2). `tab` em `resize`, `title_changed`, `cwd_changed`, `command_*`, `bell` e `selection_changed` já vem (fase 2a). |
+
+#### Fase 2a: o que a janela faz com os mods
+
+Ligado em `[mods] enabled` (lista de nomes de pasta, separados por vírgula; padrão vazio). Sem mod habilitado nada
+carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
+
+- **Eventos disparados** (`src/platform/window/mods.rs` e os ganchos em `tabs.rs`, `panes.rs`, `shellint.rs`,
+  `reload.rs`, `window.rs`): `startup` (pelo host), `tab_opened`, `tab_closed`, `tab_focused`, `pane_opened`,
+  `pane_closed`, `pane_focused`, `resize` (uma vez por painel que mudou de tamanho numa passagem de layout; sem
+  fusão de 50 ms), `title_changed`, `bell`, `cwd_changed` (OSC 7 e 9;9), `command_started` e `command_finished` (OSC 133),
+  `key` (antes de atalhos e da codificação; `consume` engole a tecla), `selection_changed`, `config_reloaded`.
+  Evento sem assinante não custa nada (`Subscriptions::listens`). `shutdown` roda ao sair (o `Drop` do host).
+- **Pedidos executados** (os que o host produz hoje): `rusty.action(nome)` pela tabela real de ações
+  (`config::parse_action`; nome desconhecido é recusado com aviso), `rusty.pane.send_text(texto, painel)` para o painel
+  focado ou para um painel em segundo plano, e `rusty.notify(texto)`.
+- **Pedidos que a janela sabe executar mas que o Luau ainda não consegue fazer** (fase 2b, porque o host não registra
+  a função): `open_tab` (perfil, cwd), `split`, `set_title`, `copy_text` e `open_url` (só a partir de uma tecla, como
+  manda a decisão D3). Estão implementados em `mods.rs` e ficam sem teste de ponta a ponta até a API existir.
+- **Aviso ao usuário.** A janela não tem caixa de aviso (toast): `rusty.notify` e os avisos do host (mod desativado,
+  dados danificados) viram o pisca da barra de tarefas enquanto a janela não está em primeiro plano, e uma linha em
+  stderr. Toda recusa vai para stderr. O host também grava `%LOCALAPPDATA%\Rusty\mods.log`.
+- **Recarga.** Uma alteração em `[mods] enabled` reinicia os mods. Uma alteração numa pasta de mod (ou na pasta
+  `mods\`) reinicia todos depois de 150 ms de silêncio. A observação usa uma thread por pasta, não recursiva, porque a
+  observação recursiva (`bWatchSubtree`) não avisa de arquivos em subpastas sob Wine. Reiniciar = `shutdown` dos
+  antigos, descarregar, carregar os novos. A recarga ainda derruba a versão antiga mesmo se a nova falhar (o 6.2
+  pede o contrário; fica para a fase 2b).
+- **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
+  testes em `tests/mods_window.rs` leem essas linhas.
+- **Ficou para a fase 2b.** Barra de status, overlays, paleta, timers, `rusty.pane.text`, API de abas e painéis,
+  `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
 
 ### 9.1 Convenções
 

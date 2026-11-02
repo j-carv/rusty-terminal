@@ -939,6 +939,16 @@ pub static SETTINGS: &[Setting] = &[
         Category::Window,
         Apply::Live,
     ),
+    setting(
+        "mods",
+        "enabled",
+        Kind::Text,
+        "",
+        "Mods",
+        "Mod folder names, separated by commas. Empty runs none.",
+        Category::Shell,
+        Apply::Live,
+    ),
 ];
 
 impl Setting {

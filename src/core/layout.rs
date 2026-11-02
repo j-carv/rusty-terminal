@@ -257,10 +257,10 @@ impl Tabs {
         self.tabs.get_mut(self.active)
     }
 
+    /// A new pane id. Ids start at 1: mods use them as numbers, and 0 is never a pane.
     fn alloc(&mut self) -> PaneId {
-        let id = PaneId(self.next_pane);
         self.next_pane += 1;
-        id
+        PaneId(self.next_pane)
     }
 
     /// Appends a tab holding one pane, makes it active and returns that pane.
@@ -1355,13 +1355,10 @@ mod tests {
     #[test]
     fn closing_a_pane_in_a_background_tab_leaves_the_active_tab_alone() {
         let mut t = Tabs::default();
-        t.new_tab("bg");
+        let bg = t.new_tab("bg");
         let split = t.split_focused(Dir::Vertical).unwrap();
         let other = t.new_tab("fg");
-        assert_eq!(
-            t.close_pane(split),
-            CloseOutcome::Closed { focus: PaneId(0) }
-        );
+        assert_eq!(t.close_pane(split), CloseOutcome::Closed { focus: bg });
         assert_eq!(t.active_index(), Some(1));
         assert_eq!(t.active().unwrap().focused(), other);
     }

@@ -286,6 +286,21 @@ impl Host {
         std::mem::take(&mut self.notices)
     }
 
+    /// Whether some mod subscribed to `kind`. The window checks this before it builds an event.
+    pub fn listens(&self, kind: EventKind) -> bool {
+        self.subs.listens(kind)
+    }
+
+    /// Whether the engine is loaded (it is loaded by the first mod that is enabled).
+    pub fn engine_loaded(&self) -> bool {
+        self.engine.is_some()
+    }
+
+    /// The folder the mods are read from.
+    pub fn mods_dir(&self) -> &Path {
+        &self.options.mods_dir
+    }
+
     /// Every enabled mod and whether it runs.
     pub fn statuses(&self) -> Vec<ModStatus> {
         self.mods

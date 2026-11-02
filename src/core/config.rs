@@ -297,6 +297,13 @@ pub struct Graphics {
     pub memory_mb: u32,
 }
 
+/// `[mods]`: the Luau mods to run (docs/MODS.md). Nothing is loaded while the list is empty.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Mods {
+    /// Folder names under `%APPDATA%\Rusty\mods`, in the order the mods run.
+    pub enabled: Vec<String>,
+}
+
 /// `[shell]`: program started in each new tab, and what the terminal prepares for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shell {
@@ -474,6 +481,8 @@ pub struct Config {
     pub shell_integration: ShellIntegration,
     /// `[graphics]`.
     pub graphics: Graphics,
+    /// `[mods]`.
+    pub mods: Mods,
     /// `[profile.<name>]` sections, in file order.
     pub profiles: Vec<Profile>,
 }
@@ -598,6 +607,7 @@ impl Default for Config {
                 enabled: true,
                 memory_mb: 32,
             },
+            mods: Mods::default(),
             profiles: Vec::new(),
         }
     }
@@ -701,6 +711,7 @@ enum Section {
     Shell,
     ShellIntegration,
     Graphics,
+    Mods,
     /// `[themes.<name>]`.
     Theme(String),
     /// `[profile.<name>]`.
@@ -862,6 +873,7 @@ impl Parser {
                 shell_integration_key(&mut self.cfg.shell_integration, key, v)
             }
             Section::Graphics => graphics_key(&mut self.cfg.graphics, key, v),
+            Section::Mods => mods_key(&mut self.cfg.mods, key, v),
             Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
             Section::Clipboard => clipboard_key(&mut self.cfg.clipboard, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
@@ -958,6 +970,7 @@ fn label(section: &Section) -> String {
         Section::Shell => "[shell]".into(),
         Section::ShellIntegration => "[shell_integration]".into(),
         Section::Graphics => "[graphics]".into(),
+        Section::Mods => "[mods]".into(),
         Section::Theme(name) => format!("[themes.{name}]"),
         Section::Profile(name) => format!("[profile.{name}]"),
         Section::Unknown => "an unknown section".into(),
@@ -977,6 +990,7 @@ fn section_named(name: &str) -> Option<Section> {
         "shell" => Section::Shell,
         "shell_integration" => Section::ShellIntegration,
         "graphics" => Section::Graphics,
+        "mods" => Section::Mods,
         _ => {
             if let Some(profile) = name.strip_prefix("profile.") {
                 let profile = profile.trim();
@@ -1353,6 +1367,32 @@ fn graphics_key(g: &mut Graphics, key: &str, v: &Value) -> Result<(), Problem> {
     Ok(())
 }
 
+/// `[mods]` keys: `enabled`, a list of folder names separated by commas.
+fn mods_key(m: &mut Mods, key: &str, v: &Value) -> Result<(), Problem> {
+    match key {
+        "enabled" => m.enabled = mod_names(&want_text(v)?)?,
+        _ => return Err(Problem::Unknown),
+    }
+    Ok(())
+}
+
+/// The mod names in `text`: commas separate them, blanks around them and repeats are dropped.
+/// A name is a folder name: at most 48 bytes and no control characters. Whether the folder
+/// exists is for the host to say (a mod that is not there is reported, not dropped here).
+fn mod_names(text: &str) -> Result<Vec<String>, Problem> {
+    let mut names: Vec<String> = Vec::new();
+    for name in text.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        let valid = name.len() <= 48 && !name.chars().any(char::is_control);
+        if !valid {
+            return Err(Problem::Invalid(format!("`{name}` is not a mod name")));
+        }
+        if !names.iter().any(|known| known == name) {
+            names.push(name.to_string());
+        }
+    }
+    Ok(names)
+}
+
 fn shell_integration_key(si: &mut ShellIntegration, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "marks" => si.marks = want_bool(v)?,
@@ -1494,8 +1534,9 @@ fn parse_tab_number(text: &str) -> Option<u8> {
     }
 }
 
-/// Parses an action name such as `new_tab` or `focus_left`.
-fn parse_action(name: &str) -> Result<Action, String> {
+/// Parses an action name such as `new_tab` or `focus_left`. The names mods use with
+/// `rusty.action` are these too.
+pub fn parse_action(name: &str) -> Result<Action, String> {
     let action = match name {
         "new_tab" => Action::NewTab,
         "close_tab" => Action::CloseTab,
@@ -1792,6 +1833,17 @@ title = "PS 7"
         assert!(first_error("[clipboard]\nosc52_read = yes\n")
             .message
             .contains("true or false"));
+    }
+
+    #[test]
+    fn mods_section_lists_names_once_and_rejects_bad_ones() {
+        assert!(Config::default().mods.enabled.is_empty());
+        let cfg = ok("[mods]\nenabled = \"clock, greeter,clock\"\n");
+        assert_eq!(cfg.mods.enabled, ["clock", "greeter"]);
+        assert!(ok("[mods]\nenabled = \"\"\n").mods.enabled.is_empty());
+        let too_long = "x".repeat(49);
+        let error = first_error(&format!("[mods]\nenabled = \"{too_long}\"\n"));
+        assert!(error.message.contains("not a mod name"), "{error:?}");
     }
 
     #[test]

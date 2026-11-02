@@ -119,6 +119,7 @@ pub struct PaneRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneSize {
     pub pane: PaneId,
+    pub tab: TabId,
     pub cols: u16,
     pub rows: u16,
 }
@@ -127,6 +128,7 @@ pub struct PaneSize {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneTitle {
     pub pane: PaneId,
+    pub tab: TabId,
     pub title: String,
 }
 
@@ -134,6 +136,7 @@ pub struct PaneTitle {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneCwd {
     pub pane: PaneId,
+    pub tab: TabId,
     pub cwd: String,
 }
 
@@ -142,6 +145,7 @@ pub struct PaneCwd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandEnd {
     pub pane: PaneId,
+    pub tab: TabId,
     pub exit_code: Option<i32>,
     pub duration_ms: u64,
 }
@@ -157,6 +161,7 @@ pub struct KeyPress {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SelectionChange {
     pub pane: PaneId,
+    pub tab: TabId,
     pub active: bool,
 }
 
@@ -180,9 +185,9 @@ pub enum Event {
     PaneFocused(PaneRef),
     Resize(PaneSize),
     TitleChanged(PaneTitle),
-    Bell(PaneId),
+    Bell(PaneRef),
     CwdChanged(PaneCwd),
-    CommandStarted(PaneId),
+    CommandStarted(PaneRef),
     CommandFinished(CommandEnd),
     Key(KeyPress),
     SelectionChanged(SelectionChange),
@@ -202,23 +207,36 @@ impl Event {
             Event::PaneOpened(at) | Event::PaneClosed(at) | Event::PaneFocused(at) => {
                 vec![("pane", number(at.pane)), ("tab", number(at.tab))]
             }
-            Event::Resize(size) => vec![
-                ("pane", number(size.pane)),
-                ("cols", number(u32::from(size.cols))),
-                ("rows", number(u32::from(size.rows))),
-            ],
-            Event::TitleChanged(title) => vec![
-                ("pane", number(title.pane)),
-                ("title", Value::Str(title.title.clone())),
-            ],
-            Event::Bell(pane) | Event::CommandStarted(pane) => vec![("pane", number(*pane))],
-            Event::CwdChanged(cwd) => vec![
-                ("pane", number(cwd.pane)),
-                ("cwd", Value::Str(cwd.cwd.clone())),
-            ],
+            Event::Resize(size) => {
+                let mut fields = pane_ref(PaneRef {
+                    tab: size.tab,
+                    pane: size.pane,
+                });
+                fields.push(("cols", number(u32::from(size.cols))));
+                fields.push(("rows", number(u32::from(size.rows))));
+                fields
+            }
+            Event::TitleChanged(title) => {
+                let mut fields = pane_ref(PaneRef {
+                    tab: title.tab,
+                    pane: title.pane,
+                });
+                fields.push(("title", Value::Str(title.title.clone())));
+                fields
+            }
+            Event::Bell(at) | Event::CommandStarted(at) => pane_ref(*at),
+            Event::CwdChanged(cwd) => {
+                let mut fields = pane_ref(PaneRef {
+                    tab: cwd.tab,
+                    pane: cwd.pane,
+                });
+                fields.push(("cwd", Value::Str(cwd.cwd.clone())));
+                fields
+            }
             Event::CommandFinished(end) => {
                 let mut fields = vec![
                     ("pane", number(end.pane)),
+                    ("tab", number(end.tab)),
                     ("duration_ms", Value::Number(end.duration_ms as f64)),
                 ];
                 if let Some(code) = end.exit_code {
@@ -233,10 +251,14 @@ impl Event {
                 ("alt", Value::Bool(press.chord.alt)),
                 ("shift", Value::Bool(press.chord.shift)),
             ],
-            Event::SelectionChanged(change) => vec![
-                ("pane", number(change.pane)),
-                ("active", Value::Bool(change.active)),
-            ],
+            Event::SelectionChanged(change) => {
+                let mut fields = pane_ref(PaneRef {
+                    tab: change.tab,
+                    pane: change.pane,
+                });
+                fields.push(("active", Value::Bool(change.active)));
+                fields
+            }
             Event::OutputLine(line) => vec![
                 ("pane", number(line.pane)),
                 ("text", Value::Str(line.text.clone())),
@@ -368,6 +390,11 @@ impl Subscriptions {
     }
 }
 
+/// The `pane` and `tab` fields of an event about a pane.
+fn pane_ref(at: PaneRef) -> Vec<(&'static str, Value)> {
+    vec![("pane", number(at.pane)), ("tab", number(at.tab))]
+}
+
 /// A pane, tab or other id as a number.
 fn number(id: u32) -> Value {
     Value::Number(f64::from(id))
@@ -421,6 +448,7 @@ mod tests {
 
         let finished = Event::CommandFinished(CommandEnd {
             pane: 2,
+            tab: 1,
             exit_code: None,
             duration_ms: 750,
         })
@@ -429,6 +457,7 @@ mod tests {
         assert_eq!(field(&finished, "exit_code"), None);
         let failed = Event::CommandFinished(CommandEnd {
             pane: 2,
+            tab: 1,
             exit_code: Some(-1),
             duration_ms: 0,
         })
@@ -471,26 +500,31 @@ mod tests {
             Event::PaneFocused(PaneRef { tab: 1, pane: 2 }),
             Event::Resize(PaneSize {
                 pane: 2,
+                tab: 1,
                 cols: 80,
                 rows: 24,
             }),
             Event::TitleChanged(PaneTitle {
                 pane: 2,
+                tab: 1,
                 title: "build".into(),
             }),
-            Event::Bell(2),
+            Event::Bell(PaneRef { tab: 1, pane: 2 }),
             Event::CwdChanged(PaneCwd {
                 pane: 2,
+                tab: 1,
                 cwd: "C:\\src".into(),
             }),
-            Event::CommandStarted(2),
+            Event::CommandStarted(PaneRef { tab: 1, pane: 2 }),
             Event::CommandFinished(CommandEnd {
                 pane: 2,
+                tab: 1,
                 exit_code: Some(0),
                 duration_ms: 5,
             }),
             Event::SelectionChanged(SelectionChange {
                 pane: 2,
+                tab: 1,
                 active: true,
             }),
             Event::ConfigReloaded,
@@ -562,6 +596,7 @@ mod tests {
             (
                 Event::Resize(PaneSize {
                     pane: 2,
+                    tab: 1,
                     cols: 80,
                     rows: 24,
                 }),
@@ -570,22 +605,28 @@ mod tests {
             (
                 Event::TitleChanged(PaneTitle {
                     pane: 2,
+                    tab: 1,
                     title: "vim".into(),
                 }),
                 EventKind::TitleChanged,
             ),
-            (Event::Bell(2), EventKind::Bell),
+            (Event::Bell(PaneRef { tab: 1, pane: 2 }), EventKind::Bell),
             (
                 Event::CwdChanged(PaneCwd {
                     pane: 2,
+                    tab: 1,
                     cwd: "C:".into(),
                 }),
                 EventKind::CwdChanged,
             ),
-            (Event::CommandStarted(2), EventKind::CommandStarted),
+            (
+                Event::CommandStarted(PaneRef { tab: 1, pane: 2 }),
+                EventKind::CommandStarted,
+            ),
             (
                 Event::CommandFinished(CommandEnd {
                     pane: 2,
+                    tab: 1,
                     exit_code: Some(1),
                     duration_ms: 7,
                 }),
@@ -595,6 +636,7 @@ mod tests {
             (
                 Event::SelectionChanged(SelectionChange {
                     pane: 2,
+                    tab: 1,
                     active: false,
                 }),
                 EventKind::SelectionChanged,

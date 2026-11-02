@@ -1,0 +1,304 @@
+//! The mods in the real window (Windows only; under Wine `scripts/verify.sh` provides the
+//! display). Each test writes mods into a temporary `APPDATA`, starts `rterm.exe` with
+//! `[mods] enabled` and reads what it logs: `RTERM_MODS_LOG=1` prints one line per request the
+//! window carries out, and `mods.log` (in the temporary `LOCALAPPDATA`) has what the host logs.
+//!
+//! The engine, `rusty-luau.dll`, is built by `scripts/build-luau.sh` into `target/mods`. The
+//! window looks for it next to `rterm.exe`, so the tests copy it there. Without the engine (no
+//! mingw when it was built) the tests say so and pass.
+#![cfg(windows)]
+
+use rterm::sys::{to_wide, user32};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The tests find "the" window by class name, so they must not run at the same time.
+static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+const EXE: &str = env!("CARGO_BIN_EXE_rterm");
+const ENGINE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/mods/rusty-luau.dll");
+const IDLE: &str = "ping.exe -n 61 127.0.0.1";
+
+/// A folder for one test: the app data the child sees, its config and its mods.
+struct Sandbox {
+    root: PathBuf,
+}
+
+impl Sandbox {
+    fn new(test: &str) -> Sandbox {
+        let root =
+            std::env::temp_dir().join(format!("rterm-mods-window-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp folder");
+        Sandbox { root }
+    }
+
+    /// `APPDATA` of the child: the mods are in `Rusty\mods` under it.
+    fn appdata(&self) -> PathBuf {
+        self.root.join("appdata")
+    }
+
+    /// `LOCALAPPDATA` of the child: `Rusty\mods.log` and the mods' data.
+    fn localappdata(&self) -> PathBuf {
+        self.root.join("local")
+    }
+
+    fn mods_dir(&self) -> PathBuf {
+        self.appdata().join("Rusty").join("mods")
+    }
+
+    fn mods_log(&self) -> PathBuf {
+        self.localappdata().join("Rusty").join("mods.log")
+    }
+
+    /// Writes mod `name`: a `mod.ini` with the extra lines, and `init.luau`.
+    fn write_mod(&self, name: &str, extra: &str, init: &str) {
+        let dir = self.mods_dir().join(name);
+        fs::create_dir_all(&dir).expect("mod folder");
+        let ini = format!("name = {name}\nversion = 1.0.0\nmain = init.luau\napi = 1\n{extra}");
+        fs::write(dir.join("mod.ini"), ini).expect("mod.ini");
+        fs::write(dir.join("init.luau"), init).expect("init.luau");
+    }
+
+    /// A config file with `[mods] enabled` set to `enabled`.
+    fn config(&self, enabled: &str) -> PathBuf {
+        let path = self.root.join("rusty.conf");
+        fs::write(&path, format!("[mods]\nenabled = \"{enabled}\"\n")).expect("config");
+        path
+    }
+
+    /// Copies the engine next to `rterm.exe`, where the window looks for it. False when it was
+    /// not built.
+    fn engine_next_to_exe(&self) -> bool {
+        if !Path::new(ENGINE).is_file() {
+            eprintln!("SKIP mods_window: {ENGINE} is missing; run scripts/build-luau.sh");
+            return false;
+        }
+        let exe_dir = Path::new(EXE).parent().expect("the exe's folder");
+        fs::copy(ENGINE, exe_dir.join("rusty-luau.dll")).expect("copy the engine");
+        true
+    }
+}
+
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// True when the test cannot see a window (no display under Wine).
+fn no_display() -> bool {
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return true;
+    }
+    false
+}
+
+/// Starts rterm: the config, the sandbox's folders, the request log on, and `ms` milliseconds
+/// of life (`--measure-ram` closes it). `tabs` are opened in the background at start.
+fn start(sb: &Sandbox, config: &Path, ms: u64, tabs: &[&str]) -> Child {
+    let mut command = Command::new(EXE);
+    command
+        .env_remove("RTERM_LATENCY_LOG")
+        .env("APPDATA", sb.appdata())
+        .env("LOCALAPPDATA", sb.localappdata())
+        .env("RTERM_MODS_LOG", "1")
+        .env("RTERM_FEED", "1")
+        .arg("--config")
+        .arg(config)
+        .args(["--measure-ram", &ms.to_string(), "--cmd", IDLE]);
+    for tab in tabs {
+        command.args(["--tab", tab]);
+    }
+    command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn rterm")
+}
+
+fn find_window() -> Option<user32::Hwnd> {
+    let class = to_wide("rtermWindow");
+    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
+    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
+    (!hwnd.is_null()).then_some(hwnd)
+}
+
+/// Waits for the window of the child to appear, then lets the start-up settle.
+fn wait_for_window() -> user32::Hwnd {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let hwnd = loop {
+        if let Some(h) = find_window() {
+            break h;
+        }
+        assert!(Instant::now() < deadline, "the window never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    std::thread::sleep(Duration::from_millis(800));
+    hwnd
+}
+
+/// Makes the active tab print `bytes`, as its program would: the window takes them from
+/// `WM_COPYDATA` when `RTERM_FEED=1`.
+fn feed_active_tab(hwnd: user32::Hwnd, bytes: &[u8]) {
+    let data = user32::CopyDataStruct {
+        data: 0,
+        len: bytes.len() as u32,
+        ptr: bytes.as_ptr().cast(),
+    };
+    // SAFETY: valid window handle; the message is synchronous, so `data` and `bytes` outlive
+    // the call.
+    unsafe { user32::SendMessageW(hwnd, user32::WM_COPYDATA, 0, &data as *const _ as isize) };
+}
+
+fn stderr_of(child: Child) -> String {
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+#[test]
+fn with_no_mod_enabled_the_engine_is_never_loaded() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("none");
+    // A mod exists, but nobody enabled it: the window must not even open the engine.
+    sb.write_mod(
+        "probe",
+        "permissions = spawn\n",
+        "rusty.log('never runs')\n",
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("");
+    let child = start(&sb, &config, 2500, &[]);
+    let stderr = stderr_of(child);
+    assert!(
+        !stderr.contains("rterm: mods:"),
+        "no mod is enabled, yet the mods ran; stderr: {stderr}"
+    );
+    assert!(!sb.mods_log().exists(), "the mods log was written");
+}
+
+#[test]
+fn enabled_mods_see_events_make_requests_and_a_denied_request_is_refused() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("requests");
+    sb.write_mod(
+        "probe",
+        "permissions = spawn\n",
+        r#"
+rusty.on("pane_opened", function(ev)
+    rusty.pane.send_text("echo probe " .. ev.pane .. "\r", ev.pane)
+end)
+rusty.on("title_changed", function(ev)
+    rusty.notify("title " .. ev.title)
+    rusty.action("no_such_action")
+end)
+"#,
+    );
+    // No permission: its `send_text` is refused by the host, so the window never sees it.
+    sb.write_mod(
+        "denied",
+        "",
+        "rusty.on('startup', function() rusty.pane.send_text('never', 1) end)\n",
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("probe, denied");
+    let child = start(&sb, &config, 4000, &["ping.exe -n 61 127.0.0.1"]);
+    let hwnd = wait_for_window();
+    feed_active_tab(hwnd, b"\x1b]0;hello title\x07");
+    let stderr = stderr_of(child);
+
+    assert!(
+        stderr.contains("rterm: mods: enabled probe, denied"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("rterm: mods: engine loaded"), "{stderr}");
+    // `pane_opened` ran for the first tab and for the background tab: both got their text.
+    let sent = stderr
+        .lines()
+        .filter(|l| l.contains("rterm: mods: probe: send_text pane="))
+        .count();
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    assert!(
+        sent >= 2,
+        "send_text ran {sent} times; stderr: {stderr}; mods.log: {log}"
+    );
+    assert!(
+        stderr.contains("rterm: mods: probe: notify probe: title hello title"),
+        "stderr: {stderr}"
+    );
+    // The unknown action name is refused by the window itself.
+    assert!(
+        stderr.contains("rterm: mods: probe: refused run_action no_such_action"),
+        "stderr: {stderr}"
+    );
+    // The denied request was refused by the host, when the mod made it.
+    assert!(
+        !stderr.contains("denied: send_text"),
+        "a denied request reached the window; stderr: {stderr}"
+    );
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    assert!(
+        log.contains("denied [error]") && log.contains("permission `spawn` was not granted"),
+        "the host did not refuse the denied request; mods.log: {log}"
+    );
+}
+
+#[test]
+fn editing_a_mod_reloads_it_while_the_window_runs() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("reload");
+    sb.write_mod(
+        "greeter",
+        "",
+        "rusty.on('startup', function() rusty.notify('first') end)\n",
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("greeter");
+    let child = start(&sb, &config, 6000, &[]);
+    wait_for_window();
+    fs::write(
+        sb.mods_dir().join("greeter").join("init.luau"),
+        "rusty.on('startup', function() rusty.notify('second') end)\n",
+    )
+    .expect("edit the mod");
+    std::thread::sleep(Duration::from_millis(1500));
+    let stderr = stderr_of(child);
+    assert!(
+        stderr.contains("rterm: mods: greeter: notify greeter: first"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("rterm: mods: reloading greeter"),
+        "stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("rterm: mods: greeter: notify greeter: second"),
+        "the edited mod did not run; stderr: {stderr}"
+    );
+}
