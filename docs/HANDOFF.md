@@ -76,7 +76,8 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | Núcleo: seleção + reflow (parte pura do M5) | concluído e mergeado (sessão 2); reflow de 100k linhas ~3 ms por resize |
 | M5 mouse/seleção/clipboard | concluído (sessão 2); validar mouse/DPI/clipboard reais no Windows |
 | M7 abas | concluído (sessão 2) |
-| M8–M12 | pendentes |
+| M8 splits | concluído (sessão 2) |
+| M6 UI da busca, M9 (quase: hot reload + rusty-config feitos), M10–M12 | pendentes |
 
 **Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
 
@@ -91,6 +92,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **M8 concluído (splits)**: painéis por aba (`window/panes.rs`), dividir/fechar/foco/redimensionar/zoom (`alt+shift+z`)
+  por teclado e mouse (arrastar divisória ±3 px), anel de foco de 2 px só com ≥ 2 painéis, divisória de 1 px, cursor oco
+  fora de foco; RAM 4 abas × 2 splits ≈ 20,6 MB líquidos (Wine; meta 25 MB, `scripts/check-ram-splits.sh`); prints
+  `ui-splits*.png`. `.exe` 1.004 KB (44 KB do limite) — passe de tamanho em andamento. **Milestone atual = M6 (UI da busca).**
 - **M7 concluído (abas)**: sessões múltiplas (`window/tabs.rs`), barra enxuta (ícone + título, × no hover/ativa, ponto de
   atividade e sino discretos no lugar do ícone), arrastar (Esc desfaz), overflow, perfis `[profile.<nome>]` (menu no clique
   direito do "+"), `select_tab_1..9`/`new_tab_profile_1..9`, shell `auto` (pwsh→powershell→cmd), nova aba no cwd,
@@ -136,8 +141,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M8 splits** (Sonnet `high`): painéis por aba (cada um uma sessão), dividir/fechar/foco/redimensionar por teclado e
-  mouse (arrastar divisória), divisória de 1 px e foco discreto, RAM 4 abas × 2 splits; prints `ui-splits*.png`. Display 106/116.
 - **Passe de tamanho** (Sonnet `high`): `rterm.exe` 958 KB → meta ≤ ~800 KB sem perder a vazão do M11 A. Display 107.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
