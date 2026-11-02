@@ -1,0 +1,4 @@
+Luau (https://github.com/luau-lang/luau), tag 0.745, commit 2a3d8937c19c8fd9f7b72b6ec9068c62760e6588.
+Vendored as source: VM/, Compiler/, Ast/, Bytecode/, Common/ (+ LICENSE.txt, lua_LICENSE.txt), unmodified.
+Not a cargo dependency: compiled by scripts/build-luau.sh into rusty-luau.dll. See DEPS.md.
+Update: git clone --depth 1 --branch <tag> https://github.com/luau-lang/luau, copy the same dirs, update this file.
