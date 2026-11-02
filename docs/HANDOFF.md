@@ -42,6 +42,11 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   terminal (fila da UI): glifos powerline/caixa desenhados nativamente, navegação entre prompts e marcas de status
   (OSC 133) na barra de rolagem, nova aba na mesma pasta (OSC 7/9;9), Ctrl+clique em URL/caminho, aviso quando um comando
   longo termina numa aba em segundo plano, modo quake (atalho global), opacidade da janela, paleta de comandos.
+- **UI enxuta e linha de comando limpa** (pedido do usuário, sessão 2): não poluir a interface nem o prompt; o tema padrão do
+  `rusty-prompt` mostra só pasta, branch com um marcador de mudanças, setas só quando há ahead/behind e o `❯` colorido pelo
+  status (duração só > 5 s, código só quando ≠ 0); o visual rico vira o tema `full`.
+- **Logo RUSTY** da TUI de configurações: bem mais detalhada (pixel art em meio-blocos, metal forjado com chanfro, pátina,
+  brasa), sem crescer o cabeçalho, original (sem logo do Rust, engrenagem ou caranguejo), sem slogan.
 - **Produto em inglês, sem "dicas" na tela** (pedido do usuário, sessão 2): todo texto que o usuário vê no terminal, na TUI de
   configurações, no prompt, nos utilitários e no instalador ("Open in Rusty") fica em inglês; nada de banners, dicas ou textos
   explicativos na tela (na TUI só um `? help` discreto; o init do PowerShell não imprime nada). Os prints mostram sessões reais
@@ -120,11 +125,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **M7 abas** (Sonnet `high`): sessões múltiplas, barra com várias abas (arrastar, fechar, overflow, atividade, sino),
-  atalhos, detecção pwsh→powershell→cmd, perfis, nova aba no cwd (OSC 7), `bin\` dos utilitários no PATH da sessão +
-  `rusty-unix.ps1`, `/config`/`rconfig` no `rusty-init.ps1`; prints `ui-tabs*.png`. Display 106/116.
-- **Glifos nativos** (Sonnet `medium`): `core/glyphs.rs` + GDI — caixa (U+2500–257F), blocos, sombras, Powerline
-  (U+E0B0–E0BF); prints `ui-glyphs.png` e refaz `m14-prompt-powerline.png`/`config-tui-*.png`. Display 107/117.
+- **Prompt enxuto + logo RUSTY** (Sonnet `high`): tema padrão mínimo do `rusty-prompt` (rico vira `full`) e wordmark
+  detalhada no `rusty-config`. Display 108/118.
+Parados pelo usuário (2026-11-02) com trabalho NÃO commitado nos worktrees locais (perde-se se o container cair):
+- **M7 abas** (`.claude/worktrees/agent-a0ded20512ee8a0f6`, ~1100 linhas em 21 arquivos) — não relançar sem o usuário pedir.
+- **Glifos nativos** (`.claude/worktrees/agent-a74aaee15560fed53`, início) — idem.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
 Depois: fechamento do M5, M6 UI (busca com destaque), M7 abas, M8 splits, M9, M10, M11, M12.
 - Não baixar/rodar binários de terceiros (vim/less/fzf): o classificador de permissões bloqueia; validar no Windows real.
