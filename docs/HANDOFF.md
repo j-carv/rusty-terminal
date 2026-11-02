@@ -166,6 +166,9 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
 - **M12 robustez** (Sonnet `high`): testes de estresse (núcleo e janela sob Wine), objetos GDI/USER, bugs do núcleo
   corrigidos; bugs da plataforma ficam como testes `#[ignore = "BUG: ..."]` no relatório. Display 108.
+- **M11 parte B** (Sonnet `high`): desempenho da janela — startup até 1º frame (< 50 ms, `RTERM_STARTUP_LOG`), latência
+  tecla→pixel, `type` de 100 MB ponta a ponta sem congelar (fatias de tempo, backpressure), vazão do GDI, CPU ociosa,
+  linha M11B no `BENCHMARKS.md`. Display 109.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
