@@ -197,6 +197,12 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
   puro `src/core/mods/` (manifesto, eventos, ações, widgets, store); (5) Luau: `docs/MODS.md` + exemplos. O fonte do Luau 0.745 já
   está vendorizado em `vendor/luau/` na `wip/luau-mods`. Próximo depois: host `src/platform/mods/` (carregar a DLL, FFI), fase 2
   (ligar na janela), logo em alta resolução no rusty-config, config `[graphics]` + schema. Se a sessão cair, ver as branches `wip/*`.
+- **Decisões do orquestrador sobre `docs/MODS.md` (agente de docs, commit `9494611` em `worktree-agent-a7a8a9f873d9c71b2`, a ser mergeado na `wip/luau-mods`):**
+  D1 `fs_read` vale para a pasta do mod **e** para as pastas de projeto dos painéis abertos (do cwd até a raiz `.git` mais próxima), só leitura — aprovado;
+  `rusty.pane.send_text` exige `spawn` — aprovado; `rusty.open_url` só por gesto do usuário — aprovado; ler texto do painel passa a exigir a
+  permissão **`pane_text`** (decisão: mais seguro que o rascunho, ajustar MODS.md e o modelo de permissões em `src/core/mods`); configurações de mod no
+  `mod.ini` `[setting.<key>]` — aprovado; entrada do Luau em `DEPS.md` é obrigatória (conferir se a `wip/luau-mods` já tem).
+  Paleta de comandos, barra de status, overlays e `[mods]` no `config.rs` ainda não existem: são a fase 2.
 - (Histórico) **PARADO a pedido do usuário (2026-11-02, sessão 3), nenhum subagente rodando.** Estado das frentes (branches no GitHub):
   - `wip/win32-input-mode` — WIP não verificado (continuação do trabalho de ?9001 + PSReadLine).
   - `wip/terminal-images-v2` — imagens (kitty graphics + sixel + logo alta resolução): o agente refez o histórico em commits
