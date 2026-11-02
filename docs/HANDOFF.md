@@ -80,7 +80,7 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M6 UI da busca, M9 | concluídos (sessão 2) |
 | M10–M12 | pendentes |
 
-**Última atualização:** 2026-11-01 (sessão 2) — orquestrador.
+**Última atualização:** 2026-11-02 (sessão 2) — orquestrador.
 
 ### Em voo agora (se a sessão cair, retomar assim)
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
@@ -98,6 +98,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   `FlashWindowEx` + ponto na aba (`notify_after_secs = 10`), Ctrl+clique em OSC 8/URL/`caminho:linha:col` (só http/https/
   file/mailto; `editor` opcional); prints `ui-marks.png`, `ui-link-hover.png`. Ganchos de teste opt-in em qualquer build:
   `RTERM_FEED=1` (WM_COPYDATA injeta saída num painel) e `RTERM_OPEN_LOG=1` (não abre links). `.exe` 982 KB (66 KB de folga).
+- **Passe de tamanho B**: `rterm.exe` 981.504 → 807.936 bytes (−17,7%): quadros 16–48 px dos ícones em PNG (pixels
+  idênticos, `tests/resources.rs` lê PNG), alocador global em `src/sys/alloc.rs` (liberação fora de linha), `IdMap`/cache
+  ordenado no lugar de `HashMap`, `with_pane` sem genéricos, `opt-level = "s"` com laços quentes escritos à mão (SWAR
+  `ascii_run_len`, preenchimento de 4 células, `lz_compress` com mesma saída). Vazão: ASCII −2% (borda), SGR +7%,
+  Unicode +9%, TUI +10%. `rusty-utils.exe` 983 KB. Fallback documentado: `opt-level = 2` (+116 KB, +3–8% de vazão).
 - **M10b (fallback de fonte)**: `core/fallback.rs` + `platform/fonts.rs`; caractere ausente (`GetGlyphIndicesW`) → lista
   `[font] fallback` → Nerd Fonts (PUA) → cadeia por script (Segoe UI Symbol, Fluent/MDL2, Segoe UI Emoji monocromático,
   Yu Gothic/YaHei/Malgun/MS Gothic…); fonte criada sob demanda, glifo ajustado e recortado na célula; `.exe` 940 KB (aviso
@@ -159,8 +164,6 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **Passe de tamanho B** (Sonnet `high`): `rterm.exe` 982 KB → meta ≤ 880 KB (frames PNG nos ícones, logs só em debug,
-  refatorações de tamanho em `src/platform`), sem perder vazão. Display 107.
 - **M12 robustez** (Sonnet `high`): testes de estresse (núcleo e janela sob Wine), objetos GDI/USER, bugs do núcleo
   corrigidos; bugs da plataforma ficam como testes `#[ignore = "BUG: ..."]` no relatório. Display 108.
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
