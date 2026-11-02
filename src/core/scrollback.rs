@@ -110,6 +110,13 @@ impl Scrollback {
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit;
         self.trim();
+        // A big history that shrinks gives its bookkeeping back too.
+        if self.blocks.capacity() > 64 && self.blocks.capacity() > 4 * self.blocks.len() {
+            self.blocks.shrink_to_fit();
+        }
+        if self.open.raw.capacity() > 4 * self.open.raw.len() + 4096 {
+            self.open.raw.shrink_to_fit();
+        }
     }
 
     /// Number of stored lines.
@@ -919,6 +926,21 @@ mod tests {
         sb.push(&cells("y", 0), false);
         assert_eq!(get(&sb, 0).0, cells("y", 0));
         assert_eq!(sb.first_abs(), 1001);
+    }
+
+    #[test]
+    fn a_shrinking_limit_gives_the_bookkeeping_back() {
+        let mut sb = Scrollback::new(1_000_000);
+        for n in 0..200_000 {
+            sb.push(&cells(&format!("history line {n}"), 1), false);
+        }
+        let full = sb.heap_bytes();
+        sb.set_limit(10);
+        assert_eq!(sb.len(), 10);
+        // The block queue and the open buffer shrink with the history: a few KiB, not the
+        // ~100 KiB the queue of 1500 blocks would keep.
+        assert!(sb.heap_bytes() < 24 * 1024, "{} of {full}", sb.heap_bytes());
+        assert_eq!(get(&sb, 9).0, cells("history line 199999", 1));
     }
 
     #[test]

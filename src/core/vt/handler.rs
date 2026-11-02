@@ -1,6 +1,9 @@
 //! Applies parser actions to the grid (xterm-compatible semantics).
 
-use crate::core::grid::{Charset, ClipboardRequest, CursorShape, Grid, MouseEncoding, MouseMode};
+use crate::core::grid::{
+    Charset, ClipboardRequest, CursorShape, Grid, MouseEncoding, MouseMode, MAX_LINK_ID,
+    MAX_LINK_URI,
+};
 use crate::core::input::kitty_query_response;
 use crate::core::style::{attr, Color, Style, Underline};
 use crate::core::vt::kitty::KittyFlags;
@@ -405,7 +408,8 @@ impl Grid {
     /// OSC 8 ; params ; URI. An empty URI ends the link.
     fn set_hyperlink(&mut self, parts: &[&[u8]]) {
         let uri = parts.get(1..).map(join).unwrap_or_default();
-        self.pen.link = if uri.is_empty() {
+        // A target past the limit is no link (the text still prints).
+        self.pen.link = if uri.is_empty() || uri.len() > MAX_LINK_URI {
             0
         } else {
             let params =
@@ -414,6 +418,7 @@ impl Grid {
                 .split(':')
                 .find_map(|kv| kv.strip_prefix("id="))
                 .unwrap_or("");
+            let id = &id[..id.floor_char_boundary(MAX_LINK_ID)];
             self.intern_link(id, &String::from_utf8_lossy(&uri))
         };
         self.sync_pen();
@@ -751,5 +756,107 @@ mod tests {
         }
         assert!(t.grid.links.len() <= 4096);
         t.grid.check_invariants().unwrap();
+    }
+
+    fn link_uri(t: &Terminal, row: usize, col: usize) -> Option<String> {
+        let id = t.grid.style(t.grid.cell(row, col).style).link;
+        t.grid.link(id).map(|l| l.uri.clone())
+    }
+
+    #[test]
+    fn dead_hyperlinks_are_recycled_and_live_ones_keep_their_targets() {
+        // `ls --hyperlink` over a big tree: without recycling, the 4096-entry table filled up
+        // for good and no later link worked.
+        let mut t = Terminal::new(40, 6);
+        t.grid.set_scrollback_limit(50);
+        // A visible link at the top of the screen and one saved with DECSC.
+        t.feed(b"\x1b[1;1H\x1b]8;;http://visible/\x07V\x1b]8;;\x07");
+        t.feed(b"\x1b[2;1H\x1b]8;;http://saved/\x07\x1b7\x1b]8;;\x07");
+        let mut collections = 0;
+        let mut seen = t.grid.links.len();
+        for i in 0..20_000 {
+            // Every link is overwritten by the next one (the cell keeps no old target).
+            t.feed(format!("\x1b[6;1H\x1b]8;;file:///d/f{i}\x07f{i}\x1b]8;;\x07").as_bytes());
+            // The pen's link survives a compaction between its OSC 8 and its text.
+            assert_eq!(
+                link_uri(&t, 5, 0),
+                Some(format!("file:///d/f{i}")),
+                "link {i}"
+            );
+            if t.grid.links.len() < seen {
+                collections += 1;
+            }
+            seen = t.grid.links.len();
+        }
+        assert!(
+            collections >= 5,
+            "{collections} compactions in 20 000 links"
+        );
+        assert!(t.grid.links.len() <= 4096);
+        // The visible link is intact and so is the one DECRC brings back.
+        assert_eq!(link_uri(&t, 0, 0).as_deref(), Some("http://visible/"));
+        t.feed(b"\x1b8\x1b[4;1HS\x1b]8;;\x07");
+        assert_eq!(link_uri(&t, 3, 0).as_deref(), Some("http://saved/"));
+        // And a new link works at any time.
+        t.feed(b"\x1b]8;;http://fresh/\x07F\x1b]8;;\x07");
+        assert_eq!(link_uri(&t, 3, 1).as_deref(), Some("http://fresh/"));
+        assert!(
+            t.grid.links.len() < 3000,
+            "{} links kept",
+            t.grid.links.len()
+        );
+        t.grid.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn an_open_link_survives_compactions_in_the_pen() {
+        let mut t = Terminal::new(40, 4);
+        t.feed(b"\x1b]8;;http://open/\x07");
+        for i in 0..10_000 {
+            // Other links come and go through a second pen; DECSC/DECRC keep the open one.
+            t.feed(format!("\x1b7\x1b[3;1H\x1b]8;;http://tmp/{i}\x07t\x1b8").as_bytes());
+        }
+        t.feed(b"\x1b[1;1Hz");
+        assert_eq!(link_uri(&t, 0, 0).as_deref(), Some("http://open/"));
+        t.grid.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn a_table_full_of_live_links_does_not_collect_on_every_sequence() {
+        // 4096 links all still on screen cannot be recycled; refusing new ones must not cost
+        // a full collection per refused link (the backoff keeps it amortized).
+        let mut t = Terminal::new(20, 4096);
+        for i in 0..4096 {
+            t.feed(format!("\x1b[{};1H\x1b]8;;http://live/{i}\x07x\x1b]8;;\x07", i + 1).as_bytes());
+        }
+        assert_eq!(t.grid.links.len(), 4096);
+        let started = std::time::Instant::now();
+        for i in 0..5_000 {
+            t.feed(format!("\x1b[1;1H\x1b]8;;http://extra/{i}\x07y\x1b]8;;\x07").as_bytes());
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "refused links trigger a collection each: {:?}",
+            started.elapsed()
+        );
+        t.grid.check_invariants().unwrap();
+    }
+
+    #[test]
+    fn overlong_hyperlink_targets_are_not_links() {
+        let mut t = Terminal::new(20, 2);
+        let long = "u".repeat(100_000);
+        t.feed(format!("\x1b]8;;http://x/{long}\x07a\x1b]8;;\x07").as_bytes());
+        assert_eq!(link_uri(&t, 0, 0), None);
+        assert!(t.grid.links.is_empty());
+        // The text is still printed, and the limit is generous for real URLs.
+        assert_eq!(t.grid.cell(0, 0).payload(), 'a' as u32);
+        let fine = "u".repeat(4_000);
+        t.feed(format!("\x1b]8;;http://x/{fine}\x07b\x1b]8;;\x07").as_bytes());
+        assert_eq!(link_uri(&t, 0, 1).map(|u| u.len()), Some(9 + 4_000));
+        // A huge `id=` is cut instead of kept whole.
+        let id = "i".repeat(10_000);
+        t.feed(format!("\x1b]8;id={id};http://y/\x07c\x1b]8;;\x07").as_bytes());
+        assert!(t.grid.links.iter().all(|l| l.id.len() <= 256));
     }
 }

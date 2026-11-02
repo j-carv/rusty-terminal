@@ -27,6 +27,13 @@ const ZWJ: char = '\u{200D}';
 /// Longest cluster (base plus combining marks) kept for one cell.
 const MAX_CLUSTER_CHARS: usize = 16;
 const MAX_LINKS: usize = 4096;
+/// Longest OSC 8 target kept (VTE and the terminal of Microsoft stop at 2083; a longer one is not a
+/// link, and four thousand of 1 MiB each would be 4 GB).
+pub(crate) const MAX_LINK_URI: usize = 8192;
+/// Longest `id=` of an OSC 8 target.
+pub(crate) const MAX_LINK_ID: usize = 256;
+/// The hyperlink table is compacted once it passes this many entries (see `collect_garbage`).
+const LINK_GC_MIN: usize = 2048;
 const GC_MIN_TABLE: usize = 8192;
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
 
@@ -333,6 +340,12 @@ pub struct Grid {
     eager_rows: usize,
     pub(crate) last_char: Option<char>,
     gc_limit: usize,
+    /// Size of the hyperlink table that triggers the next compaction.
+    link_gc_at: usize,
+    /// New links refused since the last compaction because the table was full.
+    link_refused: u32,
+    /// Refusals needed to try a compaction again after one that freed (almost) nothing.
+    link_refuse_gate: u32,
     /// Bytes the platform must write back to the PTY (DSR, DA, ...).
     pub pending_responses: Vec<u8>,
     pub title: String,
@@ -474,6 +487,9 @@ impl Grid {
             eager_rows: reflow::DEFAULT_EAGER_ROWS,
             last_char: None,
             gc_limit: GC_MIN_TABLE,
+            link_gc_at: LINK_GC_MIN,
+            link_refused: 0,
+            link_refuse_gate: 1,
             pending_responses: Vec::new(),
             title: String::new(),
             title_changed: false,
@@ -1465,11 +1481,16 @@ impl Grid {
 
     // ----- table garbage collection -----
 
-    /// Drops styles and clusters no cell uses when the tables grew past the limit.
+    /// Drops styles, clusters and hyperlinks nothing uses when the tables grew past the limit.
     /// Called between sequences, never in the middle of one.
     #[inline(always)]
     pub(crate) fn maybe_collect_garbage(&mut self) {
-        if self.styles.len() > self.gc_limit || self.clusters.items.len() > self.gc_limit {
+        let links_due = self.links.len() > self.link_gc_at
+            || (self.links.len() >= MAX_LINKS && self.link_refused >= self.link_refuse_gate);
+        if self.styles.len() > self.gc_limit
+            || self.clusters.items.len() > self.gc_limit
+            || links_due
+        {
             self.collect_garbage();
         }
     }
@@ -1502,6 +1523,45 @@ impl Grid {
                 kept_styles.push(*self.styles.get(old as u32));
             }
         }
+        // Hyperlinks: kept when a surviving style, the pen or a saved pen names them.
+        let mut link_used = vec![false; self.links.len() + 1];
+        let saved_pens = self.saved.iter().flatten().map(|s| s.pen);
+        for style in kept_styles
+            .iter()
+            .copied()
+            .chain([self.pen])
+            .chain(saved_pens)
+        {
+            if let Some(u) = link_used.get_mut(style.link as usize) {
+                *u = true;
+            }
+        }
+        let links_before = self.links.len();
+        let mut link_map = vec![0u32; link_used.len()];
+        let mut kept_links = Vec::new();
+        for (old, link) in std::mem::take(&mut self.links).into_iter().enumerate() {
+            if link_used[old + 1] {
+                kept_links.push(link);
+                link_map[old + 1] = kept_links.len() as u32;
+            }
+        }
+        self.links = kept_links;
+        let remap_link = |id: u32| link_map.get(id as usize).copied().unwrap_or(0);
+        for style in kept_styles.iter_mut() {
+            style.link = remap_link(style.link);
+        }
+        self.pen.link = remap_link(self.pen.link);
+        for saved in self.saved.iter_mut().flatten() {
+            saved.pen.link = remap_link(saved.pen.link);
+        }
+        let freed = links_before - self.links.len();
+        self.link_gc_at = (self.links.len() * 2).clamp(LINK_GC_MIN, MAX_LINKS);
+        self.link_refuse_gate = if freed < 256 {
+            (self.link_refuse_gate * 2).min(1 << 20)
+        } else {
+            1
+        };
+        self.link_refused = 0;
         let mut cluster_map = vec![0u32; cluster_used.len()];
         let mut kept_clusters = ClusterTable::default();
         for (old, used) in cluster_used.iter().enumerate() {
@@ -1538,6 +1598,7 @@ impl Grid {
             return i as u32 + 1;
         }
         if self.links.len() >= MAX_LINKS {
+            self.link_refused = self.link_refused.saturating_add(1);
             return 0;
         }
         self.links.push(Link {
