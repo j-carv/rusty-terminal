@@ -112,7 +112,8 @@ impl Rgb {
 pub struct Font {
     /// Preferred family.
     pub family: String,
-    /// Families tried, in order, when `family` is not installed (comma separated list).
+    /// Families tried, in order, when `family` is not installed and, before the built-in chain,
+    /// for characters the chosen font has no glyph for (comma separated list).
     pub fallback: String,
     /// Size in points (4 to 100).
     pub size: f32,

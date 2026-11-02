@@ -26,6 +26,8 @@ pub const LF_FACESIZE: usize = 32;
 pub const BI_RGB: u32 = 0;
 pub const DIB_RGB_COLORS: u32 = 0;
 pub const SYSTEM_FIXED_FONT: i32 = 16;
+pub const GGI_MARK_NONEXISTING_GLYPHS: u32 = 1;
+pub const GDI_ERROR: u32 = 0xFFFF_FFFF;
 
 /// `RGB(r, g, b)` as a COLORREF (`0x00BBGGRR`).
 pub const fn rgb(r: u8, g: u8, b: u8) -> Colorref {
@@ -75,6 +77,29 @@ pub struct TextMetricW {
     pub pitch_and_family: u8,
     pub char_set: u8,
 }
+
+/// `ENUMLOGFONTEXW`, as passed to `EnumFontFamiliesExW` callbacks.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EnumLogFontExW {
+    pub log_font: LogFontW,
+    pub full_name: [u16; 64],
+    pub style: [u16; LF_FACESIZE],
+    pub script: [u16; LF_FACESIZE],
+}
+
+/// `ABC`: left bearing, ink width and right bearing of a glyph.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Abc {
+    pub a: i32,
+    pub b: u32,
+    pub c: i32,
+}
+
+/// `FONTENUMPROCW`; the second argument (a `NEWTEXTMETRICEXW`) is never read here.
+pub type FontEnumProc =
+    unsafe extern "system" fn(*const EnumLogFontExW, *const c_void, u32, isize) -> i32;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -147,6 +172,21 @@ extern "system" {
     pub fn GetTextMetricsW(dc: Hdc, metrics: *mut TextMetricW) -> i32;
     pub fn GetTextExtentPoint32W(dc: Hdc, text: *const u16, count: i32, size: *mut Size) -> i32;
     pub fn GetTextFaceW(dc: Hdc, count: i32, face: *mut u16) -> i32;
+    pub fn GetGlyphIndicesW(
+        dc: Hdc,
+        text: *const u16,
+        count: i32,
+        out: *mut u16,
+        flags: u32,
+    ) -> u32;
+    pub fn GetCharABCWidthsW(dc: Hdc, first: u32, last: u32, abc: *mut Abc) -> i32;
+    pub fn EnumFontFamiliesExW(
+        dc: Hdc,
+        filter: *const LogFontW,
+        callback: FontEnumProc,
+        param: isize,
+        flags: u32,
+    ) -> i32;
     pub fn SetTextColor(dc: Hdc, color: Colorref) -> Colorref;
     pub fn SetBkColor(dc: Hdc, color: Colorref) -> Colorref;
     pub fn SetBkMode(dc: Hdc, mode: i32) -> i32;
@@ -168,6 +208,8 @@ mod tests {
         assert_eq!(size_of::<TextMetricW>(), 60);
         assert_eq!(offset_of!(TextMetricW, first_char), 44);
         assert_eq!(offset_of!(TextMetricW, italic), 52);
+        assert_eq!(size_of::<EnumLogFontExW>(), 348);
+        assert_eq!(size_of::<Abc>(), 12);
         assert_eq!(size_of::<BitmapInfoHeader>(), 40);
         assert_eq!(size_of::<BitmapInfo>(), 44);
     }

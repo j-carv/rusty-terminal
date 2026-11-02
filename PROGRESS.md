@@ -706,3 +706,84 @@ Números: a busca custou ~39 KB no `.exe` (motor `Searcher`, `Count`, `LineEdit`
 Validar no Windows real: IME (composição no cursor do campo, `Esc`/`Enter` durante a composição), `Alt+C` (o `Alt` solto depois do atalho não pode
 abrir o menu do sistema), `Ctrl+V` com texto de várias linhas, Segoe Fluent Icons nos botões, a caixa nos 4 DPIs e em painéis estreitos, o desempenho da
 contagem num scrollback de 100 mil linhas e a recontagem durante saída contínua (`cat` de um arquivo grande com a caixa aberta).
+
+## M10b — fallback de fonte (concluído; validar fontes Segoe, Yu Gothic, Nerd Fonts e emoji no Windows real)
+
+Caracteres que a fonte configurada não tem (CJK, `❯ ⇡ ⇣ ✓ ✗ ★ ≡`, ícones Nerd Font, emoji) saem de outra fonte, pedida só quando o
+caractere aparece, em vez de caixa (tofu) ou do vínculo de fontes que o GDI decide sozinho. Captura: `docs/screenshots/ui-fallback.png`
+(`scripts/demo/fallback-shots.sh`: fonte primária Liberation Mono, que não tem CJK nem esses símbolos; todos os glifos vêm do fallback).
+
+**Arquivos.** `core/fallback.rs` (parte pura: classe de script, cadeia embutida, `ChoiceCache`, geometria do encaixe, nomes de Nerd Font),
+`platform/fonts.rs` (`Fallback`: consultas ao GDI, fontes por família, `place`), `sys/gdi32.rs` (`GetGlyphIndicesW`, `GetCharABCWidthsW`,
+`EnumFontFamiliesExW`, `ENUMLOGFONTEXW`, `ABC`), `platform/render.rs` (`layout_text` separa as células, `paint_fallback` desenha),
+`tests/fallback_render.rs` (7 testes sob o Wine) e `scripts/demo/fallback-shots.sh`. Chaves novas: nenhuma; a lista `[font] fallback`
+(que já servia para a fonte primária ausente) agora também vale, primeiro, para os glifos que faltam (texto da descrição em
+`core/settings/schema.rs`, `config.rs` e `config.example.ini` atualizado; os goldens de `rusty-config` não mudaram).
+
+**Detecção.** Para cada caractere a partir de U+00A0, na primeira vez que aparece: `GetGlyphIndicesW(..., GGI_MARK_NONEXISTING_GLYPHS)` na
+fonte primária regular (índice 0xFFFF = falta). ASCII e controles C1 nunca consultam nada. A consulta usa um DC de memória próprio
+(`Fallback::dc`), então a seleção de fonte do renderizador não é tocada. O resultado (`Primary`, `Nowhere` ou `Face(n)`) fica num
+`ChoiceCache`: um byte por caractere em páginas de 256 caracteres, alocadas só para as páginas vistas e guardadas ordenadas (acesso
+quente por um índice da última página). Um cluster (base + marcas) decide pela base; espaços fora do ASCII (U+3000...) viram célula em
+branco; seletores de variação, ZWJ/ZWSP e marcas bidirecionais não vão para a fonte de fallback (viram caixa em fontes sem eles).
+
+**Cadeia.** Em ordem, a primeira família instalada que tem o glifo: (1) a lista `[font] fallback`, só para o plano básico; (2) para
+uso privado (U+E000–F8FF, U+F0000+), as Nerd Fonts instaladas, achadas uma vez por `EnumFontFamiliesExW` (nomes com "Nerd Font" ou
+terminados em " NF"/" NFM"/" NFP", variantes Mono primeiro, no máximo 4), só quando um caractere de uso privado aparece pela primeira vez;
+(3) a cadeia embutida da classe: símbolos -> Segoe UI Symbol, Segoe UI, Arial Unicode MS, MS Gothic, Yu Gothic UI; uso privado ->
+Segoe Fluent Icons, Segoe MDL2 Assets, Segoe UI Symbol; emoji -> Segoe UI Emoji, Segoe UI Symbol, Arial Unicode MS; CJK -> Yu Gothic UI,
+Microsoft YaHei UI, Malgun Gothic, MS Gothic, Segoe UI Symbol, Arial Unicode MS; outros -> Segoe UI, Arial Unicode MS, Segoe UI Symbol.
+Uma família só conta se `GetTextFaceW` confirma o nome pedido (o mapeador do GDI substitui em silêncio); inexistentes ficam marcadas e
+não são tentadas de novo. Se nenhuma serve, vale a primária (a caixa dela, como antes). Os glifos nativos (caixa, blocos, Braille,
+sextantes, Powerline) continuam com precedência.
+
+**Desenho.** As fontes de fallback nascem na primeira necessidade, na altura em em-pixels da primária (mesma escala de DPI, negrito e
+itálico como a célula pede). `fit_height` reduz a fonte inteira se a caixa de linha dela passar de 1/8 da altura da célula acima da
+ascendência ou abaixo da descendência da primária; as linhas de base são alinhadas (`dy = ascent_primária - ascent_fallback`). Por glifo,
+`GetCharABCWidthsW` (ou `GetTextExtentPoint32W` para pares substitutos e fontes sem ABC) dá o avanço e a tinta: se a tinta é mais larga que a
+caixa (1 ou 2 células, conforme `width.rs`), a fonte é refeita menor (`fit_width`, mais passos de 1 px por causa do hinting; no máximo 16
+tamanhos extras por família) e a origem é calculada para centralizar o avanço sem deixar a tinta sair (`glyph_offset`). Células seguidas
+com a mesma fonte e a mesma linha de base saem num único `ExtTextOutW` (`ETO_OPAQUE | ETO_CLIPPED`, retângulo das células, `lpDx`
+ajustado para que cada glifo caia centralizado), então um prompt ou um `ls` com nomes CJK custa um desenho por trecho, não por célula; o
+recorte garante que nada invade a célula vizinha nem a linha de cima ou de baixo. O cursor de bloco refaz o glifo com as cores invertidas
+pelo mesmo caminho.
+
+**Limites assumidos.**
+- **Emoji sem cor.** O GDI desenha os contornos monocromáticos de Segoe UI Emoji; emoji colorido exige DirectWrite (proibido pelo projeto).
+- **Planos suplementares (emoji, CJK Ext. B, ícones Nerd Font U+F0000+).** `GetGlyphIndicesW` só olha unidades UTF-16, então não dá para
+  saber se uma fonte tem um glifo fora do plano básico: esses caracteres usam a primeira família instalada da classe (e as Nerd Fonts
+  para uso privado), sem checagem, e nunca a lista do usuário; a fonte primária também é presumida sem eles. Usar `ScriptGetCMap`
+  (usp10) resolveria, mas foge de "só GDI"; fica como evolução se faltar na prática.
+- **Ícones de uso privado sem Nerd Font:** as fontes Segoe de ícones ocupam U+E700+ e aparecem em lugares que os programas esperam de
+  Nerd Fonts (ícone errado em vez de caixa); sem Nerd Font instalada, é isso ou tofu. Trocar a ordem é uma linha em `builtin_chain`.
+- A cobertura é medida na fonte regular; negrito/itálico da primária com cobertura diferente não são consultados.
+- Famílias com nome localizado diferente do pedido (a checagem compara o nome que o GDI devolve) são ignoradas, como já acontece com a primária.
+
+**Números.**
+- `rterm.exe`: 919.552 -> 940.032 bytes (+20.480; 918 KiB, acima do aviso de 900 KiB, folga de 108 KiB até o limite duro). A parte pura
+  e os testes não entram no `.exe`; o grosso é `layout_text`, `paint_fallback` e `Fallback` (busca na cadeia, strings e vetores). Se for
+  preciso recuperar espaço, o passe de tamanho já tem candidatos (`PROGRESS.md`, "Passe de tamanho do binário").
+- RAM ociosa (`scripts/check-ram.sh`, três pares de execuções alternadas sob o Wine, antes/depois): líquida 5.928/5.872/5.720 KB contra
+  5.748/5.836/5.916 KB, private 10.876-10.880 KB contra 10.792-10.796 KB: indistinguível (o limite é 10.240 KB líquidos). Nada é criado
+  antes do primeiro caractere fora do ASCII: o DC de consulta, uma tabela vazia e três vetores vazios. Em uso: 256 bytes por página
+  de caracteres vista (uma tela CJK cheia usa algumas dezenas de páginas, ~10 KB), 1 `HFONT` por família e estilo usados mais os
+  tamanhos reduzidos (limite de 16 por família).
+- Custo de desenho sob o Wine (release, 120x30, tela inteira): ASCII 0,49 ms; CJK + símbolos
+  1,7 ms por quadro (média de 20 quadros; o primeiro, com a criação das fontes e as consultas: 4,2 ms). Não é número do Windows.
+
+**Testes.** `core/fallback.rs`: classes, cadeias (ordem e sem repetição), cache (todos os tipos de resposta, páginas, limpeza), encaixe de
+altura e largura, centralização com a tinta dentro da caixa, nomes de Nerd Font. `platform/fonts.rs`: `LOGFONT`, caracteres que não
+chegam à fonte de fallback, resposta lembrada e `U+FFFF` como `Nowhere`, família inexistente nunca escolhida. `tests/fallback_render.rs`
+(Wine; escolhe entre Liberation/Courier New, DejaVu/Segoe UI Symbol e WenQuanYi/IPAGothic/MS Gothic/Yu Gothic o que estiver instalado e
+avisa quando falta alguma): a célula de `❯ ✓ 中` não é a caixa da primária (que é igual para qualquer caractere ausente, a referência é
+`U+FFFF`), nenhum pixel fora das células dos glifos em 96/144/192 DPI com fonte monoespaçada e com uma proporcional mais larga, glifos
+largos reduzidos (mesma proporção, não cortados; derrubei o encolhimento de propósito e o teste falhou), lote de células igual ao
+desenho célula a célula, ASCII e glifos conhecidos pixel a pixel iguais com e sem lista, negrito/itálico, vídeo inverso, cursor de
+bloco, `U+3000` em branco. Derrubei também o `ETO_CLIPPED` e o encolhimento juntos para conferir que os testes de limite pegam o problema.
+
+**Validar no Windows real:** a cadeia embutida de verdade (Segoe UI Symbol para `❯ ⇡ ⇣ ✓ ✗ ★ ≡`, Segoe Fluent Icons/MDL2 em uso privado,
+Segoe UI Emoji monocromático, Yu Gothic UI / Microsoft YaHei UI / Malgun Gothic / MS Gothic para japonês, chinês e coreano), a escolha
+de Nerd Fonts com "Mono" e "Propo" instaladas (e o nome curto "NF"), Cascadia Mono como primária (cobertura de Powerline e símbolos),
+emoji (plano suplementar presumido: confirmar que Segoe UI Emoji está instalada e que o recorte não corta o glifo), `[font] fallback`
+com uma família localizada, DPI 125/150/200 % (altura e encolhimento por glifo), e `GetTextFaceW` devolvendo exatamente o nome pedido
+para cada família da cadeia (famílias que o mapeador renomeia são ignoradas).

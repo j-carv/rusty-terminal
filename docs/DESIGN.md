@@ -155,6 +155,9 @@ nunca ficam inalcançáveis.
 
 Fonte do terminal: **Cascadia Mono 12 pt**, depois Cascadia Code, depois Consolas, com qualidade ClearType. A UI da
 faixa usa **Segoe UI Variable** (fallback Segoe UI) a 9 pt (12 px a 96 DPI) e mede o texto com a fonte real.
+Glifos que a fonte do terminal não tem (CJK, símbolos, ícones, emoji) vêm de fontes de fallback pedidas sob demanda, encaixadas na célula
+(`[font] fallback` primeiro, depois a cadeia por script e as Nerd Fonts instaladas; emoji sem cor, porque cor exige DirectWrite):
+`PROGRESS.md`, "M10b — fallback de fonte".
 
 ## 4. Componentes
 
