@@ -42,6 +42,9 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
   terminal (fila da UI): glifos powerline/caixa desenhados nativamente, navegação entre prompts e marcas de status
   (OSC 133) na barra de rolagem, nova aba na mesma pasta (OSC 7/9;9), Ctrl+clique em URL/caminho, aviso quando um comando
   longo termina numa aba em segundo plano, modo quake (atalho global), opacidade da janela, paleta de comandos.
+- **Ícones (decisão do usuário)**: dois ícones embutidos — "ferro enferrujado" (variante A, **padrão**, grupo 1) e "ferro
+  forjado incandescente" (variante B, grupo 2); o terminal troca o ícone da janela pela config (`[window] icon = rusted |
+  forged`, `LoadImageW` + `WM_SETICON`) — entra no UI.2; o instalador ganha `-Icon rusted|forged` depois do M13.
 - **Ícone**: original, remetendo a ferrugem/metal oxidado; proibido usar o logo da linguagem Rust (engrenagem com R) ou o
   Ferris/caranguejo.
 - **Limite de uso:** se o limite de 5h estiver perto de 90%, parar tudo, atualizar este arquivo e
@@ -78,6 +81,7 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
+- **M12.5 dois ícones** (Sonnet `medium`): grupo 1 = enferrujado (padrão), grupo 2 = forjado; testes. Display 113.
 - **M14 QoL do shell** (Sonnet `high`): `prompt/` (`rusty-prompt`) + `shell/rusty-init.ps1` + `docs/PROMPT.md` + print
   `m14-prompt.png`. Display 111/121.
 - **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
