@@ -10,6 +10,7 @@ pub mod layout;
 pub mod scrollback;
 pub mod search;
 pub mod selection;
+pub mod settings;
 pub mod snapshot;
 pub mod style;
 pub mod vt;
