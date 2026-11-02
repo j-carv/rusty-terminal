@@ -2,6 +2,7 @@
 //! No OS calls here, and the lint below rejects raw-pointer code in this tree.
 #![forbid(unsafe_code)]
 
+pub mod chrome;
 pub mod config;
 pub mod grid;
 pub mod input;
