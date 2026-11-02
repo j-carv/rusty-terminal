@@ -16,9 +16,10 @@ OUTDIR="$ROOT/target/demo"
 EXE="${EXE:-$ROOT/target/x86_64-pc-windows-gnu/release/rterm.exe}"
 # shellcheck source=../lib.sh
 . "$ROOT/scripts/lib.sh"
-# A private Wine prefix (own wineserver): other Wine programs on this machine, rterm windows
-# included, then cannot be found by the injector nor receive its keys.
-export WINEPREFIX="${KEYECHO_WINEPREFIX:-${XDG_CACHE_HOME:-$HOME/.cache}/rterm-wineprefix-keys}"
+# The checkout's own Wine prefix (lib.sh, target/wineprefix): other Wine programs on this machine,
+# rterm windows included, then cannot be found by the injector nor receive its keys.
+# KEYECHO_WINEPREFIX replaces it.
+if [ -n "${KEYECHO_WINEPREFIX:-}" ]; then export WINEPREFIX="$KEYECHO_WINEPREFIX"; fi
 [ $# -ge 2 ] || { echo "uso: $0 <cases-file> <result-file> [screenshot.png]" >&2; exit 2; }
 cases=$(realpath "$1"); result=$(realpath -m "$2"); shot=${3:-}
 [ -f "$EXE" ] || { echo "keyecho: $EXE nao existe (rode o build release)" >&2; exit 1; }

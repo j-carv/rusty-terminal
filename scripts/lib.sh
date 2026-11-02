@@ -1,5 +1,12 @@
 # Funcoes compartilhadas pelos scripts .sh (nao executar diretamente).
 
+# Prefixo Wine privado deste checkout. Cada worktree tem o seu target/, logo o seu wineserver e o
+# seu namespace de janelas. Com o ~/.wine compartilhado, tests/window.rs (FindWindowW so com a
+# classe) podia pegar a janela rterm de outro checkout que roda ao mesmo tempo. Um WINEPREFIX ja
+# definido no ambiente continua valendo. Ver docs/ENVIRONMENT.md, "Prefixo Wine por checkout".
+_rterm_checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export WINEPREFIX="${WINEPREFIX:-$_rterm_checkout/target/wineprefix}"
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 
 # Milestone atual: variavel MILESTONE ou a linha "**Milestone atual:** Mx" do PROGRESS.md.
@@ -13,9 +20,40 @@ ram_limit_kb() {
   awk -v m="$1" '$1 !~ /^#/ && $1 == m { print $2; exit }' "$ROOT/scripts/ram-limits.txt"
 }
 
-# Garante um $DISPLAY (Xvfb) para executar programas com janela sob Wine. Define XVFB_PID se
+# Cria o prefixo $WINEPREFIX se ainda nao existe: wineboot -i sem janelas (alguns segundos no
+# container; o primeiro uso pode demorar mais). So volta depois que o wineserver dele terminou.
+# Idempotente: o marcador $WINEPREFIX/.rterm-ready diz que a criacao acabou. Uma trava (flock)
+# impede dois scripts do mesmo checkout de criar o mesmo prefixo ao mesmo tempo. Log da criacao
+# em target/wineprefix-init.log.
+ensure_wineprefix() {
+  local ready="$WINEPREFIX/.rterm-ready" log
+  [ -e "$ready" ] && return 0
+  log="$(dirname "$WINEPREFIX")/wineprefix-init.log"
+  mkdir -p "$(dirname "$WINEPREFIX")"
+  (
+    flock 9
+    if [ -e "$ready" ]; then exit 0; fi
+    echo "wine: criando o prefixo $WINEPREFIX (so na primeira vez)" >&2
+    # winemenubuilder desligado: nao cria atalhos em ~/.local para cada checkout.
+    if ! WINEDEBUG=-all WINEDLLOVERRIDES="winemenubuilder.exe=d" timeout 600 wineboot -i >"$log" 2>&1; then
+      echo "wine: nao foi possivel criar o prefixo; veja $log" >&2
+      exit 1
+    fi
+    WINEDEBUG=-all timeout 300 wineserver -w || true
+    touch "$ready"
+  ) 9>"$WINEPREFIX.lock"
+}
+
+# Prepara o Wine para programas com janela: o prefixo deste checkout (ensure_wineprefix) e um
+# $DISPLAY (Xvfb). Todo script que roda o Wine com janela chama isto antes. Define XVFB_PID se
 # subiu um servidor; quem chama deve encerra-lo (kill "$XVFB_PID") no trap de saida.
 ensure_display() {
+  ensure_wineprefix
+  _ensure_xvfb
+}
+
+# Garante um $DISPLAY (Xvfb). Uso interno de ensure_display.
+_ensure_xvfb() {
   XVFB_PID=""
   if [ -n "${DISPLAY:-}" ] && [ -e "/tmp/.X11-unix/X${DISPLAY#:}" ]; then return; fi
   local n=${CHECK_DISPLAY:-97}

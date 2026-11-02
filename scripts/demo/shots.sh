@@ -15,7 +15,11 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEMO="$ROOT/scripts/demo"
 OUT="$ROOT/docs/screenshots"
 EXE="${EXE:-$ROOT/target/x86_64-pc-windows-gnu/release/rterm.exe}"
+# shellcheck source=../lib.sh
+. "$ROOT/scripts/lib.sh"
 mkdir -p "$OUT" "$ROOT/target/demo"
+# Prefixo Wine do checkout (lib.sh), o mesmo de screenshot.sh e keyecho.sh.
+ensure_wineprefix
 
 win() { WINEDEBUG=-all winepath -w "$1" 2>/dev/null; }
 
