@@ -3,6 +3,8 @@
 # Sobe Xvfb (se preciso), roda o .exe sob Wine, espera N s, captura a tela e encerra o app.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib.sh
+. "$ROOT/scripts/lib.sh"
 EXE="${EXE:-$ROOT/target/x86_64-pc-windows-gnu/release/rterm.exe}"
 DISPLAY_NUM="${SCREENSHOT_DISPLAY:-99}"
 
@@ -29,6 +31,8 @@ if [ ! -e "/tmp/.X11-unix/X$DISPLAY_NUM" ]; then
   for _ in $(seq 50); do [ -e "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 0.1; done
 fi
 export DISPLAY=":$DISPLAY_NUM"
+# Prefixo Wine deste checkout (lib.sh): a captura nao pega janelas de outro checkout.
+ensure_wineprefix
 
 # Wine 9 gives the child of a pseudo console the parent's std handles (BLOCKED.md): without a
 # live stdin the shell would read EOF and exit at once, so hand it a pipe that never closes.

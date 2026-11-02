@@ -98,3 +98,21 @@ não pisca console. Como consequência, stdout/stderr só chegam ao chamador qua
   (16 a 256 px) e `GetFileVersionInfoW`/`VerQueryValueW`.
 - Com o manifesto o processo já nasce com DPI per-monitor v2; `SetProcessDpiAwarenessContext` em `window.rs` passa a ser recusado
   (já definido) e o código trata a recusa como "sem erro".
+
+## Prefixo Wine por checkout
+
+Todo programa Wine dos scripts usa o prefixo `target/wineprefix` do próprio checkout (`WINEPREFIX`, definido em
+`scripts/lib.sh`): `verify.sh` (testes Windows e `check-ram.sh`), `check-ram.sh`, `bench.sh`, `screenshot.sh`,
+`scripts/demo/shots.sh` e `keyecho.sh`.
+
+- **Por quê.** Com o `~/.wine` compartilhado, todos os checkouts usavam o mesmo `wineserver` e o mesmo espaço de janelas.
+  `tests/window.rs` acha a janela com `FindWindowW(classe, NULL)`, então podia pegar a janela `rtermWindow` de outro checkout
+  que rodava ao mesmo tempo e falhar de forma aleatória (`BadWindow` no X). Com um prefixo por checkout, cada `wineserver`
+  só vê as próprias janelas.
+- **Criação.** `ensure_display` (chamada antes de qualquer programa com janela) chama `ensure_wineprefix`: na primeira vez roda
+  `wineboot -i` (cerca de 10 s no container; a saída vai para `target/wineprefix-init.log`) e espera o `wineserver` terminar.
+  Não precisa de display. Depois o prefixo é reaproveitado (marcador `.rterm-ready`). Para recriá-lo, apague `target/wineprefix`.
+- **Override.** Um `WINEPREFIX` já exportado no ambiente tem prioridade sobre o padrão. `KEYECHO_WINEPREFIX` troca o prefixo
+  só do `keyecho.sh`. O `keyecho.sh` usava antes um prefixo global em `~/.cache/rterm-wineprefix-keys`, que não é mais usado.
+- **Limite.** Isto não separa os displays X: dois gates rodando com o mesmo `CHECK_DISPLAY` compartilham o Xvfb, e o
+  primeiro a sair o encerra. Para rodar gates em paralelo, use `CHECK_DISPLAY` diferentes.
