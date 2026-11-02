@@ -178,10 +178,11 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - Núcleo seleção + reflow (`core/selection.rs`, `core/grid/reflow.rs`): reflow limitado (tela + 2048 linhas mais novas
   do scrollback, ~3 ms; o resto via `Grid::reflow_step` em fatias), `CELL_PAD`, property test `tests/reflow.rs`.
 Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz merge e push):
-- **win32-input-mode (?9001) + PSReadLine** (Sonnet `high`): codificador puro no núcleo, key up/down com scan code e
-  estado de controle na janela, tabela de atalhos do PSReadLine em `docs/KEYS.md`. Display 110.
-- **Paridade Windows** (Sonnet `high`): `verify.ps1`/`bench.ps1` iguais ao `verify.sh`/`bench.sh` (checador estático em
-  Python, nunca executados), log de pânico em `%LOCALAPPDATA%\Rusty\crash.log`, `docs/WINDOWS-CHECKLIST.md`. Display 111.
+- Nenhum. Pausado a pedido do usuário (2026-11-02, "pode parar"). Próximas frentes já planejadas, sem nenhum commit
+  feito (relançar do zero quando o usuário retomar): **win32-input-mode (?9001) + PSReadLine** (codificador puro no
+  núcleo, key up/down com scan code e estado de controle na janela, `docs/KEYS.md`) — maior bloqueio para usar o Rusty
+  como janela diária do PowerShell; **paridade Windows** (`verify.ps1`/`bench.ps1` iguais ao `.sh` com checador estático,
+  log de pânico em `%LOCALAPPDATA%\Rusty\crash.log`, `docs/WINDOWS-CHECKLIST.md`).
 Pergunta pendente ao usuário: implementar imagens no terminal (protocolo gráfico do kitty/sixel) para a logo em alta
 resolução no `rusty-config` (e prévias de imagem em yazi/chafa/icat)?
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
