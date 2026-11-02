@@ -8,3 +8,4 @@
 /.wine/
 .claude/
 nul)
+dist/
