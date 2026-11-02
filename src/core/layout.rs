@@ -20,6 +20,14 @@ const RESIZE_STEP: u16 = 50;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PaneId(u32);
 
+impl PaneId {
+    /// The number behind the identifier, for hosts that need a plain key (a window message
+    /// parameter, a log line). Unique across the tabs of one [`Tabs`].
+    pub fn value(self) -> u32 {
+        self.0
+    }
+}
+
 /// Axis-aligned rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rect {

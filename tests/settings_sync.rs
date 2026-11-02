@@ -314,6 +314,9 @@ fn every_section_and_key_of_config_is_in_the_schema() {
             continue;
         };
         match indent {
+            // `[profile.<name>]` sections are free-form, like `[themes.<name>]`: the user names
+            // them, so there is no fixed key for the schema to list (see the test below).
+            4 if name == "profiles" => section = String::new(),
             4 => {
                 assert!(
                     SETTINGS.iter().any(|s| s.section == name),
@@ -336,4 +339,23 @@ fn every_section_and_key_of_config_is_in_the_schema() {
         }
     }
     assert!(seen > 20, "the Debug walk found only {seen} keys");
+}
+
+/// Profiles have no schema rows (their names are the user's), so the one thing to guarantee is that
+/// the settings tool leaves them alone: no problems reported, text untouched around an edit.
+#[test]
+fn profile_sections_are_left_alone_by_the_settings_store() {
+    let text = "[profile.PowerShell 7]\ncommand = \"pwsh.exe\"\ncwd = \"C:\\\\dev\"\n\n[shell]\nprogram = \"auto\"\n";
+    let mut store = Store::new(text);
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    assert_eq!(store.config().profiles.len(), 1);
+    let unix_tools = Setting::find("shell", "unix_tools").unwrap();
+    store.set(unix_tools, "false").unwrap();
+    let after = store.text();
+    assert!(
+        after.starts_with("[profile.PowerShell 7]\ncommand = \"pwsh.exe\"\ncwd = \"C:\\\\dev\"\n")
+    );
+    assert!(after.contains("unix_tools = false"));
+    assert!(store.problems().is_empty(), "{:?}", store.problems());
+    assert_eq!(store.config().profiles.len(), 1);
 }

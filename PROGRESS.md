@@ -1,6 +1,6 @@
 # Progresso
 
-**Milestone atual:** M6
+**Milestone atual:** M7
 
 (`scripts/check-ram.sh` e `scripts/check-ram.ps1` leem a linha acima para escolher o limite em `scripts/ram-limits.txt`; mantenha o formato.)
 

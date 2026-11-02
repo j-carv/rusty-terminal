@@ -3,18 +3,18 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ◇ Shortcuts ›                      ○ ○ ○ ○ ○ ○ ○ ○ ● ○
- ╭─ Shortcuts ───────────────────────────────────── 1/28 ─╮
+ ╭─ Shortcuts ───────────────────────────────────── 1/46 ─╮
  │▌ ◆ New tab                    Ctrl   T                 ┃
  │  ╭─ Shortcut — New tab ─────────────────────────────╮  ┃
- │  │                                                  │  ┃
- │  │                                                  │  ┃
+ │  │                                                  │  │
+ │  │                                                  │  │
  │  │                 Ctrl   Shift   W                 │  │
  │  │                                                  │  │
  │  │           Already used by “Close pane”           │  │
  │  │           Enter replaces · Esc cancels           │  │
  │  │                                                  │  │
  │  ╰──────────────────────────────────────────────────╯  │
- │    Focus right                Alt   →                  │
+ │    Go to tab 4                Ctrl   Alt   4           │
  ├────────────────────────────────────────────────────────┤
  │ Opens a new tab with the configured shell.             │
  ╰────────────────────────────────────────────────────────╯
@@ -93,7 +93,7 @@ r5 c4 fg=#e8743b bg=#0f1115
 r5 c5-54 fg=#0f1115 bg=#0f1115
 r5 c55 fg=#e8743b bg=#0f1115
 r5 c56-57 fg=#08090b bg=#08090b
-r5 c58 fg=#4a4e55 bg=#08090b
+r5 c58 fg=#16191e bg=#08090b
 r5 c59 fg=#0c0d0f bg=#0c0d0f
 r6 c0 fg=#0c0d0f bg=#0c0d0f
 r6 c1 fg=#16191e bg=#08090b
@@ -102,7 +102,7 @@ r6 c4 fg=#e8743b bg=#0f1115
 r6 c5-54 fg=#0f1115 bg=#0f1115
 r6 c55 fg=#e8743b bg=#0f1115
 r6 c56-57 fg=#08090b bg=#08090b
-r6 c58 fg=#4a4e55 bg=#08090b
+r6 c58 fg=#16191e bg=#08090b
 r6 c59 fg=#0c0d0f bg=#0c0d0f
 r7 c0 fg=#0c0d0f bg=#0c0d0f
 r7 c1 fg=#16191e bg=#08090b
@@ -171,10 +171,12 @@ r13 c1 fg=#16191e bg=#08090b
 r13 c2-5 fg=#08090b bg=#08090b
 r13 c6-16 fg=#727377 bg=#08090b
 r13 c17-31 fg=#08090b bg=#08090b
-r13 c32-36 fg=#727377 bg=#151618
-r13 c37 fg=#08090b bg=#08090b
-r13 c38-40 fg=#727377 bg=#151618
-r13 c41-57 fg=#08090b bg=#08090b
+r13 c32-37 fg=#727377 bg=#151618
+r13 c38 fg=#08090b bg=#08090b
+r13 c39-43 fg=#727377 bg=#151618
+r13 c44 fg=#08090b bg=#08090b
+r13 c45-47 fg=#727377 bg=#151618
+r13 c48-57 fg=#08090b bg=#08090b
 r13 c58 fg=#16191e bg=#08090b
 r13 c59 fg=#0c0d0f bg=#0c0d0f
 r14 c0 fg=#0c0d0f bg=#0c0d0f

@@ -12,6 +12,8 @@ use rterm::platform::screenshot;
 #[cfg(windows)]
 use rterm::platform::session::Session;
 #[cfg(windows)]
+use rterm::platform::shell;
+#[cfg(windows)]
 use rterm::platform::window::{self, Options};
 #[cfg(windows)]
 use std::io::Write;
@@ -129,7 +131,12 @@ fn main() {
         .clone()
         .or_else(|| Some(rterm::core::settings::file::default_path()));
     let config = load_config(args.config.as_deref(), config_path.as_deref());
-    let cmd = args.cmd.clone().unwrap_or(config.shell.program.clone());
+    // `--measure-ram` always measures an idle `cmd.exe` (the numbers must not depend on which
+    // shells the machine has); the other modes follow `[shell] program`.
+    let cmd = args.cmd.clone().unwrap_or_else(|| match args.mode {
+        Mode::MeasureRam(_) => "cmd.exe".to_string(),
+        _ => shell::default_command(&config.shell),
+    });
     match args.mode {
         Mode::Headless => {
             rterm::sys::attach_parent_console();
