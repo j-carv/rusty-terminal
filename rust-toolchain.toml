@@ -1,0 +1,7 @@
+# Toolchain fixado: o gate (scripts/verify.sh, verify.ps1) e o CI usam o mesmo rustc e o mesmo clippy.
+# Sem isto, o CI pega o "stable" do dia: em 1.99 o clippy ganhou `chunks_exact_to_as_chunks` e
+# reprovou o codigo que passa em 1.97 (BLOCKED.md, "CI real"). Para atualizar: troque a versao aqui,
+# rode o gate inteiro e registre no PROGRESS.md.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

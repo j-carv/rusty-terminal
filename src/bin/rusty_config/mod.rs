@@ -21,6 +21,7 @@ mod tests;
 
 use app::App;
 use event::Event;
+use rterm::core::config::LogoMode;
 use rterm::core::settings::file;
 use rterm::core::settings::Store;
 use screen::Presenter;
@@ -40,8 +41,8 @@ Usage: rusty-config [options]
   --dump             with --script: print the final screen as text
   --dump-vt          with --script: print the final frame as VT bytes
   --shown-path <t>   show this text as the file path in the header (screenshots)
-  --logo <image|text>  the header wordmark as a picture or as text (default: a picture when
-                     the terminal draws pictures, see RUSTY_GRAPHICS; text when headless)
+  --logo <auto|image|text>  the header wordmark; overrides [graphics] logo in the config
+                     (auto: a picture when the terminal draws pictures, see RUSTY_GRAPHICS)
   -h, --help         this text
 ";
 
@@ -54,7 +55,7 @@ struct Args {
     dump: bool,
     dump_vt: bool,
     shown_path: Option<String>,
-    logo: Option<bool>,
+    logo: Option<LogoMode>,
     help: bool,
 }
 
@@ -73,9 +74,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--shown-path" => out.shown_path = Some(value("--shown-path")?),
             "--logo" => {
                 out.logo = Some(match value("--logo")?.as_str() {
-                    "image" => true,
-                    "text" => false,
-                    other => return Err(format!("--logo takes image or text, not {other}")),
+                    "auto" => LogoMode::Auto,
+                    "image" => LogoMode::Image,
+                    "text" => LogoMode::Text,
+                    other => return Err(format!("--logo takes auto, image or text, not {other}")),
                 })
             }
             "-h" | "--help" => out.help = true,
@@ -120,7 +122,8 @@ fn try_run(args: &[String]) -> Result<(), String> {
     let size = args.size.unwrap_or((100, 30));
     let mut app = App::new(Store::new(&text), path, size);
     app.shown_path = args.shown_path.clone();
-    app.image_logo = args.logo.unwrap_or(false);
+    app.logo_flag = args.logo;
+    app.resolve_logo();
     let mut events = Vec::new();
     if let Some(name) = &args.demo {
         let demo = script::demo(name).ok_or_else(|| format!("unknown demo screen {name:?}"))?;
@@ -130,7 +133,7 @@ fn try_run(args: &[String]) -> Result<(), String> {
         events.extend(script::parse(text)?);
         return headless(app, events, &args);
     }
-    interactive(app, events, args.logo).map_err(|e| e.to_string())
+    interactive(app, events).map_err(|e| e.to_string())
 }
 
 /// Applies the events without a terminal, then optionally prints the last frame.
@@ -156,20 +159,22 @@ fn headless(mut app: App, events: Vec<Event>, args: &Args) -> Result<(), String>
 }
 
 /// The event loop: draw, block for input, repeat. Nothing runs while the user is idle, except a
-/// one-shot wake-up to take an expired toast down.
-fn interactive(mut app: App, initial: Vec<Event>, logo: Option<bool>) -> io::Result<()> {
+/// one-shot wake-up to take an expired toast down. The terminal is asked whether it draws
+/// pictures only when the header needs that answer (auto mode, no `RUSTY_GRAPHICS`), once.
+fn interactive(mut app: App, initial: Vec<Event>) -> io::Result<()> {
     let mut session = term::Session::open()?;
     app.size = session.size();
-    let env = std::env::var("RUSTY_GRAPHICS").ok();
-    app.image_logo = match logo.or_else(|| logo_image::from_env(env.as_deref())) {
-        Some(on) => on,
-        None => session.pictures(),
-    };
+    app.graphics_env = logo_image::from_env(std::env::var("RUSTY_GRAPHICS").ok().as_deref());
+    app.resolve_logo();
     for event in initial {
         app.handle(event);
     }
     let mut presenter = Presenter::new();
     loop {
+        if app.wants_picture_query() {
+            let pictures = session.pictures();
+            app.answer_picture_query(pictures);
+        }
         let wake = app.tick(Instant::now());
         let frame = app.render();
         let bytes = presenter.render(&frame);
