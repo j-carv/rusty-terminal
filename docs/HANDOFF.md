@@ -85,6 +85,10 @@ Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
   destaque, clipboard (Ctrl+C/V inteligentes, botão direito, Ctrl/Shift+Insert), OSC 52 (escrita sim, leitura não), reflow
   preguiçoso com timer de um disparo, foco; prints `m5-*.png`. Lacunas: modo 1016 (SGR-pixels) não rastreado no VT, sem 1015.
   **Milestone atual = M6.**
+- **Integração com o shell (núcleo)**: marcas OSC 133 por linha absoluta (sobrevivem ao reflow; `marks_in`, `prev_prompt`,
+  `next_prompt`, `last_command_output`, filas `command_started`/`command_finished`), cwd por OSC 7/9;9 (`grid.cwd`),
+  notificações OSC 9/777 (`grid.notifications`), mouse 1016 (`modes.mouse_pixels`) e 1015 (urxvt). Falta na janela:
+  `pointer.rs` usar `m.input_mouse_encoding()`; navegação entre prompts, marcas na scrollbar, nova aba no cwd, avisos.
 - **rusty-config** (TUI de configurações, `src/bin/rusty-config.rs` + `src/core/settings/**`): 10 categorias, toggles,
   sliders, temas com prévia (10 temas), editor de cor, captura de atalho, busca, mouse, edição do INI preservando comentários;
   `tests/settings_sync.rs` falha se `config.rs` ganhar chave/seção/atalho padrão que o schema não tem (cada chave nova = uma
@@ -112,9 +116,8 @@ Subagentes rodando agora (worktrees locais; commits sem push; o orquestrador faz
 - **UI.2 janela moderna** (Sonnet `high`): tema Rusty Dark padrão (+ Light), moldura própria (WM_NCCALCSIZE/NCHITTEST,
   botões desenhados, Snap Layouts via HTMAXBUTTON, DWM dinâmico), padding, scrollbar sobreposta, `[window] icon`,
   hot reload da config, `Ctrl+,` abre o `rusty-config`, flag `--cwd`; prints `ui-*.png`. Display 106/116.
-- **SI núcleo** (Sonnet `high`): marcas OSC 133 por linha absoluta (sobrevivem ao reflow), cwd por OSC 7/9;9, notificações
-  OSC 9, mouse 1016 (SGR-pixels) e 1015 (urxvt). Display 115.
-- **M13 comandos Unix nativos** (Sonnet `high`): `utils/` (`rusty-utils`), ls/cat/grep/find/sort/... em grupos. Display 110.
+- **M13 comandos Unix nativos** (Sonnet `high`): pronto (42 comandos), mas o merge quebrou (`utils/build.rs` usa o
+  `add_icon` antigo e `res/rterm.ico`); rebaseando + linhas do M14/rusty-config/`-Icon` no instalador. Display 110.
 Ordem depois do M5: UI.2 (moldura própria + tema + padding + scrollbar renderizados, com prints) → M7 abas na barra →
 M8 splits → M6 busca (caixa flutuante) → M9/M10/M11/M12.
 Se a sessão cair: os worktrees locais se perdem com o container; refazer a partir desta lista.
