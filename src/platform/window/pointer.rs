@@ -39,18 +39,18 @@ const DEFAULT_WHEEL_LINES: u32 = 3;
 pub(super) struct MouseState {
     /// Buttons whose press went to the program and are still down (bit 0 left, 1 middle, 2
     /// right).
-    held: u8,
+    pub(super) held: u8,
     /// Cell (or pixel) of the last motion report, so motion inside a cell is not repeated.
     last_reported: Option<(u32, u32)>,
     /// The window has the mouse captured.
-    captured: bool,
+    pub(super) captured: bool,
     /// Last pointer position, in client pixels.
     last_pos: (i32, i32),
     wheel: WheelAccumulator,
     hwheel: WheelAccumulator,
     clicks: ClickTracker,
     /// A local selection is being dragged (the left button is down and captured).
-    selecting: bool,
+    pub(super) selecting: bool,
     /// The auto-scroll timer is armed.
     autoscroll: bool,
 }
@@ -91,7 +91,7 @@ impl State {
         let (cell_w, cell_h) = self.renderer.cell_size();
         let grid = &self.session.term.grid;
         CellGeometry {
-            pad: self.renderer.origin(0, 0).0,
+            origin: self.renderer.origin(0, 0),
             cell_w,
             cell_h,
             cols: grid.cols(),
@@ -135,7 +135,7 @@ impl State {
 
     // ----- capture -----
 
-    fn capture(&mut self) {
+    pub(super) fn capture(&mut self) {
         if !self.mouse.captured {
             // SAFETY: valid window handle; the capture is given back by `release_capture`.
             unsafe { u32api::SetCapture(self.hwnd) };
@@ -145,7 +145,7 @@ impl State {
 
     /// Gives the capture back. The resulting `WM_CAPTURECHANGED` is sent synchronously while the
     /// state is borrowed, so it reaches `DefWindowProcW` and changes nothing.
-    fn release_capture(&mut self) {
+    pub(super) fn release_capture(&mut self) {
         if self.mouse.captured {
             self.mouse.captured = false;
             // SAFETY: plain call; only releases the capture this window took.
@@ -173,6 +173,7 @@ impl State {
     /// `WM_CAPTURECHANGED`: another window took the capture (or we released it).
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
         self.mouse.captured = false;
+        self.set_pressed(None);
         self.end_drag()
     }
 
@@ -194,6 +195,9 @@ impl State {
         // The keyboard layer hides the pointer while typing; a click brings it back.
         self.show_pointer();
         let at = point_from_lparam(lparam);
+        if let Some(outcome) = self.strip_button(button, down, at) {
+            return outcome;
+        }
         self.mouse.last_pos = at;
         let mods = self.pointer_mods(wparam);
         let program = input::should_app_receive_mouse(&self.mouse_input_modes(), mods.shift);
@@ -224,6 +228,9 @@ impl State {
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
+        if let Some(strip) = self.strip_motion(at) {
+            return strip;
+        }
         self.mouse.last_pos = at;
         if self.mouse.selecting {
             self.drag_selection(at);

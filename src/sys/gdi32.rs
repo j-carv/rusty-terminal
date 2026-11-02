@@ -78,6 +78,13 @@ pub struct TextMetricW {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
+pub struct Size {
+    pub cx: i32,
+    pub cy: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
 pub struct BitmapInfoHeader {
     pub size: u32,
     pub width: i32,
@@ -138,6 +145,7 @@ extern "system" {
     ) -> i32;
     pub fn CreateFontIndirectW(font: *const LogFontW) -> Hfont;
     pub fn GetTextMetricsW(dc: Hdc, metrics: *mut TextMetricW) -> i32;
+    pub fn GetTextExtentPoint32W(dc: Hdc, text: *const u16, count: i32, size: *mut Size) -> i32;
     pub fn GetTextFaceW(dc: Hdc, count: i32, face: *mut u16) -> i32;
     pub fn SetTextColor(dc: Hdc, color: Colorref) -> Colorref;
     pub fn SetBkColor(dc: Hdc, color: Colorref) -> Colorref;

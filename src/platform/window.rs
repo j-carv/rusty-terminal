@@ -56,6 +56,7 @@
 //! state is borrowed goes to `DefWindowProcW`.
 
 mod clip;
+mod frame;
 mod pointer;
 
 use crate::core::config::{Action, Config};
@@ -68,11 +69,13 @@ use crate::platform::keylayout::{current_mods, SystemLayout};
 use crate::platform::latency::{self, Latency};
 use crate::platform::render::{row_selection, screen_dpi, CursorView, Renderer, Surface};
 use crate::platform::session::Session;
+use crate::sys::dwmapi::Dwm;
 use crate::sys::kernel32;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, Lresult, Point, Rect, Wparam};
 use crate::sys::{self, last_error, to_wide};
 use std::cell::RefCell;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
@@ -109,6 +112,8 @@ pub struct Options {
     pub cmd: String,
     /// `--measure-ram`: after this many milliseconds print the memory counters and close.
     pub measure_ms: Option<u64>,
+    /// The config file in use (`--config`): passed on to new windows.
+    pub config_path: Option<PathBuf>,
 }
 
 /// Work to do after the state borrow ends, plus the window procedure's answer.
@@ -116,6 +121,8 @@ pub struct Options {
 struct Outcome {
     /// `Some` = return this; `None` = pass the message to `DefWindowProcW`.
     result: Option<Lresult>,
+    /// Show the system menu at this screen position (modal, so it runs after the borrow).
+    menu: Option<(i32, i32)>,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -187,6 +194,12 @@ struct State {
     selection: Selection,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
     drawn_sel: Vec<Option<(usize, usize)>>,
+    /// The custom frame: strip hover and press state, maximized flag (see `frame.rs`).
+    chrome: frame::ChromeState,
+    /// Command line of the shell, for a new window opened from the strip.
+    cmd: String,
+    /// The config file in use, for the same.
+    config_path: Option<PathBuf>,
 }
 
 thread_local! {
@@ -258,7 +271,21 @@ impl State {
                 self.on_paint();
                 Outcome::handled()
             }
+            u32api::WM_NCHITTEST => self.on_nc_hit_test(lparam),
+            u32api::WM_GETMINMAXINFO => self.on_get_min_max(lparam),
+            u32api::WM_NCMOUSEMOVE => self.on_nc_mouse_move(wparam),
+            u32api::WM_NCMOUSELEAVE => self.on_nc_mouse_leave(),
+            u32api::WM_MOUSELEAVE => self.on_mouse_leave(),
+            u32api::WM_NCLBUTTONDOWN
+            | u32api::WM_NCLBUTTONUP
+            | u32api::WM_NCLBUTTONDBLCLK
+            | u32api::WM_NCRBUTTONUP => self.on_nc_button(msg, wparam, lparam),
             u32api::WM_SIZE if wparam != u32api::SIZE_MINIMIZED => {
+                let maximized = wparam == u32api::SIZE_MAXIMIZED;
+                if maximized != self.chrome.maximized {
+                    self.chrome.maximized = maximized;
+                    self.chrome.strip_dirty = true;
+                }
                 let w = (lparam & 0xFFFF) as i32;
                 let h = ((lparam >> 16) & 0xFFFF) as i32;
                 self.on_size(w, h);
@@ -352,6 +379,7 @@ impl State {
     fn after_output(&mut self) -> bool {
         self.refresh_selection();
         self.handle_clipboard_requests();
+        let mut title_changed = false;
         let grid = &mut self.session.term.grid;
         if grid.title_changed {
             grid.title_changed = false;
@@ -363,6 +391,7 @@ impl State {
             let wide = to_wide(title);
             // SAFETY: NUL-terminated UTF-16 buffer and a valid window handle.
             unsafe { u32api::SetWindowTextW(self.hwnd, wide.as_ptr()) };
+            title_changed = true;
         }
         if self.renderer.set_reverse(grid.modes.reverse_video) {
             grid.mark_all_dirty();
@@ -372,7 +401,10 @@ impl State {
         self.mark_cursor_rows();
         self.update_blink_timer();
         self.place_ime();
-        self.request_paint()
+        if title_changed {
+            self.invalidate_strip();
+        }
+        self.request_paint() || title_changed
     }
 
     // ----- cursor and timers -----
@@ -446,6 +478,7 @@ impl State {
 
     fn on_focus(&mut self, focused: bool) -> Outcome {
         self.focused = focused;
+        self.invalidate_strip();
         if !focused {
             self.show_pointer();
         }
@@ -455,8 +488,9 @@ impl State {
         let mut bytes = Vec::new();
         input::encode_focus(focused, &self.input_modes(), &mut bytes);
         self.send(&bytes);
+        self.invalidate_dirty();
         Outcome {
-            update: self.invalidate_dirty(),
+            update: true,
             ..Outcome::handled()
         }
     }
@@ -554,6 +588,9 @@ impl State {
     /// Redraws the dirty rows into the back buffer, unless synchronized output is holding the
     /// frame back (an exposure repaint then shows the previous complete frame).
     fn render_dirty(&mut self) {
+        if self.chrome.strip_dirty {
+            self.paint_strip();
+        }
         if self.session.term.grid.modes.sync_output && !self.force_paint {
             return;
         }
@@ -582,6 +619,7 @@ impl State {
         self.relayout = false;
         if !same_size {
             self.renderer.resize(width, height);
+            self.chrome.strip_dirty = true;
         }
         let (cols, rows) = self.renderer.grid_size_for(width, height);
         let grid = &self.session.term.grid;
@@ -881,6 +919,14 @@ unsafe extern "system" fn wnd_proc(
     match msg {
         // The back buffer covers the client area; erasing would only flicker.
         u32api::WM_ERASEBKGND => return 1,
+        // The client area is the whole window: no system caption or frame (see `frame.rs`).
+        u32api::WM_NCCALCSIZE if wparam != 0 => {
+            frame::nc_calc_size(hwnd, lparam);
+            return 0;
+        }
+        // lParam -1 keeps the system from repainting a frame we do not have.
+        // SAFETY: forwarding the arguments of this window procedure.
+        u32api::WM_NCACTIVATE => return unsafe { u32api::DefWindowProcW(hwnd, msg, wparam, -1) },
         u32api::WM_DESTROY => {
             // SAFETY: plain call.
             unsafe { u32api::PostQuitMessage(0) };
@@ -929,6 +975,9 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     if outcome.update {
         // SAFETY: valid window handle; paints the invalid region through WM_PAINT.
         unsafe { u32api::UpdateWindow(hwnd) };
+    }
+    if let Some((x, y)) = outcome.menu {
+        frame::show_system_menu(hwnd, x, y);
     }
     if outcome.close {
         // SAFETY: valid window handle.
@@ -1023,13 +1072,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
     let renderer = Renderer::new(config, dpi, Surface::Window);
     let (cols, rows) = (config.window.cols as usize, config.window.rows as usize);
     let (cw, ch) = renderer.client_size_for(cols, rows);
-    let mut outer = Rect {
-        left: 0,
-        top: 0,
-        right: cw,
-        bottom: ch,
-    };
-    dpi_api.adjust_window_rect(&mut outer, u32api::WS_OVERLAPPEDWINDOW, 0, dpi);
+    // The system frame is gone (`WM_NCCALCSIZE`), so the window is exactly as big as its
+    // client area.
     // SAFETY: valid window handle; WM_SIZE arrives before the state exists and is ignored,
     // the size is applied explicitly below.
     unsafe {
@@ -1038,11 +1082,15 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
             null_mut(),
             0,
             0,
-            outer.width(),
-            outer.height(),
-            u32api::SWP_NOZORDER | u32api::SWP_NOACTIVATE | u32api::SWP_NOMOVE,
+            cw,
+            ch,
+            u32api::SWP_NOZORDER
+                | u32api::SWP_NOACTIVATE
+                | u32api::SWP_NOMOVE
+                | u32api::SWP_FRAMECHANGED,
         )
     };
+    frame::apply_dwm(&Dwm::load(), hwnd, &config.colors);
 
     let wake = Arc::new(AtomicBool::new(false));
     let notifier = {
@@ -1099,6 +1147,9 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         clip: clip::ClipState::default(),
         selection: Selection::new(),
         drawn_sel: Vec::new(),
+        chrome: frame::ChromeState::new(frame::shell_name(&options.cmd)),
+        cmd: options.cmd.clone(),
+        config_path: options.config_path.clone(),
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.

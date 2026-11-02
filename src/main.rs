@@ -103,8 +103,8 @@ fn main() {
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
             std::process::exit(headless(&cmd, timeout));
         }
-        Mode::Window => run_window(&config, cmd, None),
-        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms)),
+        Mode::Window => run_window(&config, cmd, None, args.config),
+        Mode::MeasureRam(ms) => run_window(&config, cmd, Some(ms), args.config),
         Mode::Screenshot(path) => {
             rterm::sys::attach_parent_console();
             let timeout = Duration::from_millis(args.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
@@ -137,8 +137,13 @@ fn load_config(path: Option<&std::path::Path>) -> Config {
 }
 
 #[cfg(windows)]
-fn run_window(config: &Config, cmd: String, measure_ms: Option<u64>) {
-    if let Err(e) = window::run(config, &Options { cmd, measure_ms }) {
+fn run_window(config: &Config, cmd: String, measure_ms: Option<u64>, config_path: Option<PathBuf>) {
+    let options = Options {
+        cmd,
+        measure_ms,
+        config_path,
+    };
+    if let Err(e) = window::run(config, &options) {
         eprintln!("rterm: {e}");
         std::process::exit(1);
     }

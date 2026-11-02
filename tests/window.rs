@@ -681,3 +681,69 @@ fn focus_changes_with_focus_reporting_on_are_handled_without_trouble() {
         "stderr: {stderr}"
     );
 }
+
+// ------------------------------------------------------------------------------- chrome ---
+
+/// `WM_NCHITTEST` answer for the client position `(x, y)`.
+fn hit_at(hwnd: user32::Hwnd, x: i32, y: i32) -> isize {
+    let mut pt = user32::Point { x, y };
+    // SAFETY: valid window handle and a live POINT.
+    unsafe { user32::ClientToScreen(hwnd, &mut pt) };
+    // SAFETY: valid window handle; the message carries only integers.
+    unsafe { user32::SendMessageW(hwnd, user32::WM_NCHITTEST, 0, mouse_lparam(pt.x, pt.y)) }
+}
+
+#[test]
+fn the_custom_frame_answers_hit_tests_for_edges_strip_and_caption_buttons() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let (child, hwnd) = start_window("2500", "ping.exe -n 61 127.0.0.1");
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    let (w, h) = (client.width(), client.height());
+    // The whole window is client area (no system caption or frame).
+    let mut window = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetWindowRect(hwnd, &mut window) };
+    assert_eq!((window.width(), window.height()), (w, h));
+    // 96 DPI metrics (the default under Wine): caption buttons are 46 x 32 px at the right.
+    assert_eq!(hit_at(hwnd, w - 23, 16), user32::HTCLIENT, "close button");
+    assert_eq!(hit_at(hwnd, w - 69, 16), user32::HTMAXBUTTON, "maximize");
+    assert_eq!(hit_at(hwnd, w - 115, 16), user32::HTCLIENT, "minimize");
+    assert_eq!(
+        hit_at(hwnd, w - 23, 1),
+        user32::HTCLIENT,
+        "top row of close"
+    );
+    assert_eq!(hit_at(hwnd, w / 2, 16), user32::HTCAPTION, "drag area");
+    assert_eq!(hit_at(hwnd, 100, 16), user32::HTCAPTION, "the only tab");
+    assert_eq!(hit_at(hwnd, w / 2, 1), user32::HTTOP);
+    assert_eq!(hit_at(hwnd, w / 2, 200), user32::HTCLIENT, "body");
+    assert_eq!(hit_at(hwnd, 2, 200), user32::HTLEFT);
+    assert_eq!(hit_at(hwnd, w - 2, 200), user32::HTRIGHT);
+    assert_eq!(hit_at(hwnd, w / 2, h - 2), user32::HTBOTTOM);
+    assert_eq!(hit_at(hwnd, w - 2, h - 2), user32::HTBOTTOMRIGHT);
+    assert_eq!(hit_at(hwnd, 2, h - 2), user32::HTBOTTOMLEFT);
+    // Hover, press and release on the caption buttons, posted as the system would deliver
+    // them, then leave notifications: nothing may break (and the hover needs no timer).
+    post(hwnd, user32::WM_MOUSEMOVE, 0, mouse_lparam(w - 23, 16));
+    post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(w - 23, 16));
+    post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(w / 2, 100));
+    post(hwnd, user32::WM_LBUTTONUP, 0, mouse_lparam(w / 2, 100));
+    post(
+        hwnd,
+        user32::WM_NCMOUSEMOVE,
+        user32::HTMAXBUTTON as usize,
+        0,
+    );
+    post(hwnd, user32::WM_NCMOUSELEAVE, 0, 0);
+    post(hwnd, user32::WM_MOUSELEAVE, 0, 0);
+    let out = child.wait_with_output().expect("wait for rterm");
+    assert!(out.status.success(), "status: {:?}", out.status);
+}
