@@ -141,6 +141,69 @@ O que sobra (estimativa, não medida): `Parser::assignment` (chaves de configura
 inlinado, ~18,6 KB), `Grid::snapshot` (formato de golden, ~11 KB), `window::run` (~18 KB). Cortar ~6 desses, de 5 a 10 KB cada, é o caminho
 para 960 000 sem mexer em opt-level nem em backtrace.
 
+**Passe de tamanho D (mods em DLL, do `rusty_mods.dll`): meta de 940 000 não atingida.** O `rterm.exe` foi de 1 017 856
+(6458266) para **965 120** bytes (−52 736, −5,2%). A meta pedida era 940 000 (−77 856); faltam 25 120 bytes. A vazão do núcleo
+não mudou (ver abaixo). Mods desligados não carregam nada (`tests/mods_host.rs`, "without_any_mod_nothing_is_loaded", e
+`tests/mods_window.rs`, "with_no_mod_enabled_the_engine_is_never_loaded").
+
+**Opção A (host dos mods em `rusty_mods.dll`) — implementada.** O host (manifestos, assinaturas, permissões, lojas, VMs Luau,
+pedidos) sai do `rterm.exe` e vira a crate `mods-dll/` (`cdylib`, sem dependências, `panic = "abort"` como o resto). O
+`rterm.exe` fica com a ponte (`platform/mods/host.rs`, que codifica os eventos que algum mod escuta e decodifica os pedidos) e
+o carregador (`platform/mods/loader.rs`, `LoadLibraryW` + `GetProcAddress`, checagem de versão do ABI). O código do host fica em
+`platform/mods/dll/` e entra na DLL por `#[path]`, então o `rterm.exe` não o compila. A DLL só carrega quando um mod está
+habilitado; a ordem de busca é a mesma (ao lado do `rterm.exe`, depois `%LOCALAPPDATA%\Rusty`).
+
+**Opção B (crate fria com `[profile.release.package.<nome>] opt-level = "z"`) — descartada, medida.** Com `lto = true` o LTO
+reotimiza tudo no nível do binário, então o nível por pacote não tem efeito que sirva:
+
+| Medida (probe com `value.rs` + `store.rs` em um pacote separado) | `rterm.exe` (bytes) |
+| --- | --- |
+| pacote com `opt-level` padrão ("s") | 1 025 024 |
+| pacote com `opt-level = "z"` | 1 030 144 (+5 120) |
+| pacote com `opt-level = 3` | 1 031 680 (+6 656) |
+
+**Spikes da opção A (antes de implementar).**
+
+| Etapa | `rterm.exe` (bytes) | Decisão |
+| --- | --- | --- |
+| base 6458266 (passe C) | 1 017 856 | |
+| spike A1: host trocado por um stub completo | 940 544 | inválida: com `listens` constante falso o compilador também apagou o código de eventos da janela (limite superior falso) |
+| spike A2: stub + codificação dos eventos + decodificação de respostas (`listens` não constante) | 955 904 | estimativa da ponte; o carregador e a decodificação dos pedidos somaram mais ~13 KB |
+| A implementada (`b59e22e`) | 969 728 | mantida |
+| A + janela sem tratadores inalcançáveis (`ff8d515`) | 965 120 | mantida |
+
+O tratador de `open_tab`, `split`, `set_title`, `copy_text` e `open_url` na janela saiu porque a ponte não produz esses pedidos
+(o host só faz `run_action`, `send_text` e `notify`; qualquer outro vira aviso). Quem reintroduzir a API de abas ou painéis
+(fase 2b) tem de devolver esses tratadores junto com a codificação no `dll/exports.rs`.
+
+**Medido e não usado para cortar o restante (símbolos de um build com `strip = none`, tamanhos aproximados por módulo).**
+`std`/`alloc`/`core` ~156 KB; backtrace da std (gimli, addr2line, std) ~90 KB (sem `build-std` não sai, ver "Passe de tamanho
+C"); `platform::window` ~118 KB; `platform::render` ~50 KB; `core::grid` ~48 KB; `core::vt` ~30 KB; `core::graphics` ~30 KB
+(inflate 5 KB, png 3 KB); `core::config` ~26 KB (parser 13 KB, `parse_report` 5 KB, `parse_chord` 2 KB); `platform::crash` 6 KB;
+`headless` 3 KB; `res/` (ícones, `.rsrc`) 96 KB. Nenhum deles tem corte que mantenha o comportamento sem uma segunda DLL
+(gráficos) ou uma reescrita (parser de configuração). Essa é a conta do que falta para 940 000.
+
+**Vazão** (`tests/throughput.rs`, nativo Linux, melhor de 3). O núcleo (`src/core`) não mudou desde 6458266 (0 linhas de diff) e
+os dois binários de teste têm o mesmo hash de compilação. Mesmo assim medimos: base e novo intercalados, três rodadas. A mesma
+binária variou de 121 a 164 MB/s no caso a (máquina compartilhada, ±15%), então a diferença real é 0 por construção; nenhuma
+rodada mostrou diferença acima do ruído. Os números brutos ficam em `target/tp-base.log` e `target/tp-new.log`.
+
+**Tamanho do `rusty_mods.dll`** (release, Windows): 342 528 bytes. Imports só de sistema (KERNEL32, msvcrt, ntdll,
+api-ms-win-core-synch). Exporta `rm_abi_version`, `rm_open`, `rm_call`, `rm_close`. Não entra na meta de 1 MB (que é do `rterm.exe`).
+
+**Riscos.** (1) `panic = "abort"`: um pânico dentro da DLL derruba o terminal inteiro, em vez de desligar só o mod. O código
+da DLL não faz `unwrap` em dados externos (entradas são validadas e devolvem código de erro), e o decodificador de valores tem o
+teste de cortes (`truncated_input_is_an_error_at_every_cut`); catch_unwind não serve com `panic = abort`. (2) ABI: versão
+conferida no carregamento; uma DLL de outra versão é recusada e os mods ficam desligados. (3) Os dois lados compartilham o
+código de `core` (mesma compilação), mas a ordem de `EventKind::ALL` e o valor `kind as u8` precisam ser os mesmos nos dois;
+são do mesmo código fonte, então não divergem num build só. (4) Não testado no Windows real: carregamento por
+`LoadLibraryW` de uma DLL Rust com std própria (testado sob Wine nos testes de mods e na janela).
+
+**Testes que cobrem o carregamento preguiçoso.** `tests/mods_host.rs` (15 testes com a DLL e a `rusty-luau.dll` reais, inclusive
+"without_the_engine_the_mod_is_disabled_and_the_host_goes_on" e "without_any_mod_nothing_is_loaded_or_dispatched"),
+`tests/mods_examples.rs` (exemplos compilam pela DLL) e `tests/mods_window.rs` (a janela real carrega a DLL só com mod habilitado;
+"with_no_mod_enabled_the_engine_is_never_loaded"). Todos rodam sob Wine no gate.
+
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
 `target/`) e roda também `cargo fmt --check`. Logs por passo em `target/verify-logs/`.
