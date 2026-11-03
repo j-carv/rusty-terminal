@@ -5,9 +5,10 @@
 .DESCRIPTION
   Removes the Explorer context menu keys, the Start Menu and Desktop shortcuts, the install
   folder's PATH entries, the rusty-prompt block from the PowerShell profiles, and the files
-  copied to the install folder (bin\, shell\, rterm.exe, rusty-config.exe; the folder itself
-  only if it ends up empty). Safe to run when nothing is installed or when run twice.
-  The user's data in %LOCALAPPDATA%\Rusty (z.txt, prompt.ini, themes, config) is never touched.
+  copied to the install folder (bin\, shell\, rterm.exe, rusty-config.exe, rusty-luau.dll; the
+  folder itself only if it ends up empty). Safe to run when nothing is installed or when run twice.
+  The user's data in %LOCALAPPDATA%\Rusty (z.txt, prompt.ini, themes, config, mod data) and the
+  mods in %APPDATA%\Rusty\mods are never touched.
 
 .PARAMETER InstallDir
   Folder given to install.ps1. Default: %LOCALAPPDATA%\Programs\Rusty.
@@ -32,6 +33,9 @@ $MenuSubKeys = @(
     'Software\Classes\Directory\Background\shell',
     'Software\Classes\Drive\shell'
 )
+
+# Same values as install.ps1.
+$LuauExeName = 'rusty-luau.dll'
 
 # Same values as install.ps1.
 $PromptExeName = 'rusty-prompt.exe'
@@ -173,7 +177,7 @@ function Remove-Utils([string]$Dir) {
 
 function Remove-InstallFiles([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
-    foreach ($name in @('rterm.exe', 'rusty-config.exe', 'uninstall.ps1')) {
+    foreach ($name in @('rterm.exe', 'rusty-config.exe', $LuauExeName, 'uninstall.ps1')) {
         $file = Join-Path $Dir $name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         try {

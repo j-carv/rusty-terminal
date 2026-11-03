@@ -7,6 +7,16 @@ cada entrada fica na seção do release que a publica.
 
 ## [Não lançado]
 
+### Adicionado
+
+- `scripts/install.ps1 -Mods`: cria `%APPDATA%\Rusty\mods\`. Copia o exemplo `hello`, desabilitado, quando ele existir em
+  `docs/mods-template/hello`.
+
+### Corrigido
+
+- `scripts/install.ps1` copia `rusty-luau.dll` para a pasta do `rterm.exe`, e `scripts/uninstall.ps1` a remove. Sem a DLL
+  o instalador avisa e os mods ficam desligados.
+
 ## [0.1.0-alpha.1] - 2026-11-02
 
 Primeiro pré-release público. O código foi compilado com `x86_64-pc-windows-gnu` e testado sob Wine 9 (gate
@@ -44,8 +54,7 @@ Primeiro pré-release público. O código foi compilado com `x86_64-pc-windows-g
 - **Ferramentas de TUI por validar** no Windows real: vim, less, fzf, nvim, btop, lazygit e helix.
 - **Sem licença.** O repositório ainda não tem um arquivo `LICENSE`; nenhuma permissão de uso, cópia ou
   redistribuição é concedida.
-- **Mods**: o motor e o host existem, mas a interface de mods ainda não está ligada à janela. O instalador não copia
-  `rusty-luau.dll`; para usar mods, copie-a para a pasta do `rterm.exe` (ou para `%LOCALAPPDATA%\Rusty`).
+- **Mods**: o motor e o host existem, mas a interface de mods ainda não está ligada à janela.
 - **Build MSVC não validado.** Os binários do release são MinGW (`x86_64-pc-windows-gnu`), o mesmo alvo validado sob
   Wine. O alvo `x86_64-pc-windows-msvc` está previsto no roteiro (`W-3.9`).
 - **Versão do `.exe`**: o recurso de versão mostra `0.1.0` (a versão do Cargo). O sufixo `-alpha.1` aparece no nome do

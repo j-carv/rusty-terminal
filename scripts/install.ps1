@@ -4,7 +4,9 @@
 
 .DESCRIPTION
   Creates, all under the current user:
-    - %LOCALAPPDATA%\Programs\Rusty\rterm.exe, rusty-config.exe and a copy of uninstall.ps1
+    - %LOCALAPPDATA%\Programs\Rusty\rterm.exe, rusty-config.exe, rusty-luau.dll (the mods engine,
+      next to rterm.exe; when it is missing the install says so and mods stay disabled) and a copy
+      of uninstall.ps1
     - Explorer context menu "Open in Rusty" on folders, folder background and drives
       (HKCU\Software\Classes\{Directory,Directory\Background,Drive}\shell\Rusty)
     - Start Menu shortcut "Rusty.lnk" (and Desktop with -Desktop)
@@ -13,6 +15,7 @@
     - the prompt: bin\rusty-prompt.exe and shell\rusty-init.ps1
     - optionally a marker block in the PowerShell profiles that loads the prompt (-PromptProfile)
     - optionally the install and bin folders in the user PATH (-AddToPath)
+    - optionally %APPDATA%\Rusty\mods\ for mods (-Mods), with the hello example disabled
   Running it again is safe: every step overwrites what a previous run created.
   scripts\uninstall.ps1 removes everything this script creates.
 
@@ -64,6 +67,11 @@
   Adds (or updates) a marker block in the CurrentUserCurrentHost profile of pwsh and
   powershell that loads shell\rusty-init.ps1. Running it again never duplicates the block;
   uninstall.ps1 removes it.
+
+.PARAMETER Mods
+  Creates %APPDATA%\Rusty\mods\ (one folder per mod). When the package or the tree has
+  docs\mods-template\hello, copies it there as a disabled example: a mod runs only after its name
+  is in [mods] enabled of rusty.conf. An existing hello folder is never overwritten.
 #>
 [CmdletBinding()]
 param(
@@ -82,7 +90,8 @@ param(
     [string]$ConfigSource,
     [string]$PromptSource,
     [switch]$NoPrompt,
-    [switch]$PromptProfile
+    [switch]$PromptProfile,
+    [switch]$Mods
 )
 
 Set-StrictMode -Version Latest
@@ -120,8 +129,9 @@ function Write-Step([string]$Text) {
     Write-Host "  $Text"
 }
 
-# Looks for a built program: the explicit path, else next to this script, else the cargo outputs.
-# Returns $null when it is not found (an explicit path that does not exist is an error).
+# Looks for a built program: the explicit path, else next to this script, else the package root,
+# else the build outputs (cargo, and target\mods for rusty-luau.dll). Returns $null when it is not
+# found (an explicit path that does not exist is an error).
 function Find-Binary([string]$Name, [string]$Override) {
     if ($Override) {
         if (-not (Test-Path -LiteralPath $Override -PathType Leaf)) {
@@ -135,7 +145,8 @@ function Find-Binary([string]$Name, [string]$Override) {
         (Join-Path $root $Name),
         (Join-Path $root "target\release\$Name"),
         (Join-Path $root "target\x86_64-pc-windows-msvc\release\$Name"),
-        (Join-Path $root "target\x86_64-pc-windows-gnu\release\$Name")
+        (Join-Path $root "target\x86_64-pc-windows-gnu\release\$Name"),
+        (Join-Path $root "target\mods\$Name")
     )
     foreach ($c in $candidates) {
         if (Test-Path -LiteralPath $c -PathType Leaf) { return $c }
@@ -292,6 +303,47 @@ function Install-Shortcut([string]$Path, [string]$Exe, [int]$IconIndex) {
     $bytes = New-LnkBytes $Exe (Split-Path -Parent $Exe) $Exe $IconIndex
     [System.IO.File]::WriteAllBytes($Path, $bytes)
     Write-Step "Shortcut: $Path"
+}
+
+# ---- Mods: rusty-luau.dll (the engine) and -Mods ---------------------------------------------
+
+# rterm.exe loads the engine from its own folder first, then from %LOCALAPPDATA%\Rusty, and opens it
+# only when a mod is enabled. So a missing DLL is not an error: the mods just stay disabled.
+$LuauExeName = 'rusty-luau.dll'
+$ModsTemplateRel = 'docs\mods-template\hello'
+
+# Copies rusty-luau.dll next to rterm.exe (the same folder, so rterm.exe finds it first).
+function Install-Engine([string]$Dir) {
+    $engine = Find-Binary $LuauExeName $null
+    if (-not $engine) {
+        Write-Step "$LuauExeName not found: mods stay disabled (dev trees: scripts\build-luau.ps1 builds it)"
+        return
+    }
+    $dest = Join-Path $Dir $LuauExeName
+    Copy-Exe $engine $dest
+    Write-Step "Copied: $dest"
+}
+
+# -Mods: %APPDATA%\Rusty\mods, and the hello example when the package or tree has it. The example
+# is copied disabled (mods run only after their name is in [mods] enabled of rusty.conf), and an
+# existing hello folder is kept as it is.
+function Install-Mods {
+    if (-not $env:APPDATA) { throw 'APPDATA is not set; cannot create the mods folder.' }
+    $modsDir = Join-Path $env:APPDATA 'Rusty\mods'
+    New-Item -ItemType Directory -Path $modsDir -Force | Out-Null
+    Write-Step "Mods folder: $modsDir"
+    $template = Join-Path (Split-Path -Parent $PSScriptRoot) $ModsTemplateRel
+    if (-not (Test-Path -LiteralPath $template -PathType Container)) {
+        Write-Step "No $ModsTemplateRel in this package; the folder is empty (examples: docs\mods-examples)"
+        return
+    }
+    $target = Join-Path $modsDir 'hello'
+    if (Test-Path -LiteralPath $target) {
+        Write-Step "Kept (already there): $target"
+        return
+    }
+    Copy-Item -LiteralPath $template -Destination $target -Recurse
+    Write-Step "Mod example, disabled (add 'hello' to [mods] enabled in rusty.conf): $target"
 }
 
 # ---- user PATH -------------------------------------------------------------------------------
@@ -498,6 +550,8 @@ if ($configSrc) {
     Write-Warning 'rusty-config.exe not found; skipped.'
 }
 
+Install-Engine $InstallDir
+
 $uninstallSrc = Join-Path $PSScriptRoot 'uninstall.ps1'
 if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {
     Copy-Item -LiteralPath $uninstallSrc -Destination (Join-Path $InstallDir 'uninstall.ps1') -Force
@@ -537,6 +591,9 @@ if ($PromptProfile) {
     } else {
         Write-Warning 'Prompt not installed; profiles left unchanged.'
     }
+}
+if ($Mods) {
+    Install-Mods
 }
 if ($AddToPath) {
     Add-ToUserPath $InstallDir

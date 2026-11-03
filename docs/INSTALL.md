@@ -6,7 +6,8 @@ Instalação por usuário: não precisa de administrador e não usa COM. Tudo qu
 ## Instalar
 
 1. Compile (ou use `rterm.exe`, `rusty-config.exe`, `rusty-prompt.exe` e `rusty-utils.exe` já prontos): `cargo build --release --workspace`. O ícone, o manifesto e a versão já vão dentro do `.exe`
-   (ver `docs/ENVIRONMENT.md`).
+   (ver `docs/ENVIRONMENT.md`). Para os mods, o motor `target\mods\rusty-luau.dll` sai de `scripts\build-luau.ps1` (no pacote
+   ele já vem junto). Sem a DLL o instalador segue e avisa; os mods ficam desligados.
 2. Na raiz do repositório, num PowerShell:
 
 ```powershell
@@ -32,6 +33,7 @@ Opções do `install.ps1`:
 | `-NoPrompt` | Não instala `rusty-prompt.exe` nem `shell\rusty-init.ps1`. |
 | `-PromptProfile` | Acrescenta ao perfil `$PROFILE.CurrentUserCurrentHost` do `pwsh` e do `powershell` (cada um é consultado) o bloco que carrega o prompt (abaixo). Rodar de novo atualiza o bloco, nunca duplica. |
 | `-NoContextMenu`, `-NoStartMenu` | Pulam o menu de contexto / o atalho do Menu Iniciar. |
+| `-Mods` | Cria `%APPDATA%\Rusty\mods\`. Se existir `docs\mods-template\hello` no pacote ou na árvore, copia-o para lá desabilitado (ver "Mods" abaixo). |
 
 O script é idempotente: rodar de novo sobrescreve o que a execução anterior criou (use para atualizar o `.exe`; se o Rusty
 estiver aberto o script avisa para fechá-lo).
@@ -43,6 +45,8 @@ estiver aberto o script avisa para fechá-lo).
 | Programa | `%LOCALAPPDATA%\Programs\Rusty\rterm.exe` e `uninstall.ps1` (cópia, para desinstalar sem o repositório) |
 | Menu "Open in Rusty" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
 | Configuração | `%LOCALAPPDATA%\Programs\Rusty\rusty-config.exe`, ao lado do `rterm.exe` |
+| Motor de mods | `%LOCALAPPDATA%\Programs\Rusty\rusty-luau.dll`, ao lado do `rterm.exe` (o `rterm.exe` procura primeiro ali, depois em `%LOCALAPPDATA%\Rusty`). Se a DLL não for encontrada, o instalador avisa e segue: os mods ficam desligados |
+| Mods (só com `-Mods`) | `%APPDATA%\Rusty\mods\`, vazia, ou com `hello` se `docs\mods-template\hello` existir |
 | Prompt | `%LOCALAPPDATA%\Programs\Rusty\bin\rusty-prompt.exe` e `%LOCALAPPDATA%\Programs\Rusty\shell\rusty-init.ps1` (ver `docs/PROMPT.md`) |
 | Bloco no perfil (só com `-PromptProfile`) | Entre as linhas `# >>> rusty-prompt >>>` e `# <<< rusty-prompt <<<` do perfil de cada PowerShell instalado |
 | Comandos Unix | `%LOCALAPPDATA%\Programs\Rusty\bin\rusty-utils.exe` e um **hard link** por comando (`ls.exe`, `grep.exe`...; se o volume não aceitar, cópias), mais `%LOCALAPPDATA%\Programs\Rusty\rusty-unix.ps1` (ver `docs/UNIX.md`) |
@@ -84,6 +88,14 @@ continuar funcionando depois de uma desinstalação parcial.
 shell configurado em `[shell]` por essa linha. Quando existir `--cwd <pasta>` (pedido ao dono de `src/main.rs`), o comando
 passa a ser `rterm.exe --cwd "%V."` e usa o shell do `[shell]`, sem essas limitações.
 
+## Mods
+
+O motor (`rusty-luau.dll`) é copiado pelo `install.ps1` junto do `rterm.exe`, mas o `rterm.exe` só o abre quando há um mod
+habilitado. Para instalar um mod: copie a pasta dele (por exemplo `docs\mods-examples\clock`) para
+`%APPDATA%\Rusty\mods\<nome>\` e adicione o nome em `[mods] enabled` do `rusty.conf`. Uma pasta fora da lista fica lá sem
+rodar. Detalhes e exemplos em `docs/MODS.md`. A ligação do host de mods à janela ainda está em andamento (ver
+`CHANGELOG.md`, "Limitações conhecidas"): o instalador já deixa o motor e a pasta no lugar, mas um mod ainda não roda no `rterm`.
+
 ## Desinstalar
 
 ```powershell
@@ -93,10 +105,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 (ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
 Menu Iniciar e da Área de Trabalho, as entradas do PATH, o bloco `rusty-prompt` dos perfis do PowerShell (expressão regular
 `(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?`; o resto do perfil fica intacto), os comandos Unix
-(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe` e `uninstall.ps1` da pasta de
-instalação (a pasta só se ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido se foi
-usado na instalação (exceto ao rodar a cópia instalada). Os dados do usuário em `%LOCALAPPDATA%\Rusty` (`z.txt`,
-`prompt.ini`, `themes`, configuração) nunca são tocados.
+(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll` e `uninstall.ps1`
+da pasta de instalação (a pasta só se ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido
+se foi usado na instalação (exceto ao rodar a cópia instalada). Os dados do usuário em `%LOCALAPPDATA%\Rusty` (`z.txt`,
+`prompt.ini`, `themes`, configuração, dados dos mods) e os mods em `%APPDATA%\Rusty\mods` nunca são tocados.
 
 ## Alternativa com arquivos `.reg`
 
@@ -134,7 +146,9 @@ Feito aqui (Linux + Wine): `tests/resources.rs` (objeto COFF e recursos do `.exe
 manifesto, ícones 16 a 256 px, versão) e `scripts/install-check.py` (layout do `.lnk` lido de volta campo a campo, constantes
 e `.reg` conferidos contra o `install.ps1`, bloco do perfil igual ao documentado e ida e volta de instalar, atualizar e
 remover (porte em Python do `Set-PromptBlock` e da regex do desinstalador), `-Icon` e o índice dos ícones, scripts só ASCII,
-modo estrito, sem COM).
+modo estrito, sem COM), e o motor de mods (`rusty-luau.dll` copiada junto do `rterm.exe`, removida pelo desinstalador, encontrada
+na raiz do zip que `package-release.sh` monta e em `target\mods`; ausente = pulada; `-Mods` só cria a pasta e copia o exemplo se
+ele existir).
 
 Falta, num Windows 10/11 real (o container não tem PowerShell nem MSVC):
 
@@ -147,3 +161,6 @@ Falta, num Windows 10/11 real (o container não tem PowerShell nem MSVC):
 5. `-AddToPath`: nova sessão enxerga `rterm`; o desinstalador remove só a entrada do Rusty.
 6. `-PromptProfile` em `pwsh` e em Windows PowerShell 5.1 (perfil inexistente, vazio, com acentos, com o bloco já presente), e
    `uninstall.ps1` deixando o perfil como estava. `-Icon forged`: ícone do atalho e do menu de contexto.
+7. Mods: com a ligação do host à janela pronta, um mod habilitado (por exemplo `clock`) deve rodar com o `rterm.exe` instalado,
+   que carrega `rusty-luau.dll` da pasta de instalação. Hoje isso ainda não é possível (ver `CHANGELOG.md`); o que dá para
+   conferir já é que a DLL está ao lado do `rterm.exe` e que o desinstalador a remove.
