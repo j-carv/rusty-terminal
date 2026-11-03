@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Monta os artefatos de uma versao (ver docs/RELEASING.md):
 #   dist/rusty-<versao>-windows-x64.zip   a pasta do programa, pronta para extrair
+#   dist/rusty-<versao>-windows-x64.msi   o instalador por usuario (scripts/build-msi.sh; ver docs/INSTALL.md)
 #   dist/rterm.exe                        copia avulsa do rterm.exe (o mesmo binario que esta no zip)
-#   dist/SHA256SUMS.txt                   `sha256sum -c SHA256SUMS.txt` confere os dois arquivos
+#   dist/SHA256SUMS.txt                   `sha256sum -c SHA256SUMS.txt` confere os arquivos
 #
 # Uso: scripts/package-release.sh <versao>        ex.: 0.1.0-alpha.1 (a tag e v0.1.0-alpha.1)
 #      RELEASE_SKIP_BUILD=1 scripts/package-release.sh <versao>   so reempacota o que ja esta em target/
 #      RELEASE_ALLOW_DIRTY=1 ...                  aceita alteracoes nao commitadas (so para testes)
+#      MSI_TOOL=wix3 ...                          MSI com candle/light (padrao: wixl, do msitools)
 #
 # A versao do Cargo (Cargo.toml, prompt/, utils/) e a parte X.Y.Z da versao: alpha, beta e rc vao so
 # para a tag, nunca para o Cargo. O .exe leva X.Y.Z no recurso de versao (build.rs le o Cargo).
@@ -90,6 +92,8 @@ FILES=(
   "$ROOT/docs/INSTALL.md:docs/INSTALL.md"
   "$ROOT/docs/WINDOWS-CHECKLIST.md:docs/WINDOWS-CHECKLIST.md"
   "$ROOT/docs/MODS.md:docs/MODS.md"
+  "$ROOT/docs/MODDING.md:docs/MODDING.md"
+  "$ROOT/docs/MODDING.en.md:docs/MODDING.en.md"
 )
 for pair in "${FILES[@]}"; do
   src=${pair%%:*}
@@ -98,6 +102,7 @@ for pair in "${FILES[@]}"; do
   cp "$src" "$PKG/$dst"
 done
 cp -r "$ROOT/docs/mods-examples" "$PKG/docs/mods-examples"
+cp -r "$ROOT/docs/mods-template" "$PKG/docs/mods-template"
 if [ -f "$ROOT/LICENSE" ]; then
   cp "$ROOT/LICENSE" "$PKG/LICENSE"
 else
@@ -149,7 +154,9 @@ rm -rf "$DIST"
 mkdir -p "$DIST"
 cp "$ZIP_TMP" "$DIST/$NAME.zip"
 cp "$REL/rterm.exe" "$DIST/rterm.exe"
-(cd "$DIST" && sha256sum "$NAME.zip" rterm.exe > SHA256SUMS.txt)
+# O MSI sai da mesma pasta de pacote que o zip (installer/rusty.wxs; ver scripts/build-msi.sh).
+"$ROOT/scripts/build-msi.sh" "$VERSION" "$PKG" "$DIST/$NAME.msi" || die "MSI falhou (scripts/build-msi.sh; wixl do msitools, ou MSI_TOOL=wix3)"
+(cd "$DIST" && sha256sum "$NAME.zip" "$NAME.msi" rterm.exe > SHA256SUMS.txt)
 
 # ---- conferencia do zip: testzip, entradas obrigatorias, rterm.exe igual ao avulso.
 python3 -I - "$DIST/$NAME.zip" "$DIST/rterm.exe" "$NAME" <<'PY'
@@ -162,7 +169,7 @@ required = [
     "rterm.exe", "rusty-config.exe", "rusty-prompt.exe", "rusty-utils.exe", "rusty-luau.dll", "rusty_mods.dll",
     "README.md", "README.en.md", "config.example.ini", "VERSION.txt",
     "scripts/install.ps1", "scripts/uninstall.ps1", "shell/rusty-init.ps1", "utils/shell/rusty-unix.ps1",
-    "docs/INSTALL.md", "docs/WINDOWS-CHECKLIST.md", "docs/MODS.md",
+    "docs/INSTALL.md", "docs/WINDOWS-CHECKLIST.md", "docs/MODS.md", "docs/MODDING.md", "docs/mods-template/hello/mod.ini",
 ]
 with zipfile.ZipFile(zip_path) as z:
     bad = z.testzip()
@@ -185,6 +192,7 @@ print(f"package-release: zip ok ({len(entries)} entradas)")
 PY
 
 echo "package-release: $DIST/$NAME.zip ($(stat -c %s "$DIST/$NAME.zip") bytes)"
+echo "package-release: $DIST/$NAME.msi ($(stat -c %s "$DIST/$NAME.msi") bytes)"
 echo "package-release: $DIST/rterm.exe ($(stat -c %s "$DIST/rterm.exe") bytes, limite < $EXE_LIMIT)"
 echo "package-release: SHA256SUMS.txt:"
 sed 's/^/        /' "$DIST/SHA256SUMS.txt"

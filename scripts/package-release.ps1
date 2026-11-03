@@ -3,7 +3,8 @@
 #
 # Uso:  scripts\package-release.ps1 -Version 0.1.0-alpha.1 [-SkipBuild] [-AllowDirty]
 #
-# Saidas em dist\: rusty-<versao>-windows-x64.zip, rterm.exe (copia avulsa) e SHA256SUMS.txt.
+# Saidas em dist\: rusty-<versao>-windows-x64.zip, rusty-<versao>-windows-x64.msi (scripts\build-msi.ps1, WiX 3),
+# rterm.exe (copia avulsa) e SHA256SUMS.txt.
 # Requisitos: cargo com o alvo x86_64-pc-windows-gnu; um g++ (MinGW-w64) no PATH, que e o que
 # scripts\build-luau.ps1 usa; git. O alvo e o MinGW de proposito: e o mesmo toolchain do build
 # validado sob Wine (ver docs\RELEASING.md). O alvo MSVC fica para a validacao em W-3.9.
@@ -105,13 +106,16 @@ $files = @(
     @("$root\utils\shell\rusty-unix.ps1", 'utils\shell\rusty-unix.ps1'),
     @("$root\docs\INSTALL.md", 'docs\INSTALL.md'),
     @("$root\docs\WINDOWS-CHECKLIST.md", 'docs\WINDOWS-CHECKLIST.md'),
-    @("$root\docs\MODS.md", 'docs\MODS.md')
+    @("$root\docs\MODS.md", 'docs\MODS.md'),
+    @("$root\docs\MODDING.md", 'docs\MODDING.md'),
+    @("$root\docs\MODDING.en.md", 'docs\MODDING.en.md')
 )
 foreach ($pair in $files) {
     if (-not (Test-Path -LiteralPath $pair[0] -PathType Leaf)) { Fail "falta $($pair[0])" }
     Copy-Item -LiteralPath $pair[0] -Destination "$Pkg\$($pair[1])"
 }
 Copy-Item -LiteralPath "$root\docs\mods-examples" -Destination "$Pkg\docs\mods-examples" -Recurse
+Copy-Item -LiteralPath "$root\docs\mods-template" -Destination "$Pkg\docs\mods-template" -Recurse
 if (Test-Path -LiteralPath "$root\LICENSE" -PathType Leaf) {
     Copy-Item -LiteralPath "$root\LICENSE" -Destination "$Pkg\LICENSE"
 } else {
@@ -159,8 +163,11 @@ Remove-Item -Recurse -Force -LiteralPath $Dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 Copy-Item -LiteralPath $zipTmp -Destination "$Dist\$Name.zip"
 Copy-Item -LiteralPath "$rel\rterm.exe" -Destination "$Dist\rterm.exe"
+# O MSI sai da mesma pasta de pacote que o zip (WiX 3: scripts\build-msi.ps1).
+& "$PSScriptRoot\build-msi.ps1" -Version $Version -StageDir $Pkg -OutFile "$Dist\$Name.msi"
+if ($LASTEXITCODE -ne 0) { Fail "MSI falhou (scripts\build-msi.ps1, codigo $LASTEXITCODE)" }
 $sums = @()
-foreach ($f in @("$Name.zip", 'rterm.exe')) {
+foreach ($f in @("$Name.zip", "$Name.msi", 'rterm.exe')) {
     $h = (Get-FileHash -Algorithm SHA256 -LiteralPath "$Dist\$f").Hash.ToLowerInvariant()
     $sums += "$h  $f"
 }
@@ -171,7 +178,7 @@ $required = @(
     'rterm.exe', 'rusty-config.exe', 'rusty-prompt.exe', 'rusty-utils.exe', 'rusty-luau.dll', 'rusty_mods.dll',
     'README.md', 'README.en.md', 'config.example.ini', 'VERSION.txt',
     'scripts/install.ps1', 'scripts/uninstall.ps1', 'shell/rusty-init.ps1', 'utils/shell/rusty-unix.ps1',
-    'docs/INSTALL.md', 'docs/WINDOWS-CHECKLIST.md', 'docs/MODS.md'
+    'docs/INSTALL.md', 'docs/WINDOWS-CHECKLIST.md', 'docs/MODS.md', 'docs/MODDING.md', 'docs/mods-template/hello/mod.ini'
 )
 $zip = [IO.Compression.ZipFile]::OpenRead("$Dist\$Name.zip")
 try {
@@ -196,8 +203,10 @@ try {
 }
 
 $zipSize = (Get-Item -LiteralPath "$Dist\$Name.zip").Length
+$msiSize = (Get-Item -LiteralPath "$Dist\$Name.msi").Length
 $exeSize = (Get-Item -LiteralPath "$Dist\rterm.exe").Length
 Write-Host "package-release: $Dist\$Name.zip ($zipSize bytes)"
+Write-Host "package-release: $Dist\$Name.msi ($msiSize bytes)"
 Write-Host "package-release: $Dist\rterm.exe ($exeSize bytes, limite < $ExeLimit)"
 Write-Host 'package-release: SHA256SUMS.txt:'
 Get-Content -LiteralPath "$Dist\SHA256SUMS.txt" | ForEach-Object { Write-Host "        $_" }

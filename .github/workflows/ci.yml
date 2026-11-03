@@ -52,6 +52,14 @@ jobs:
       - name: Instaladores (checagem estatica)
         run: python3 -I scripts/install-check.py
 
+      - name: Instalador MSI (installer/rusty.wxs; wixl do msitools)
+        # Estatico sempre; com wixl monta o .msi duas vezes (GUIDs estaveis), le as tabelas e extrai os arquivos.
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y msitools wixl
+          python3 -I scripts/msi-check.py
+
       - name: Pureza do nucleo (src/core)
         shell: bash
         run: |
@@ -145,5 +153,56 @@ jobs:
         with:
           name: verify-logs-windows
           path: target/verify-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  msi-smoke:
+    name: "Instalador MSI: instalar, conferir e desinstalar (nao bloqueante)"
+    # Primeiro teste do MSI num Windows de verdade (scripts\msi-smoke.ps1): instala por usuario com msiexec /qn,
+    # confere arquivos, registro, atalho, PATH e os executaveis, e desinstala. Nao bloqueante ate ficar verde de
+    # forma consistente; depois tire o continue-on-error (ver docs/RELEASING.md, "O que o ci.yml faz").
+    runs-on: windows-latest
+    continue-on-error: true
+    env:
+      RUSTFLAGS: -D warnings
+      RTERM_TARGET: x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      - name: MinGW-w64 (g++ e gcc do alvo gnu)
+        shell: pwsh
+        run: |
+          $pacman = 'C:\msys64\usr\bin\pacman.exe'
+          if (-not (Test-Path -LiteralPath $pacman)) { throw 'MSYS2 nao encontrado em C:\msys64' }
+          & $pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc
+          if ($LASTEXITCODE -ne 0) { throw "pacman falhou (codigo $LASTEXITCODE)" }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
+
+      - name: Alvo x86_64-pc-windows-gnu
+        run: rustup target add x86_64-pc-windows-gnu
+
+      - name: WiX Toolset v3 (candle e light do MSI)
+        shell: pwsh
+        run: |
+          $have = @(Get-ChildItem -Path 'C:\Program Files (x86)\WiX Toolset v3.*\bin' -Filter candle.exe -ErrorAction SilentlyContinue)
+          if ($have.Count -eq 0) {
+            choco install wixtoolset -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset falhou (codigo $LASTEXITCODE)" }
+          }
+
+      - name: Pacote com o MSI (scripts\package-release.ps1)
+        shell: pwsh
+        run: .\scripts\package-release.ps1 -Version 0.1.0-alpha.1
+
+      - name: Instalar, conferir e desinstalar o MSI (scripts\msi-smoke.ps1)
+        shell: pwsh
+        run: .\scripts\msi-smoke.ps1 -Msi .\dist\rusty-0.1.0-alpha.1-windows-x64.msi -LogDir .\target\msi-smoke
+
+      - name: Logs do msiexec e do teste (quando falha)
+        if: failure()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: msi-smoke-logs
+          path: target/msi-smoke/
           if-no-files-found: warn
           retention-days: 14
