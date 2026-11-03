@@ -26,4 +26,13 @@ check() { # nome arquivo limite [aviso]
 }
 check rterm.exe "$EXE" "$LIMIT" "$WARN"
 check rusty-utils.exe "$UTILS_EXE" "$UTILS_LIMIT"
+# DLLs carregadas ao lado do rterm.exe (docs/MODS.md, docs/MODAL-UI.md): so informam, sem limite.
+DLL_DIR=$(dirname "$EXE")
+for dll in rusty_mods.dll rusty_ui.dll; do
+  if [ -f "$DLL_DIR/$dll" ]; then
+    echo "check-size: $dll $(stat -c %s "$DLL_DIR/$dll") bytes (informativo, sem limite)"
+  else
+    echo "check-size: $dll nao existe (informativo; rode cargo build --release --workspace)"
+  fi
+done
 exit "$status"
