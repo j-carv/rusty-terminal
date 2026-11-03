@@ -91,7 +91,7 @@ Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<ve
 2. Instala o MinGW-w64 (gcc e g++ de x86_64) pelo `pacman` do MSYS2 que vem no runner (`C:\msys64`) e põe o
    `mingw64\bin` no PATH. O alvo `x86_64-pc-windows-gnu` é adicionado com `rustup target add`.
 3. Roda `scripts\package-release.ps1 -Version <versão>`: confere que o Cargo tem a mesma versão base, compila em release
-   com `-D warnings`, gera `target\mods\rusty-luau.dll`, confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip.
+   com `-D warnings`, gera `target\mods\rusty-luau.dll` e `rusty_mods.dll` (mods-dll, no mesmo build de release), confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip.
 4. Monta as notas: a seção da versão do CHANGELOG, o status (validado sob Wine; validação em Windows real pendente, com
    link para `docs/WINDOWS-CHECKLIST.md`), a nota de licença e a lista de SHA-256.
 5. Roda `gh release create` com `--target` (o commit construído), `--title "Rusty <tag>"`, `--notes-file` e `--prerelease`
@@ -100,7 +100,7 @@ Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<ve
    `SHA256SUMS.txt`.
 
 O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
-`rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `scripts/install.ps1`,
+`rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `scripts/install.ps1`,
 `scripts/uninstall.ps1`, `shell/rusty-init.ps1`, `utils/shell/rusty-unix.ps1`, a documentação e `VERSION.txt`. Para
 instalar: extrair, e depois `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -AddToPath`.
 

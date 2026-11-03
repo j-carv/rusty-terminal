@@ -90,6 +90,9 @@ jobs:
         shell: pwsh
         run: .\scripts\build-luau.ps1
 
+      - name: rusty_mods.dll (host dos mods, para os testes de mods)
+        run: cargo build -p rusty-mods --target x86_64-pc-windows-gnu
+
       - name: Tamanho dos executaveis
         shell: pwsh
         env:

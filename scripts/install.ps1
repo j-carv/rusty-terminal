@@ -310,6 +310,7 @@ function Install-Shortcut([string]$Path, [string]$Exe, [int]$IconIndex) {
 # rterm.exe loads the engine from its own folder first, then from %LOCALAPPDATA%\Rusty, and opens it
 # only when a mod is enabled. So a missing DLL is not an error: the mods just stay disabled.
 $LuauExeName = 'rusty-luau.dll'
+$ModsDllName = 'rusty_mods.dll'
 $ModsTemplateRel = 'docs\mods-template\hello'
 
 # Copies rusty-luau.dll next to rterm.exe (the same folder, so rterm.exe finds it first).
@@ -321,6 +322,19 @@ function Install-Engine([string]$Dir) {
     }
     $dest = Join-Path $Dir $LuauExeName
     Copy-Exe $engine $dest
+    Write-Step "Copied: $dest"
+}
+
+# Copies rusty_mods.dll, the mods host (mods-dll\, built with the workspace), next to rterm.exe.
+# rterm.exe loads it only when a mod is enabled, from the same places as the engine.
+function Install-ModHost([string]$Dir) {
+    $host_dll = Find-Binary $ModsDllName $null
+    if (-not $host_dll) {
+        Write-Step "$ModsDllName not found: mods stay disabled (dev trees: cargo build -p rusty-mods builds it)"
+        return
+    }
+    $dest = Join-Path $Dir $ModsDllName
+    Copy-Exe $host_dll $dest
     Write-Step "Copied: $dest"
 }
 
@@ -551,6 +565,7 @@ if ($configSrc) {
 }
 
 Install-Engine $InstallDir
+Install-ModHost $InstallDir
 
 $uninstallSrc = Join-Path $PSScriptRoot 'uninstall.ps1'
 if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {

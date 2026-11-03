@@ -518,6 +518,13 @@ def check_engine(src):
     m = re.search(r"foreach \(\$name in @\('rterm\.exe'([^)]*)\)\)", ps_code(un))
     assert m and "$LuauExeName" in m.group(1), "uninstall.ps1 does not remove the engine"
     assert "env:APPDATA" not in ps_code(un), "uninstall.ps1 must not touch %APPDATA%"
+    # The mods host (rusty_mods.dll, the mods-dll crate): packaged at the zip root, copied and removed like the engine.
+    host_dll = "rusty_mods.dll"
+    assert any(d == host_dll for _, d in pairs), "package-release.sh must package rusty_mods.dll at the root of the zip"
+    assert "rusty_mods.dll" in PACKAGE_PS1.read_text(encoding="utf-8"), "package-release.ps1 does not package rusty_mods.dll"
+    assert re.search(r"^Install-ModHost \$InstallDir$", src, re.M), "Install-ModHost is not called in the main section"
+    assert host_dll in ps_string(src, "ModsDllName") and host_dll in ps_string(un, "ModsDllName"), "ModsDllName"
+    print(f"ok  mods host: rusty_mods.dll packaged, copied by install.ps1 and removed by uninstall.ps1")
     print(f"ok  engine: copied next to rterm.exe, removed by uninstall, found in the zip root and in target\\mods, "
           f"absent is skipped")
 
