@@ -18,6 +18,7 @@
 5. Mods engine: install.ps1 copies rusty-luau.dll next to rterm.exe, uninstall.ps1 removes it,
    -Mods is wired, and the zip layout of package-release.sh (and .ps1) has the DLL at its root,
    where install.ps1's search (Find-Binary, simulated here on the zip and on a dev tree) finds it.
+6. Settings modal (rusty_ui.dll): packaged by both scripts, copied by Install-UiHost, removed by uninstall.ps1.
 """
 import re
 import struct
@@ -526,6 +527,16 @@ def check_engine(src):
     assert re.search(r"^Install-ModHost \$InstallDir$", src, re.M), "Install-ModHost is not called in the main section"
     assert host_dll in ps_string(src, "ModsDllName") and host_dll in ps_string(un, "ModsDllName"), "ModsDllName"
     print(f"ok  mods host: rusty_mods.dll packaged, copied by install.ps1 and removed by uninstall.ps1")
+    # The settings modal (rusty_ui.dll, ui-dll crate): copied next to rterm.exe by Install-UiHost, removed by uninstall.ps1.
+    ui_dll = "rusty_ui.dll"
+    assert ps_string(src, "UiDllName") == ps_string(un, "UiDllName") == ui_dll, "UiDllName"
+    body = re.search(r"function Install-UiHost.*?\n}\n", src, re.S)
+    assert body and "Find-Binary $UiDllName" in body.group(0) and "Join-Path $Dir $UiDllName" in body.group(0), \
+        "Install-UiHost does not copy rusty_ui.dll next to rterm.exe"
+    assert re.search(r"^Install-UiHost \$InstallDir$", src, re.M), "Install-UiHost is not called in the main section"
+    rm = re.search(r"foreach \(\$name in @\('rterm\.exe'([^)]*)\)\)", ps_code(un))
+    assert rm and "$UiDllName" in rm.group(1), "uninstall.ps1 does not remove rusty_ui.dll"
+    print("ok  settings modal: rusty_ui.dll packaged, copied by Install-UiHost and removed by uninstall.ps1")
     print(f"ok  engine: copied next to rterm.exe, removed by uninstall, found in the zip root and in target\\mods, "
           f"absent is skipped")
 

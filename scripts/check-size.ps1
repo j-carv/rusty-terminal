@@ -28,4 +28,14 @@ function Test-Size([string]$Name, [string]$Path, [long]$Limit, [long]$Warn) {
 }
 Test-Size 'rterm.exe' $exe $limit $warn
 Test-Size 'rusty-utils.exe' $utilsExe $utilsLimit 0
+# DLLs carregadas ao lado do rterm.exe (docs\MODS.md, docs\MODAL-UI.md): so informam, sem limite.
+$dllDir = Split-Path -Parent $exe
+foreach ($dll in @('rusty_mods.dll', 'rusty_ui.dll')) {
+    $dllPath = Join-Path $dllDir $dll
+    if (Test-Path -LiteralPath $dllPath -PathType Leaf) {
+        Write-Host "check-size: $dll $((Get-Item -LiteralPath $dllPath).Length) bytes (informativo, sem limite)"
+    } else {
+        Write-Host "check-size: $dll nao existe (informativo; rode cargo build --release --workspace)"
+    }
+}
 exit $script:status

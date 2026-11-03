@@ -35,7 +35,7 @@ $ctxKeys = @(
     'Software\Classes\Drive\shell\Rusty'
 )
 $required = @(
-    'rterm.exe', 'rusty-config.exe', 'rusty-luau.dll', 'rusty_mods.dll', 'config.example.ini', 'VERSION.txt',
+    'rterm.exe', 'rusty-config.exe', 'rusty-luau.dll', 'rusty_mods.dll', 'rusty_ui.dll', 'config.example.ini', 'VERSION.txt',
     'bin\rusty-prompt.exe', 'bin\rusty-utils.exe', 'bin\ls.exe', 'bin\grep.exe', 'rusty-unix.ps1',
     'shell\rusty-init.ps1', 'docs\INSTALL.md', 'docs\mods-template\hello\mod.ini'
 )
@@ -115,6 +115,7 @@ Check 'bin\ls.exe (copia do rusty-utils) roda' ($LASTEXITCODE -eq 0) "$lsOut"
 $uninstallLog = "$LogDir\msi-uninstall.log"
 $code = Invoke-Msi @('/x', "`"$msiPath`"", '/qn', '/l*v', "`"$uninstallLog`"") $uninstallLog
 Check 'msiexec /x /qn termina com 0 (ou 3010)' ($code -eq 0 -or $code -eq 3010) "codigo $code (log: $uninstallLog)"
+Check 'desinstalado: rusty_ui.dll (modal de configuracao) removida' (-not (Test-Path -LiteralPath (Join-Path $dir 'rusty_ui.dll')))
 Check 'desinstalado: pasta de instalacao sumiu' (-not (Test-Path -LiteralPath $dir))
 Check 'desinstalado: menu de contexto removido' (@($ctxKeys | Where-Object { Test-RegKey $_ }).Count -eq 0)
 Check 'desinstalado: Rusty.lnk removido' (-not (Test-Path -LiteralPath $startLnk))

@@ -12,7 +12,8 @@
                     (PATH) e a condicao ADDTOPATH, que o wixl nao compila; no candle/light entram sempre.
 
   GUIDs fixos (nao gerar de novo a cada build): UpgradeCode abaixo e um Guid por Component. Componente novo = GUID novo
-  (uuidgen, uma vez), que entra aqui e na tabela de docs/INSTALL.md. scripts/msi-check.py confere unicidade e formato.
+  (uuidgen, uma vez), escrito aqui e nunca trocado depois. A lista de features e arquivos de docs/INSTALL.md acompanha o
+  .wxs. scripts/msi-check.py confere unicidade e formato, e que as DLLs (rusty-luau, rusty_mods, rusty_ui) estao na Main.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Rusty" Language="1033" Version="$(var.ProductVersion)" Manufacturer="j-carv" UpgradeCode="32F39993-D368-44AF-B64E-59BD2C8FC9F7">
@@ -81,6 +82,9 @@
       </Component>
       <Component Id="C_RustyMods" Guid="B6C9AEF0-89C0-4A0C-8868-E8C49282509B">
         <File Id="F_RustyMods" Source="$(var.StageDir)/rusty_mods.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="C_RustyUi" Guid="AC62A7F1-E67E-4408-B033-1F2B7526C1A3">
+        <File Id="F_RustyUi" Source="$(var.StageDir)/rusty_ui.dll" KeyPath="yes" />
       </Component>
       <Component Id="C_ReadmePt" Guid="7C422B5F-3E03-40EF-9C49-AEA44597183C">
         <File Id="F_ReadmePt" Source="$(var.StageDir)/README.md" KeyPath="yes" />
@@ -302,10 +306,11 @@
       </Component>
     </DirectoryRef>
 
-    <Feature Id="Main" Title="Rusty" Description="O terminal (rterm.exe), o motor e o host dos mods, a documentacao e o exemplo de mod desabilitado." Level="1" Absent="disallow" AllowAdvertise="no">
+    <Feature Id="Main" Title="Rusty" Description="O terminal (rterm.exe), o modal de configuracao (rusty_ui.dll), o motor e o host dos mods, a documentacao e o exemplo de mod desabilitado." Level="1" Absent="disallow" AllowAdvertise="no">
       <ComponentRef Id="C_Rterm" />
       <ComponentRef Id="C_RustyLuau" />
       <ComponentRef Id="C_RustyMods" />
+      <ComponentRef Id="C_RustyUi" />
       <ComponentRef Id="C_ReadmePt" />
       <ComponentRef Id="C_ReadmeEn" />
       <ComponentRef Id="C_ConfigExample" />
@@ -319,7 +324,7 @@
       <ComponentRef Id="C_HelloInit" />
       <ComponentRef Id="C_HelloMod" />
     </Feature>
-    <Feature Id="SettingsTool" Title="Configuracao (rusty-config)" Description="rusty-config.exe, a ferramenta de configuracao em linha de comando. Pode sair quando a configuracao estiver no modal do terminal." Level="1" AllowAdvertise="no">
+    <Feature Id="SettingsTool" Title="Configuracao em janela propria (rusty-config)" Description="rusty-config.exe, a configuracao em janela propria. Nao e o caminho principal: o Ctrl+, abre o modal dentro do terminal (rusty_ui.dll, na feature Main). Fica como alternativa e como fallback se o modal nao abrir. Para nao instalar: REMOVE=SettingsTool (ver docs/INSTALL.md)." Level="1" AllowAdvertise="no">
       <ComponentRef Id="C_RustyConfig" />
     </Feature>
     <Feature Id="Prompt" Title="Prompt do PowerShell" Description="rusty-prompt.exe e shell\rusty-init.ps1 (ver docs/PROMPT.md)." Level="1" AllowAdvertise="no">
