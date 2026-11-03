@@ -15,6 +15,13 @@ cada entrada fica na seção do release que a publica.
 
 ### Corrigido
 
+- Modal de configurações (`Ctrl+,`): ao fechar, o fundo escurecido ficava para sempre no padding da janela e nas
+  sobras da grade (o resto do corpo voltava ao normal). O fechamento agora apaga o fundo antes de repintar.
+  O painel e o fundo passam a sair da mesma função pura (`core::modal::panel_in_client`, com as métricas e a
+  célula no DPI da janela), testada em 100, 125, 150 e 200 %; redimensionar com o modal aberto refaz o fundo
+  mesmo quando o painel não muda de célula. Relato do usuário (alpha.2, Windows real): "o modal quebra a tela
+  atrás e fica deslocado". Sob Wine o painel caiu onde deve em 96, 144 e 192 DPI (`tests/modal_dpi.rs`,
+  `scripts/modal-dpi.sh`); o deslocamento visto no Windows real não se reproduziu (`BLOCKED.md`, W-6.14).
 - Conferência `HKCU\Software\Rusty: InstallDir` do `scripts/msi-smoke.ps1`: falhava com o valor certo, porque o MSI grava
   a pasta com a barra final (`[INSTALLDIR]`) e a checagem comparava sem ela. Agora compara sem a barra final e sem
   diferença de caixa; valor ausente ou de outra pasta continua falhando. `scripts/install.ps1` passa a gravar o mesmo

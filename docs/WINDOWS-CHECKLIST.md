@@ -250,6 +250,7 @@ Nada de terceiros foi executado no container (política do ambiente): este é o 
 | W-6.11 | `FlashWindowEx` | com a janela sem foco, uma notificação (OSC 9/777) pisca o botão laranja na barra; para ao ativar a janela |
 | W-6.12 | Cursor | `IDC_SIZEWE`/`IDC_SIZENS` sobre divisórias; `IDC_HAND` sobre link com Ctrl |
 | W-6.13 | `WM_GETICON` | ícone certo no Alt+Tab e na barra |
+| W-6.14 | **Modal (`Ctrl+,`) em DPI e posição diferentes**: com 2 ou 3 abas e um split, abrir o modal a 100 %, 150 % e 200 % (Configurações > Sistema > Tela > Escala), com a janela restaurada, **maximizada**, **encaixada** (Win+Esquerda; Win+Direita) e num **segundo monitor** de outra escala (arrastar a janela entre os dois com o modal aberto e fechado) | o painel fica centrado no corpo (abaixo da faixa, dentro do padding), nunca desalinhado nem no meio da tela inteira; o fundo escurecido cobre o corpo inteiro (margem e sobras da grade incluídas) e a faixa de abas continua clara; ao fechar, o terminal atrás volta igual ao de antes (sem sombra no padding); redimensionar com o modal aberto refaz o painel; a janela maximizada não mostra faixa preta nem folga; Esc e o clique fora fecham. Se algo sair errado, anote a escala, o tamanho da janela e o estado dela (restaurada, maximizada, encaixada, em qual monitor), e anexe uma captura da tela inteira |
 
 ## 7. Abas, splits e ConPTY
 

@@ -310,3 +310,31 @@ Modelo:
   real continua escondendo binarios. O status real desses testes em Windows continua DESCONHECIDO ate o proximo run.
 - Status: aberto (medir no proximo run). Os integration tests com ConPTY/janela sao exatamente os que o BLOCKED.md do M1/M12 disse que
   so um Windows real prova.
+
+## [UI.2] Modal (`Ctrl+,`) no Windows real: "quebra a tela atrás e fica deslocado" (v0.1.0-alpha.2)
+- Data: 2026-11-03
+- O que foi tentado: relato de usuário em Windows real (alpha.2): ao abrir o modal, o terminal atrás quebra e o
+  painel aparece deslocado, no meio da tela. Reproduzido sob Wine 9 + Xvfb com `LogPixels` 96, 144 e 192 (janela
+  restaurada, com 1 aba e com split, redimensionada com o modal aberto; `scripts/modal-dpi.sh`). Medido por
+  `GetPixel` na janela e pelo log do build de depuração (`rterm: modal open ... outer= backdrop= cell= dpi=`).
+  O painel cai exatamente em `core::modal::panel_layout` em todos os casos, e a faixa de abas não é tocada.
+- Achado real (reproduzido e corrigido): ao fechar, o fundo escurecido ficava no padding e nas sobras da grade
+  (um pixel do padding ia de (22,24,29) para (13,14,16)). Corrigido em `modal_close` (`modal_wipe_backdrop`).
+  `tests/modal_dpi.rs` falha sem a correção.
+- Não reproduzido: o deslocamento do painel e a "tela quebrada" vistos no Windows real. Causas testadas e descartadas
+  sob Wine: unidades mistas (lógico x físico; o app é per-monitor v2, e cada cálculo usa `ChromeMetrics::scaled` e a
+  célula medida no mesmo DPI); origem da pintura do corpo (a sombra é sobre a mesma área que as linhas); painel
+  com split (o anel e o cursor do painel da direita ficam escurecidos como os da esquerda); janela de tamanho
+  diferente do padrão e redimensionar com o modal aberto (o painel e o fundo seguem o tamanho novo).
+  Limites do Wine: `ShowWindow(SW_MAXIMIZE)` não redimensiona a janela X no Xvfb sem gerenciador de janelas
+  (a captura mostra só o retângulo antigo, com ou sem modal), então a maximização real e o `WM_NCCALCSIZE` com a
+  moldura sumida não foram testados; `WM_DPICHANGED` real (entre monitores de escala diferente) também não.
+- Erro (saída relevante): nenhum erro de geometria sob Wine. Sob Windows real, o relato não traz log nem captura.
+- Hipótese (não confirmada): o que o usuário viu como deslocamento vem de uma destas causas, que só o Windows real
+  mostra: (a) a janela maior que a tela (`--size` ou janela salva com mais que a área de trabalho): o painel é
+  centrado na janela, e parte dela fica fora da tela; (b) a moldura do DWM na maximização (`extend_top_one_pixel`,
+  `nc_calc_size`), que mudaria a área do cliente; (c) `WM_DPICHANGED` entre monitores, com o modal aberto.
+- Próximo passo (humano): em Windows real, rodar o roteiro W-6.14 (docs/WINDOWS-CHECKLIST.md) e, se o problema
+  voltar, anexar captura da tela inteira, a escala, o tamanho da janela e se ela estava maximizada ou fora da tela.
+  Se for (a), a correção é limitar a janela à área de trabalho na criação e no `WM_DPICHANGED`; não foi feita aqui
+  porque não há prova de que seja a causa.

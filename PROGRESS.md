@@ -1294,3 +1294,22 @@ Ligação dos mods à janela (`src/platform/window/mods.rs` e ganchos em `tabs.r
 - **Testes.** `tests/mods_window.rs` (3 testes sob Wine): nenhum mod habilitado nunca carrega o motor; mods recebem eventos, fazem pedidos e um pedido negado é recusado; editar um mod recarrega. `core::shellui` ganha teste de eventos gravados, e `core::config` de `[mods]`.
 - **Tamanho.** `rterm.exe` (release, x86_64-pc-windows-gnu) = 1 035 776 bytes no commit 93f9fb9. Limite de 1 MiB (1 048 576): folga de 12,8 KB. Delta contra a base 9a3612d não medido.
 - **Ficou para a fase 2b.** Ações de abas/painéis/clipboard/links na API do Luau, barra de status, overlays, paleta, timers, `rusty.pane.text`, `output_line`, fusão de `resize`, aviso visual (toast), e a regra do 6.2 de manter a versão antiga quando a nova falha.
+
+## Modal: geometria, DPI e fechamento (2026-11-03)
+
+Relato do usuário (alpha.2, Windows real): o modal quebra a tela atrás e o painel fica deslocado. Detalhes e o
+que não foi reproduzido em `BLOCKED.md` ("[UI.2] Modal ... no Windows real").
+
+- **Corrigido.** Ao fechar, o fundo escurecido ficava no padding e nas sobras da grade (`modal_close` não apagava
+  o fundo). Agora `modal_wipe_backdrop` apaga antes de repintar. Medido sob Wine: 22,24,29 -> 13,14,16 sem a correção.
+- **Uma fonte de geometria.** `core::modal::panel_in_client` e `backdrop_rect` (pura, sobre `ChromeMetrics::scaled`
+  e a célula medida no DPI da janela) são usadas por `modal_panel`, `modal_paint` e `modal_close`. `modal_relayout`
+  não tem mais retorno antecipado e invalida a janela (um DPI novo com o mesmo tamanho também refaz o fundo).
+- **Testes.** `core/modal.rs`: centralização em 100/125/150/200 %, painel dentro da área de conteúdo, células escaladas
+  sem mistura de unidades, mínimo em janela pequena. `tests/modal_dpi.rs` (Wine, pixels por `GetPixel`): faixa intacta,
+  corpo escurecido, painel no lugar do log e de `panel_in_client`, fechamento igual ao de antes (falha sem a correção:
+  verificado com um mutante), redimensionar com o modal aberto. `scripts/modal-dpi.sh` roda o teste em 96, 144 e 192 DPI.
+- **Ferramenta.** Build de depuração: `rterm: modal open panel=CxR outer=x,y,w,h backdrop=x,y,w,h cell=WxH dpi=N client=WxH`.
+- **Limite do Wine.** `ShowWindow(SW_MAXIMIZE)` sob Xvfb sem gerenciador não redimensiona a janela X; a maximização real
+  só se confere no Windows real (W-6.14).
+- **Tamanho.** `rterm.exe` (release, x86_64-pc-windows-gnu) inalterado em bytes (984 576 antes e depois): alinhamento de 512 B.

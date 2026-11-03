@@ -125,6 +125,57 @@ Tamanho do painel (`core::modal::panel_layout`): o corpo (abaixo da faixa de aba
 margem de 3 colunas e 2 linhas de cada lado, no máximo 100 x 34 células, e no mínimo 2 x 1
 (a TUI desenha "janela pequena" sozinha). O painel fica centrado.
 
+### Coordenadas e DPI
+
+Todo número do modal está em **pixels físicos da janela**, no DPI que o Windows dá a ela
+(`GetDpiForWindow`; o manifesto é per-monitor v2, então a janela e o `WM_SIZE` falam em pixels
+físicos). Só há uma fonte de verdade para o retângulo do painel e o do fundo, e as duas saem da
+mesma função pura de `core/modal.rs`:
+
+* `ChromeMetrics::default().with_padding(p).scaled(dpi)`: faixa, padding, barra etc. escalados do
+  padrão de 96 DPI (arredondamento de `scale`). O padding vem de `[window] padding`, em 96 DPI.
+* a célula: `GetTextMetricsW` da fonte **no DPI atual** (`Renderer::set_dpi` refaz as fontes; a célula
+  de 150 % e de 200 % não é exatamente 1,5 e 2 vezes a de 100 %: a fonte arredonda). O painel usa a
+  célula medida, não uma conta a partir do DPI.
+* `backdrop_rect(w, h, m)` = o corpo: tudo abaixo da faixa (`body_rect`), **padding incluído**. A faixa
+  de abas fica clara (é cromo da janela, não conteúdo); o corpo inteiro escurece, inclusive a margem
+  e as sobras de pixels da grade (`grid_fit`), que não são desenhadas por linhas.
+* `panel_in_client(w, h, m, cw, ch)` = `panel_layout(backdrop_rect(...), cw, ch)`: o painel centrado no
+  fundo. Como o padding é simétrico, centrar no corpo é centrar na área de conteúdo
+  (`content_rect`); o teste `the_panel_stays_inside_the_content_area_at_every_scale` prova isso.
+  Com sobras ímpares, a folga da esquerda pode ser 1 px menor que a da direita, nunca mais.
+
+`modal_panel()` (platform/window/modal.rs) chama `panel_in_client` com o tamanho da superfície, as
+métricas e a célula atuais; `modal_paint` apaga e escurece `backdrop_rect`; `modal_close` apaga o
+mesmo retângulo antes de repintar a grade (ver "Fechamento" abaixo). Não há imagem guardada do corpo
+(“snapshot”): o fundo é refeito do estado vivo das abas a cada abertura, redimensionamento e mudança
+aplicada, então não há origem de snapshot que possa divergir da origem da pintura.
+
+Quando o layout muda: `WM_SIZE` (`on_size` → `modal_relayout`: recalcula o painel, redimensiona o
+`Terminal` e a sessão só se as colunas/linhas mudarem, e invalida a janela inteira); `WM_DPICHANGED`
+(`on_dpi_changed` troca as fontes e métricas e pede o retângulo sugerido; a janela muda de tamanho e o
+`WM_SIZE` seguinte faz o resto). Um `WM_DPICHANGED` que não muda o tamanho da janela também invalida,
+porque `modal_relayout` não depende do tamanho.
+
+**Fechamento (correção de 2026-11-03).** O fundo escurecido fica na memória de trás. Ao fechar, as
+linhas do shell são repintadas (`mark_all_dirty`), mas a margem e as sobras da grade não são
+linhas: antes da correção ficavam escurecidas para sempre (medido sob Wine a 96 DPI: um pixel do
+padding ia de (22,24,29), antes de abrir, para (13,14,16), depois de fechar). `modal_close` agora apaga o fundo antes de
+repintar. `tests/modal_dpi.rs` confere que a janela fechada é igual à de antes de abrir, pixel a
+pixel, e o teste falha sem a correção.
+
+Testes: `core/modal.rs` (centralização em 100/125/150/200 %, painel dentro da área de conteúdo,
+células escaladas sem mistura de unidades, mínimo em janela pequena) e `tests/modal_dpi.rs` (sob
+Wine, pixels da janela via `GetPixel`: faixa intacta, corpo escurecido fora do painel, painel onde o
+log diz e onde `panel_in_client` diz, fechamento sem sombra, redimensionar com o modal aberto).
+`scripts/modal-dpi.sh` roda esse teste com `LogPixels` 96, 144 e 192 (reinicia o wineserver do
+checkout a cada DPI: o Wine só lê `LogPixels` ao subir).
+
+Limite conhecido sob Wine: `ShowWindow(SW_MAXIMIZE)` no Xvfb (sem gerenciador de janelas) não redimensiona
+a janela X: a captura mostra só o retângulo antigo, com ou sem modal. Redimensionar por
+`SetWindowPos` até o tamanho da tela funciona e mostra o painel exatamente onde `panel_layout` manda.
+A maximização real, com a moldura sumida (`WM_NCCALCSIZE`), só se confere no Windows real (W-6.14).
+
 ## 5. Roteamento de entrada com o modal aberto
 
 O modal recebe **todas** as teclas, antes de atalhos, mods e do PTY (`route_key`, gate logo após
@@ -279,8 +330,13 @@ tem ~30 KB de tabelas que o modal não usa de fato), não o `rterm.exe`.
   alternativa (`catch_unwind`) não funciona com `abort`, e a mesma escolha já está nos mods.
 * **ABI**: a versão é conferida no carregamento; mudar a forma de um registro exige subir a versão.
 * **DPI**: o painel é medido em células da fonte atual (`renderer.cell_size`, que já é sensível ao
-  DPI). `WM_DPICHANGED` cai em `on_size` → `modal_relayout`. Não testado com monitor de DPI alto
-  no Windows real.
+  DPI) e sai de `core::modal::panel_in_client` (§ "Coordenadas e DPI"). Sob Wine, `tests/modal_dpi.rs`
+  confere 96, 144 e 192 DPI. Não visto em monitor de DPI alto, nem com `WM_DPICHANGED` real (entre
+  monitores), no Windows real: W-6.14.
+* **Relato de 2026-11-03 (Windows real, alpha.2)**: "ao abrir o modal, o terminal atrás quebra e o
+  painel fica deslocado". Sob Wine o painel cai onde `panel_layout` manda em 96/144/192 DPI, e o
+  bug reproduzido foi a sombra que ficava no padding depois de fechar (corrigido). O deslocamento
+  visto no Windows real não se reproduziu: ver BLOCKED.md.
 * **Foco**: o modal só existe com a janela ativa para o teclado. Se a janela perde o foco, o modal
   fica aberto e não recebe nada; ao voltar, retoma (sem timers durante a espera).
 * **Fundo congelado**: enquanto o modal está aberto, o fundo não reflete a saída do shell, mas
