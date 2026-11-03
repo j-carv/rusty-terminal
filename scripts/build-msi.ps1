@@ -1,11 +1,15 @@
 # Monta o instalador MSI do Rusty no Windows, com WiX Toolset v3 (candle + light). Twin de scripts/build-msi.sh:
 # mesma tabela de versoes, mesmo installer\rusty.wxs, mesmo resultado (ver docs\INSTALL.md, "Instalador MSI").
 #
-# Uso:  scripts\build-msi.ps1 -Version 0.1.0-alpha.1 [-StageDir <pacote>] [-OutFile <saida.msi>]
+# Uso:  scripts\build-msi.ps1 -Version 0.1.0-alpha.1 [-StageDir <pacote>] [-OutFile <saida.msi>] [-LogDir <pasta>] [-v]
 #       scripts\build-msi.ps1 -Version 0.1.0-alpha.1 -ProductVersionOnly
 #
 # Padrao: pacote = target\release-stage\rusty-<versao>-windows-x64 (o que package-release.ps1 monta);
-# saida = dist\rusty-<versao>-windows-x64.msi.
+# saida = dist\rusty-<versao>-windows-x64.msi (tambem aceita -out, o nome do -OutFile).
+# Logs: a saida inteira do candle e do light vai para o console e para <LogDir>\candle.log e <LogDir>\light.log.
+# LogDir padrao = target\msi-smoke, criada antes de qualquer passo do WiX: o CI envia essa pasta como artefato
+# quando o MSI falha (ver .github\workflows\ci.yml). -v (WiX -v) torna o candle e o light verbosos, para o
+# diagnostico de um ICE ou de um erro de compilacao.
 #
 # WiX v3: candle.exe e light.exe do PATH ou de "C:\Program Files (x86)\WiX Toolset v3.*\bin". Se nao houver,
 # instala o WiX Toolset 3 com o Chocolatey (choco install wixtoolset -y, que traz a serie 3.x; o pacote
@@ -17,7 +21,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$StageDir,
-    [string]$OutFile,
+    [Alias('out')][string]$OutFile,
+    [string]$LogDir,
+    [Alias('v')][switch]$WixVerbose,
     [switch]$ProductVersionOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -52,6 +58,10 @@ if ($ProductVersionOnly) {
 }
 
 $Name = "rusty-$Version-windows-x64"
+# A pasta de logs existe antes de qualquer passo do WiX (o CI envia target\msi-smoke como artefato se falhar).
+if (-not $LogDir) { $LogDir = "$root\target\msi-smoke" }
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+$LogDir = (Resolve-Path -LiteralPath $LogDir).ProviderPath
 if (-not $StageDir) { $StageDir = "$root\target\release-stage\$Name" }
 if (-not $OutFile) { $OutFile = "$root\dist\$Name.msi" }
 $pv = Get-ProductVersion $Version
@@ -66,6 +76,24 @@ $refs = @([regex]::Matches($text, 'StageDir\)/([^"]+)') | ForEach-Object { $_.Gr
 foreach ($rel in $refs) {
     $path = Join-Path $StageDir ($rel.Replace('/', '\'))
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Fail "falta no pacote: $rel (ver scripts\package-release.ps1)" }
+}
+
+# Roda candle ou light: a saida inteira vai para o console e para $LogFile (o codigo de saida volta no retorno).
+# ErrorActionPreference fica em Continue so aqui: com Stop, o PowerShell 5.1 trata cada linha que o WiX escreve
+# no stderr como erro e para no meio da compilacao.
+function Invoke-Wix([string]$Exe, [string[]]$ToolArgs, [string]$LogFile) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& $Exe @ToolArgs 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    $lines | ForEach-Object { Write-Host $_ }
+    $utf8 = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
+    [IO.File]::WriteAllLines($LogFile, [string[]]$lines, $utf8)
+    return $code
 }
 
 # WiX v3: PATH, depois a instalacao padrao (a serie 3.x mais nova).
@@ -105,10 +133,16 @@ $candleArgs = @(
     "-dStageDir=$StageDir", "-dRepoRoot=$root", "-dProductVersion=$pv",
     '-out', $obj, $wxs
 )
-& $candle @candleArgs
-if ($LASTEXITCODE -ne 0) { Fail "candle falhou (codigo $LASTEXITCODE)" }
-& $light -nologo -out $OutFile $obj
-if ($LASTEXITCODE -ne 0) { Fail "light falhou (codigo $LASTEXITCODE)" }
+if ($WixVerbose) { $candleArgs = @('-v') + $candleArgs }
+Write-Host "build-msi: candle -> $LogDir\candle.log"
+$code = Invoke-Wix $candle $candleArgs "$LogDir\candle.log"
+if ($code -ne 0) { Fail "candle falhou (codigo $code; log: $LogDir\candle.log)" }
+
+$lightArgs = @('-nologo', '-out', $OutFile, $obj)
+if ($WixVerbose) { $lightArgs = @('-v') + $lightArgs }
+Write-Host "build-msi: light -> $LogDir\light.log"
+$code = Invoke-Wix $light $lightArgs "$LogDir\light.log"
+if ($code -ne 0) { Fail "light falhou (codigo $code; log: $LogDir\light.log)" }
 if (-not (Test-Path -LiteralPath $OutFile -PathType Leaf)) { Fail "o MSI nao foi gerado: $OutFile" }
 Write-Host "build-msi: $OutFile ($((Get-Item -LiteralPath $OutFile).Length) bytes)"
 exit 0

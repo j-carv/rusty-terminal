@@ -12,7 +12,10 @@ Estatica (sempre):
   - cada arquivo cai onde scripts/install.ps1 o colocaria (INSTALL_PATH e a lista de applets);
   - o comando, o icone e o texto do menu de contexto, e o nome do atalho, batem com scripts/install.ps1;
   - a versao do MSI segue a tabela (vetores abaixo, pelo scripts/build-msi.sh --product-version);
-  - nenhum script de build ou de pacote gera GUID.
+  - nenhum script de build ou de pacote gera GUID;
+  - regras do pacote por usuario que o light cobra como ICE (ICE38: KeyPath HKCU em todo componente; ICE64:
+    RemoveFolder em toda pasta de %LOCALAPPDATA%; ICE69: atalho sem [#arquivo]; ICE03: textos de ate 255 caracteres);
+  - build-msi.ps1 grava candle e light em target\msi-smoke, criada antes do WiX.
 
 Dinamica (so com wixl, msiinfo e msiextract do msitools; senao SKIP):
   - monta um pacote de mentira (cada arquivo com o proprio nome no conteudo) em target/msi-check com
@@ -172,6 +175,62 @@ def expected_install(rel, install):
     return install == INSTALL_PATH.get(rel, rel)
 
 
+def directory_parents(root):
+    """Id de cada Directory -> id do pai (None no topo)."""
+    par = {}
+    for d in root.iter(NS + "Directory"):
+        par.setdefault(d.get("Id"), None)
+    for p in root.iter(NS + "Directory"):
+        for c in p.findall(NS + "Directory"):
+            par[c.get("Id")] = p.get("Id")
+    return par
+
+
+def local_app_dirs(root):
+    """Ids das pastas criadas pelo MSI dentro de %LOCALAPPDATA% (tudo abaixo de LocalAppDataFolder, exceto ela)."""
+    par = directory_parents(root)
+
+    def under(did):
+        cur = did
+        while cur is not None:
+            if cur == "LocalAppDataFolder":
+                return True
+            cur = par.get(cur)
+        return False
+
+    return sorted(d for d in par if d != "LocalAppDataFolder" and under(d))
+
+
+def per_user_checks(root):
+    """As regras de pacote por usuario que o light (ICE) cobrou na primeira rodada real (run 41645518227)."""
+    # ICE38: todo Component tem um unico KeyPath, e ele e um valor do registro em HKCU (nunca um arquivo).
+    bad = []
+    for comp in root.iter(NS + "Component"):
+        keys = [c for c in comp if c.get("KeyPath") == "yes"]
+        if not (len(keys) == 1 and keys[0].tag == NS + "RegistryValue" and keys[0].get("Root") == "HKCU"):
+            bad.append(comp.get("Id"))
+    check("ICE38: todo Component tem como KeyPath um valor HKCU (nunca um arquivo)", not bad, str(bad[:5]))
+
+    # ICE64: toda pasta criada dentro de %LOCALAPPDATA% tem um RemoveFolder (no componente que a usa).
+    removed = {r.get("Directory") for r in root.iter(NS + "RemoveFolder")}
+    user_dirs = local_app_dirs(root)
+    missing = [d for d in user_dirs if d not in removed]
+    check("ICE64: toda pasta criada em %LOCALAPPDATA% tem RemoveFolder", not missing, str(missing))
+    rf_ids = [r.get("Id") for r in root.iter(NS + "RemoveFolder")]
+    check("ids: RemoveFolder ids unicos", len(set(rf_ids)) == len(rf_ids))
+
+    # ICE69: o atalho nao referencia um arquivo por [#id] (o arquivo poderia estar em outra feature).
+    targets = [(s.get("Id"), s.get("Target") or "") for s in root.iter(NS + "Shortcut")]
+    check("ICE69: nenhum atalho aponta para [#arquivo] (usa [INSTALLDIR]rterm.exe)",
+          not [i for i, t in targets if "[#" in t], str([i for i, t in targets if "[#" in t]))
+
+    # ICE03: textos de feature e atalho cabem nas colunas do MSI (255 caracteres).
+    long_text = [(e.tag.replace(NS, "") + " " + (e.get("Id") or "") + " " + a)
+                 for e in root.iter() if e.tag in (NS + "Feature", NS + "Shortcut")
+                 for a in ("Title", "Description") if len(e.get(a) or "") > 255]
+    check("ICE03: titulos e descricoes de feature e atalho com ate 255 caracteres", not long_text, str(long_text))
+
+
 def static_checks(root, text):
     product = root.find(NS + "Product")
     check("wxs: XML valido, com Product", product is not None)
@@ -203,6 +262,7 @@ def static_checks(root, text):
     check("ids: File ids unicos", len(set(fids)) == len(fids))
     dids = [d.get("Id") for d in root.iter(NS + "Directory")]
     check("ids: Directory ids unicos", len(set(dids)) == len(dids))
+    per_user_checks(root)
 
     feat = {f.get("Id"): f for f in root.iter(NS + "Feature")}
     needed = ["Main", "SettingsTool", "Prompt", "Utils", "PathEnv", "ContextMenu", "StartMenu", "DesktopShortcut"]
@@ -298,6 +358,13 @@ def static_checks(root, text):
           "100 + k" in sh_b and "200 + k" in sh_b and ".300" in sh_b
           and "100 + $k" in ps_b and "200 + $k" in ps_b and '.300"' in ps_b)
 
+    # build-msi.ps1: a saida do candle e do light vai para target\msi-smoke, e a pasta existe antes do WiX rodar
+    # (o CI envia essa pasta como artefato quando o MSI falha).
+    mk = ps_b.find("New-Item -ItemType Directory -Force -Path $LogDir")
+    check("build-msi.ps1: logs do candle e do light em target\\msi-smoke, criados antes do WiX",
+          "target\\msi-smoke" in ps_b and 0 <= mk < ps_b.find("Find-WixTool 'candle'")
+          and "candle.log" in ps_b and "light.log" in ps_b and "Invoke-Wix $light" in ps_b)
+
     # Nenhum script de build ou de pacote gera GUID.
     for path in (BUILD_SH, BUILD_PS, PKG_SH, PKG_PS):
         check(f"GUID: {os.path.basename(path)} nao gera GUID",
@@ -353,6 +420,11 @@ def dynamic_checks(root, text):
                                       "Software\\Classes\\Drive\\shell\\Rusty", "Software\\Rusty")))
     check("MSI: atalho Rusty no Menu Iniciar (ProgramMenuFolder)",
           any(line.split("\t")[:2] == ["Sc_StartMenu", "ProgramMenuFolder"] for line in (export(outs[0], "Shortcut") or [])))
+    # ICE64 no lado do MSI: uma linha de RemoveFile (sem nome de arquivo) por pasta criada em %LOCALAPPDATA%.
+    rf_dirs = sorted(f[3] for f in (line.split("\t") for line in (export(outs[0], "RemoveFile") or []))
+                     if len(f) >= 4 and f[2] == "")
+    check("MSI: RemoveFile tem uma linha por pasta criada em %LOCALAPPDATA%",
+          rf_dirs == local_app_dirs(ET.fromstring(text.encode("utf-8"))), str(rf_dirs))
 
     # msiextract: a arvore instalada e a esperada, e cada arquivo tem o conteudo da sua origem.
     ext = os.path.join(WORK, "extract")

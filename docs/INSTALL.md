@@ -114,9 +114,23 @@ em `scripts/build-msi.sh` e `scripts/build-msi.ps1`, e `scripts/msi-check.py` co
   `windows-latest` tem o Chocolatey.
 - **Linux** (conferência local): `apt-get install wixl` (msitools) e `scripts/build-msi.sh 0.1.0-alpha.1`. Só valida o que o
   `wixl` aceita: ver a seção "O que foi validado" em `docs/WINDOWS-CHECKLIST.md`.
-- O `wixl` não compila `Environment` (o PATH), `RemoveFile`, nem a condição de feature `ADDTOPATH`. Por isso o
-  `installer/rusty.wxs` tem `<?if $(var.WixlBuild) = 0 ?>` em volta deles: o `wixl` recebe `WixlBuild=1`, e o `candle`,
-  `WixlBuild=0`. O PATH e o `RemoveFile` só existem no MSI do Windows.
+- O `wixl` não compila `Environment` (o PATH), `RemoveFile` (o `uninstall.ps1` antigo), nem a condição de feature
+  `ADDTOPATH`. Por isso o `installer/rusty.wxs` tem `<?if $(var.WixlBuild) = 0 ?>` em volta deles: o `wixl` recebe
+  `WixlBuild=1`, e o `candle`, `WixlBuild=0`. O PATH e o `RemoveFile` só existem no MSI do Windows.
+- **Logs**: `scripts\build-msi.ps1` cria `target\msi-smoke\` antes de chamar o WiX e grava a saída inteira do `candle`
+  e do `light` em `candle.log` e `light.log` (e mostra no console). `-v` liga a saída verbosa do WiX; `-LogDir` troca a
+  pasta. O CI envia `target\msi-smoke` como artefato quando o MSI falha.
+- **Regras do pacote por usuário** (o `light` as cobra como ICE; `scripts/msi-check.py` confere todas):
+  - ICE38: cada `Component` tem como KeyPath um valor do registro em `HKCU\Software\Rusty\Components` (um valor por
+    componente), e não um arquivo. Os arquivos ficam como filhos do componente.
+  - ICE64: cada pasta criada dentro de `%LOCALAPPDATA%` tem um `RemoveFolder` no componente que a usa, para a pasta sumir
+    na desinstalação quando estiver vazia.
+  - ICE69: o atalho aponta para `[INSTALLDIR]rterm.exe`, e não para `[#F_Rterm]`, porque o arquivo está numa feature
+    diferente (`Main`) da do atalho.
+  - ICE03: textos de feature e atalho com até 255 caracteres.
+  - ICE91 (aviso): os arquivos de `%LOCALAPPDATA%` não variam com `ALLUSERS`. É o esperado num pacote por usuário, e o
+    `light` só avisa; não é suprimido.
+  - Nenhum ICE é suprimido com `-sice`. Se um dia for preciso, a supressão vai para o `build-msi.ps1` com o motivo.
 
 ## Instalar (`install.ps1`)
 

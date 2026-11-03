@@ -8,8 +8,13 @@
     StageDir        pasta do pacote, com o layout do zip (target/release-stage/rusty-<versao>-windows-x64)
     RepoRoot        raiz do repositorio (res/rterm-rusted.ico)
     ProductVersion  a.b.c.d, mapeado da versao semver (ver docs/INSTALL.md, "Versao do MSI")
-    WixlBuild       1 no wixl (msitools 0.103), 0 no candle/light. Com 1 ficam de fora RemoveFile, Environment
-                    (PATH) e a condicao ADDTOPATH, que o wixl nao compila; no candle/light entram sempre.
+    WixlBuild       1 no wixl (msitools 0.103), 0 no candle/light. Com 1 ficam de fora RemoveFile (uninstall.ps1 antigo),
+                    Environment (PATH) e a condicao ADDTOPATH, que o wixl nao compila; no candle/light entram sempre.
+
+  Pacote por usuario (ICE38, ICE64, ICE69 do light): cada Component que grava em %LOCALAPPDATA% tem como KeyPath um
+  valor do registro em HKCU (Software\Rusty\Components, um valor por componente), nunca um arquivo; cada pasta criada
+  pelo MSI tem um RemoveFolder (no componente que a usa); o atalho aponta para [INSTALLDIR]rterm.exe, e nao para
+  [#F_Rterm], que estaria em outra feature (ICE69). scripts/msi-check.py confere essas regras.
 
   GUIDs fixos (nao gerar de novo a cada build): UpgradeCode abaixo e um Guid por Component. Componente novo = GUID novo
   (uuidgen, uma vez), escrito aqui e nunca trocado depois. A lista de features e arquivos de docs/INSTALL.md acompanha o
@@ -69,40 +74,59 @@
       </Component>
     </DirectoryRef>
 
+    <DirectoryRef Id="ProgramsLocal">
+      <!-- A pasta Programs\ (so a que o MSI cria: RemoveFolder a remove se ficar vazia; ICE64). -->
+      <Component Id="C_ProgramsDir" Guid="F1012202-034E-4A3A-B3CB-8DFF3B2E25B0">
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_ProgramsDir" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_ProgramsLocal" Directory="ProgramsLocal" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="C_Rterm" Guid="8065A195-52D1-451B-A655-BB3EF158C292">
-        <File Id="F_Rterm" Source="$(var.StageDir)/rterm.exe" KeyPath="yes" />
+        <File Id="F_Rterm" Source="$(var.StageDir)/rterm.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Rterm" Type="integer" Value="1" KeyPath="yes" />
         <RegistryValue Root="HKCU" Key="Software\Rusty" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
         <?if $(var.WixlBuild) = 0 ?>
         <RemoveFile Id="RF_UninstallPs1" Name="uninstall.ps1" On="both" />
         <?endif?>
+        <RemoveFolder Id="RD_InstallDir" Directory="INSTALLDIR" On="uninstall" />
       </Component>
       <Component Id="C_RustyLuau" Guid="74F8D42A-5DBF-4DF1-9E41-EDB9D56F8E98">
-        <File Id="F_RustyLuau" Source="$(var.StageDir)/rusty-luau.dll" KeyPath="yes" />
+        <File Id="F_RustyLuau" Source="$(var.StageDir)/rusty-luau.dll" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyLuau" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_RustyMods" Guid="B6C9AEF0-89C0-4A0C-8868-E8C49282509B">
-        <File Id="F_RustyMods" Source="$(var.StageDir)/rusty_mods.dll" KeyPath="yes" />
+        <File Id="F_RustyMods" Source="$(var.StageDir)/rusty_mods.dll" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyMods" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_RustyUi" Guid="AC62A7F1-E67E-4408-B033-1F2B7526C1A3">
-        <File Id="F_RustyUi" Source="$(var.StageDir)/rusty_ui.dll" KeyPath="yes" />
+        <File Id="F_RustyUi" Source="$(var.StageDir)/rusty_ui.dll" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyUi" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_ReadmePt" Guid="7C422B5F-3E03-40EF-9C49-AEA44597183C">
-        <File Id="F_ReadmePt" Source="$(var.StageDir)/README.md" KeyPath="yes" />
+        <File Id="F_ReadmePt" Source="$(var.StageDir)/README.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_ReadmePt" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_ReadmeEn" Guid="1BE3EEF5-C4FE-4880-8C77-6136EFB7CBB7">
-        <File Id="F_ReadmeEn" Source="$(var.StageDir)/README.en.md" KeyPath="yes" />
+        <File Id="F_ReadmeEn" Source="$(var.StageDir)/README.en.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_ReadmeEn" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_ConfigExample" Guid="444BFA5C-0FDB-4466-B000-3926F7AE4482">
-        <File Id="F_ConfigExample" Source="$(var.StageDir)/config.example.ini" KeyPath="yes" />
+        <File Id="F_ConfigExample" Source="$(var.StageDir)/config.example.ini" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_ConfigExample" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_VersionTxt" Guid="6E12646E-0838-4A63-B5F7-D35B3EBA7108">
-        <File Id="F_VersionTxt" Source="$(var.StageDir)/VERSION.txt" KeyPath="yes" />
+        <File Id="F_VersionTxt" Source="$(var.StageDir)/VERSION.txt" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_VersionTxt" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_RustyConfig" Guid="5723C151-DEBC-4650-A17D-857454DCAA9D">
-        <File Id="F_RustyConfig" Source="$(var.StageDir)/rusty-config.exe" KeyPath="yes" />
+        <File Id="F_RustyConfig" Source="$(var.StageDir)/rusty-config.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyConfig" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_RustyUnix" Guid="6E67441B-05E9-491E-9633-1F8B9FEC5772">
-        <File Id="F_RustyUnix" Name="rusty-unix.ps1" Source="$(var.StageDir)/utils/shell/rusty-unix.ps1" KeyPath="yes" />
+        <File Id="F_RustyUnix" Name="rusty-unix.ps1" Source="$(var.StageDir)/utils/shell/rusty-unix.ps1" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyUnix" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <?if $(var.WixlBuild) = 0 ?>
       <Component Id="C_PathInstall" Guid="630A5032-0DD4-4D9E-9DF9-FEBB118DDE6C">
@@ -114,136 +138,181 @@
 
     <DirectoryRef Id="BINDIR">
       <Component Id="C_RustyPrompt" Guid="7A0E06A0-CF54-4540-A5C9-5E413CE989B0">
-        <File Id="F_RustyPrompt" Source="$(var.StageDir)/rusty-prompt.exe" KeyPath="yes" />
+        <File Id="F_RustyPrompt" Source="$(var.StageDir)/rusty-prompt.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyPrompt" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_BinDir" Directory="BINDIR" On="uninstall" />
       </Component>
       <Component Id="C_UtilsMain" Guid="B30D07F9-D8A9-45BA-A756-1FB6D4294A4E">
-        <File Id="F_UtilsMain" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_UtilsMain" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_UtilsMain" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_basename" Guid="8CADE41D-EACD-4F8D-97BC-6812526537E7">
-        <File Id="F_Util_basename" Name="basename.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_basename" Name="basename.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_basename" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_cat" Guid="C7815DE3-E2AC-42D5-8844-B22A0642B284">
-        <File Id="F_Util_cat" Name="cat.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_cat" Name="cat.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_cat" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_clear" Guid="68882EF4-F1BB-4B39-879E-EEEFA042AD80">
-        <File Id="F_Util_clear" Name="clear.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_clear" Name="clear.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_clear" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_cp" Guid="0EBE47E6-7280-4C96-8662-A778414EA3D3">
-        <File Id="F_Util_cp" Name="cp.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_cp" Name="cp.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_cp" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_cut" Guid="6ABDE40B-0ECB-4BD4-8802-84909A7B4874">
-        <File Id="F_Util_cut" Name="cut.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_cut" Name="cut.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_cut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_date" Guid="9AD16ACF-609F-4B33-8D65-12B298021563">
-        <File Id="F_Util_date" Name="date.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_date" Name="date.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_date" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_df" Guid="87AADF9B-0362-438C-9B84-6C15054F3F72">
-        <File Id="F_Util_df" Name="df.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_df" Name="df.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_df" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_diff" Guid="F5CF610C-71EB-410D-BD72-1F1CE1D1B0A6">
-        <File Id="F_Util_diff" Name="diff.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_diff" Name="diff.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_diff" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_dirname" Guid="FB05CBB6-9A01-4F24-89D7-9845947F6C31">
-        <File Id="F_Util_dirname" Name="dirname.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_dirname" Name="dirname.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_dirname" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_du" Guid="002B3A62-8E2A-4BD0-ABF4-310B8163F122">
-        <File Id="F_Util_du" Name="du.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_du" Name="du.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_du" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_echo" Guid="C0161D57-7498-4BC6-9735-0DF5AE9820D6">
-        <File Id="F_Util_echo" Name="echo.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_echo" Name="echo.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_echo" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_env" Guid="C055C464-4C39-4D3F-BAB5-9A22419900C8">
-        <File Id="F_Util_env" Name="env.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_env" Name="env.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_env" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_false" Guid="3BA30EF2-6A19-4F92-BB08-403E281DA18F">
-        <File Id="F_Util_false" Name="false.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_false" Name="false.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_false" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_find" Guid="B4C7AC59-9864-4A76-B7C1-FCA43B71C231">
-        <File Id="F_Util_find" Name="find.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_find" Name="find.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_find" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_grep" Guid="3D0D6673-1D84-4B17-9114-5BADDE4024CC">
-        <File Id="F_Util_grep" Name="grep.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_grep" Name="grep.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_grep" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_head" Guid="DA641923-1427-4D76-BB25-8E6D4F9B0461">
-        <File Id="F_Util_head" Name="head.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_head" Name="head.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_head" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_less" Guid="0822C147-4822-4AA4-B016-9AE8F10F813D">
-        <File Id="F_Util_less" Name="less.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_less" Name="less.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_less" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_ln" Guid="9095CD8C-E5DD-4F7A-B68A-4F77E8ABED6D">
-        <File Id="F_Util_ln" Name="ln.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_ln" Name="ln.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_ln" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_ls" Guid="DE8A91F8-FF89-416A-BFE9-57496DA39E04">
-        <File Id="F_Util_ls" Name="ls.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_ls" Name="ls.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_ls" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_mkdir" Guid="5E2547FF-04BC-4797-87AA-C43BA0D197C7">
-        <File Id="F_Util_mkdir" Name="mkdir.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_mkdir" Name="mkdir.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_mkdir" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_mv" Guid="E125759F-60D4-4F96-ACBE-8ECDD6E1DBA1">
-        <File Id="F_Util_mv" Name="mv.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_mv" Name="mv.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_mv" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_nl" Guid="372B5F71-CDF6-437C-8339-E9CCA330407E">
-        <File Id="F_Util_nl" Name="nl.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_nl" Name="nl.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_nl" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_pwd" Guid="25D2E59B-A72B-44E7-ABD3-F2031ABE2A17">
-        <File Id="F_Util_pwd" Name="pwd.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_pwd" Name="pwd.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_pwd" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_realpath" Guid="351FDB62-087C-4979-BD95-CC1640408546">
-        <File Id="F_Util_realpath" Name="realpath.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_realpath" Name="realpath.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_realpath" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_rev" Guid="CE249F2A-0287-404F-8A5D-5E136F51E7BA">
-        <File Id="F_Util_rev" Name="rev.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_rev" Name="rev.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_rev" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_rm" Guid="C1C9D237-604D-45A4-98AC-8625F926E5D5">
-        <File Id="F_Util_rm" Name="rm.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_rm" Name="rm.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_rm" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_sed" Guid="7D25CD2D-2A27-4848-A29F-064FCE799359">
-        <File Id="F_Util_sed" Name="sed.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_sed" Name="sed.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_sed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_seq" Guid="673F9130-FF3B-4D56-A199-3C4B6F2E3B56">
-        <File Id="F_Util_seq" Name="seq.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_seq" Name="seq.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_seq" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_sleep" Guid="BAE78E91-DCE9-41A1-95DC-9010B2545139">
-        <File Id="F_Util_sleep" Name="sleep.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_sleep" Name="sleep.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_sleep" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_sort" Guid="67D2CF47-E47F-4774-85E0-069D6C4581AE">
-        <File Id="F_Util_sort" Name="sort.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_sort" Name="sort.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_sort" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_stat" Guid="DEC05D2F-079F-4D26-B6E9-90C867BC0A03">
-        <File Id="F_Util_stat" Name="stat.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_stat" Name="stat.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_stat" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_tail" Guid="5437C382-D557-4830-A80A-E5ECE96856FC">
-        <File Id="F_Util_tail" Name="tail.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_tail" Name="tail.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_tail" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_tee" Guid="D196831E-F4F5-4825-86F6-D9F1240C203F">
-        <File Id="F_Util_tee" Name="tee.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_tee" Name="tee.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_tee" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_touch" Guid="4BFDFEA5-A9C6-4554-832F-00D301BF700E">
-        <File Id="F_Util_touch" Name="touch.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_touch" Name="touch.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_touch" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_tr" Guid="3C0E78F7-FDBF-40A1-B62B-DB88448F2596">
-        <File Id="F_Util_tr" Name="tr.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_tr" Name="tr.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_tr" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_tree" Guid="FC18B5D1-468F-41B0-8E50-786A6CF46D3B">
-        <File Id="F_Util_tree" Name="tree.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_tree" Name="tree.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_tree" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_true" Guid="3A62A9B1-95FF-4A97-A8C3-009E8C21E017">
-        <File Id="F_Util_true" Name="true.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_true" Name="true.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_true" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_uniq" Guid="CE332A8B-2F22-4A75-9582-83BB959434CB">
-        <File Id="F_Util_uniq" Name="uniq.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_uniq" Name="uniq.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_uniq" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_wc" Guid="9D0FDBAD-15E8-44DB-9ADF-2E5B8D57EADA">
-        <File Id="F_Util_wc" Name="wc.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_wc" Name="wc.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_wc" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_which" Guid="3601688A-59CE-436D-ABF8-824063CA533D">
-        <File Id="F_Util_which" Name="which.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_which" Name="which.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_which" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_xargs" Guid="C457A9EE-C1F3-441F-B4EC-3D6B517780EF">
-        <File Id="F_Util_xargs" Name="xargs.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_xargs" Name="xargs.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_xargs" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_Util_yes" Guid="16026C52-AA14-44A0-AABD-984D5CCC2C43">
-        <File Id="F_Util_yes" Name="yes.exe" Source="$(var.StageDir)/rusty-utils.exe" KeyPath="yes" />
+        <File Id="F_Util_yes" Name="yes.exe" Source="$(var.StageDir)/rusty-utils.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Util_yes" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <?if $(var.WixlBuild) = 0 ?>
       <Component Id="C_PathBin" Guid="51C881E3-4CFA-41A0-9611-F679A7FF26AF">
@@ -255,58 +324,72 @@
 
     <DirectoryRef Id="SHELLDIR">
       <Component Id="C_RustyInit" Guid="D09D6250-A7A5-4CA3-AC6A-BC94C2EFFBF9">
-        <File Id="F_RustyInit" Source="$(var.StageDir)/shell/rusty-init.ps1" KeyPath="yes" />
+        <File Id="F_RustyInit" Source="$(var.StageDir)/shell/rusty-init.ps1" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyInit" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_ShellDir" Directory="SHELLDIR" On="uninstall" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="DOCSDIR">
       <Component Id="C_DocInstall" Guid="6C3BAD55-EE2A-44DC-BC59-FF18972A519B">
-        <File Id="F_DocInstall" Source="$(var.StageDir)/docs/INSTALL.md" KeyPath="yes" />
+        <File Id="F_DocInstall" Source="$(var.StageDir)/docs/INSTALL.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocInstall" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_DocsDir" Directory="DOCSDIR" On="uninstall" />
       </Component>
       <Component Id="C_DocModdingPt" Guid="D79C5299-ED5A-4C70-8609-5F74BA85D5E7">
-        <File Id="F_DocModdingPt" Source="$(var.StageDir)/docs/MODDING.md" KeyPath="yes" />
+        <File Id="F_DocModdingPt" Source="$(var.StageDir)/docs/MODDING.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocModdingPt" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_DocModdingEn" Guid="48405A29-DAB7-4513-9AB1-A8FAE4A28D4F">
-        <File Id="F_DocModdingEn" Source="$(var.StageDir)/docs/MODDING.en.md" KeyPath="yes" />
+        <File Id="F_DocModdingEn" Source="$(var.StageDir)/docs/MODDING.en.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocModdingEn" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_DocMods" Guid="99948808-8E19-43A4-BC75-0CDCC0C9590C">
-        <File Id="F_DocMods" Source="$(var.StageDir)/docs/MODS.md" KeyPath="yes" />
+        <File Id="F_DocMods" Source="$(var.StageDir)/docs/MODS.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocMods" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <Component Id="C_DocChecklist" Guid="64853624-0BBF-4EBB-AA91-24B7E2FC8063">
-        <File Id="F_DocChecklist" Source="$(var.StageDir)/docs/WINDOWS-CHECKLIST.md" KeyPath="yes" />
+        <File Id="F_DocChecklist" Source="$(var.StageDir)/docs/WINDOWS-CHECKLIST.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocChecklist" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="MODSTEMPLATEDIR">
       <Component Id="C_DocModsTemplate" Guid="FF3B9BB2-3FD4-4AAA-87EB-5C31963B307F">
-        <File Id="F_DocModsTemplate" Source="$(var.StageDir)/docs/mods-template/README.md" KeyPath="yes" />
+        <File Id="F_DocModsTemplate" Source="$(var.StageDir)/docs/mods-template/README.md" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocModsTemplate" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_ModsTemplateDir" Directory="MODSTEMPLATEDIR" On="uninstall" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="HELLODIR">
       <Component Id="C_HelloInit" Guid="E9283EDC-F212-4978-BB91-94AC4B294957">
-        <File Id="F_HelloInit" Source="$(var.StageDir)/docs/mods-template/hello/init.luau" KeyPath="yes" />
+        <File Id="F_HelloInit" Source="$(var.StageDir)/docs/mods-template/hello/init.luau" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_HelloInit" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="RD_HelloDir" Directory="HELLODIR" On="uninstall" />
       </Component>
       <Component Id="C_HelloMod" Guid="52338E1A-66AA-4FD0-8CEE-3D2F44AE721A">
-        <File Id="F_HelloMod" Source="$(var.StageDir)/docs/mods-template/hello/mod.ini" KeyPath="yes" />
+        <File Id="F_HelloMod" Source="$(var.StageDir)/docs/mods-template/hello/mod.ini" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_HelloMod" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="ProgramMenuFolder">
       <Component Id="C_StartMenu" Guid="D02B6A51-C4B8-4B3B-A127-1EEE69BF1DC1">
-        <Shortcut Id="Sc_StartMenu" Name="Rusty" Description="Rusty terminal" Target="[#F_Rterm]" WorkingDirectory="INSTALLDIR" Icon="RustyIcon" />
+        <Shortcut Id="Sc_StartMenu" Name="Rusty" Description="Rusty terminal" Target="[INSTALLDIR]rterm.exe" WorkingDirectory="INSTALLDIR" Icon="RustyIcon" />
         <RegistryValue Root="HKCU" Key="Software\Rusty" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="DesktopFolder">
       <Component Id="C_Desktop" Guid="88A9F217-B3DE-4A31-8AC7-31B5BFE323C5">
-        <Shortcut Id="Sc_Desktop" Name="Rusty" Description="Rusty terminal" Target="[#F_Rterm]" WorkingDirectory="INSTALLDIR" Icon="RustyIcon" />
+        <Shortcut Id="Sc_Desktop" Name="Rusty" Description="Rusty terminal" Target="[INSTALLDIR]rterm.exe" WorkingDirectory="INSTALLDIR" Icon="RustyIcon" />
         <RegistryValue Root="HKCU" Key="Software\Rusty" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
 
     <Feature Id="Main" Title="Rusty" Description="O terminal (rterm.exe), o modal de configuracao (rusty_ui.dll), o motor e o host dos mods, a documentacao e o exemplo de mod desabilitado." Level="1" Absent="disallow" AllowAdvertise="no">
+      <ComponentRef Id="C_ProgramsDir" />
       <ComponentRef Id="C_Rterm" />
       <ComponentRef Id="C_RustyLuau" />
       <ComponentRef Id="C_RustyMods" />
@@ -324,7 +407,7 @@
       <ComponentRef Id="C_HelloInit" />
       <ComponentRef Id="C_HelloMod" />
     </Feature>
-    <Feature Id="SettingsTool" Title="Configuracao em janela propria (rusty-config)" Description="rusty-config.exe, a configuracao em janela propria. Nao e o caminho principal: o Ctrl+, abre o modal dentro do terminal (rusty_ui.dll, na feature Main). Fica como alternativa e como fallback se o modal nao abrir. Para nao instalar: REMOVE=SettingsTool (ver docs/INSTALL.md)." Level="1" AllowAdvertise="no">
+    <Feature Id="SettingsTool" Title="Configuracao em janela propria (rusty-config)" Description="rusty-config.exe, a configuracao em janela propria. Nao e o caminho principal (o Ctrl+, abre o modal, rusty_ui.dll, na feature Main). Alternativa e fallback. Para nao instalar: REMOVE=SettingsTool (ver docs/INSTALL.md)." Level="1" AllowAdvertise="no">
       <ComponentRef Id="C_RustyConfig" />
     </Feature>
     <Feature Id="Prompt" Title="Prompt do PowerShell" Description="rusty-prompt.exe e shell\rusty-init.ps1 (ver docs/PROMPT.md)." Level="1" AllowAdvertise="no">
