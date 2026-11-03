@@ -268,6 +268,12 @@ fn load_config(
 fn run_window(config: &Config, options: Options) {
     if let Err(e) = window::run(config, &options) {
         eprintln!("rterm: {e}");
+        // A release build is the GUI subsystem: nothing shows stderr, so the user gets a box. Startup
+        // fails here when the pseudo console (ConPTY, Windows 10 1809+) cannot be created.
+        let text = format!(
+            "O Rusty não conseguiu abrir o terminal: {e}\n\nO Rusty precisa do ConPTY (Windows 10 1809 ou mais novo, ou Windows 11)."
+        );
+        rterm::sys::diag::error_box(&text, "Rusty");
         std::process::exit(1);
     }
 }

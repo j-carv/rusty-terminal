@@ -31,7 +31,20 @@
     <?if $(var.WixlBuild) = 1 ?>
     <MediaTemplate EmbedCab="yes" />
     <?endif?>
-    <Condition Message="O Rusty exige Windows 10 1809 ou mais novo (ConPTY).">Installed OR WindowsBuild &gt;= 17763</Condition>
+    <!-- Versao do Windows: o build real vem do registro (CurrentBuildNumber). WindowsBuild do Windows Installer nao serve:
+         um msiexec sem manifesto de compatibilidade relata VersionNT 603 (Windows 8.1) no runner, e a condicao antiga
+         barrava o Windows 10 e 11 (CI, run 41662689045: LaunchConditions, Return value 3). Se a busca nao achar o valor
+         (WINBUILD vazio), a condicao passa; o rterm mostra o erro do ConPTY. O wixl nao compila RegistrySearch: no wixl
+         a condicao e VersionNT >= 603, so para a conferencia local. -->
+    <?if $(var.WixlBuild) = 0 ?>
+    <Property Id="WINBUILD" Secure="yes">
+      <RegistrySearch Id="RS_WinBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="O Rusty exige Windows 10 1809 ou mais novo (ConPTY).">Installed OR NOT WINBUILD OR WINBUILD &gt;= 17763</Condition>
+    <?endif?>
+    <?if $(var.WixlBuild) = 1 ?>
+    <Condition Message="O Rusty exige Windows 10 1809 ou mais novo (ConPTY).">Installed OR VersionNT &gt;= 603</Condition>
+    <?endif?>
     <Property Id="MSIINSTALLPERUSER" Secure="yes" Value="1" />
     <Property Id="ARPPRODUCTICON" Value="RustyIcon" />
     <Property Id="ARPNOMODIFY" Value="1" />

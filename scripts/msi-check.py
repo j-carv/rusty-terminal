@@ -16,7 +16,8 @@ Estatica (sempre):
   - regras do pacote por usuario que o light cobra como ICE (ICE38: KeyPath HKCU em todo componente; ICE64:
     RemoveFolder em toda pasta de %LOCALAPPDATA%; ICE69: atalho sem [#arquivo]; ICE03: textos de ate 255 caracteres);
   - build-msi.ps1 grava candle e light em target\msi-smoke, criada antes do WiX;
-  - toda propriedade numa Condition esta em <Property> ou e embutida; a LaunchCondition so usa embutidas.
+  - toda propriedade numa Condition esta em <Property> ou e embutida; a LaunchCondition so usa embutidas e a
+    propriedade da RegistrySearch do build do Windows (WINBUILD, lida de CurrentBuildNumber).
 
 Dinamica (so com wixl, msiinfo e msiextract do msitools; senao SKIP):
   - monta um pacote de mentira (cada arquivo com o proprio nome no conteudo) em target/msi-check com
@@ -243,10 +244,14 @@ def condition_props(cond):
     return {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", bare) if t not in CONDITION_KEYWORDS}
 
 
-def condition_checks(product):
+def condition_checks(product, text):
     """Uma propriedade numa Condition que nao esta em <Property> nem e embutida vale vazio em silencio: pega o erro
-    (uma condicao que nunca fica verdadeira) antes do light. A LaunchCondition so pode usar as embutidas."""
-    defined = {p.get("Id") for p in product.iter(NS + "Property")}
+    (uma condicao que nunca fica verdadeira) antes do light. A LaunchCondition so pode usar as embutidas e as
+    propriedades que uma RegistrySearch preenche (WINBUILD: o build real, lido do registro)."""
+    props = list(product.iter(NS + "Property"))
+    defined = {p.get("Id") for p in props}
+    searches = [(p.get("Id"), s) for p in props for s in p.findall(NS + "RegistrySearch")]
+    searched = {pid for pid, _ in searches}
     used = set()
     for c in product.iter(NS + "Condition"):
         used |= condition_props(c.text or "")
@@ -256,9 +261,19 @@ def condition_checks(product):
     launch_props = set()
     for c in launch:
         launch_props |= condition_props(c.text or "")
-    check("LaunchCondition: existe, com Message, e so usa propriedades embutidas",
-          bool(launch) and all(c.get("Message") for c in launch) and launch_props <= BUILTIN_PROPS,
-          str(sorted(launch_props - BUILTIN_PROPS)))
+    check("LaunchCondition: existe, com Message, e so usa embutidas ou propriedades de RegistrySearch",
+          bool(launch) and all(c.get("Message") for c in launch) and launch_props <= BUILTIN_PROPS | searched,
+          str(sorted(launch_props - BUILTIN_PROPS - searched)))
+    # WINBUILD tem de ler o build real (CurrentBuildNumber em HKLM\...\CurrentVersion, REG_SZ, Type raw); o WindowsBuild
+    # do Windows Installer nao serve no runner (msiexec sem manifesto de compatibilidade).
+    check("RegistrySearch: a versao do Windows vem de HKLM ...\\CurrentVersion\\CurrentBuildNumber (raw)",
+          any(s.get("Root") == "HKLM" and s.get("Name") == "CurrentBuildNumber"
+              and s.get("Key", "").endswith("Windows NT\\CurrentVersion") and s.get("Type") == "raw"
+              for _, s in searches),
+          str([(pid, s.attrib) for pid, s in searches]))
+    # A condicao do candle (WixlBuild=0) e a que vai para o release; o texto exato fica conferido aqui.
+    check("LaunchCondition (candle): Installed OR NOT WINBUILD OR WINBUILD >= 17763",
+          "Installed OR NOT WINBUILD OR WINBUILD &gt;= 17763" in text)
 
 
 def static_checks(root, text):
@@ -275,10 +290,12 @@ def static_checks(root, text):
     check("wxs: sem a propriedade ALLUSERS (instalacao por usuario)", 'Id="ALLUSERS"' not in text)
     props = {p.get("Id"): p.get("Value") for p in product.findall(NS + "Property")}
     check("wxs: MSIINSTALLPERUSER=1", props.get("MSIINSTALLPERUSER") == "1")
-    condition_checks(product)
+    condition_checks(product, text)
     mu = product.find(NS + "MajorUpgrade")
     check("wxs: MajorUpgrade com DowngradeErrorMessage", mu is not None and bool(mu.get("DowngradeErrorMessage")))
-    check("wxs: nenhum Root=\"HKLM\" (tudo em HKCU)", 'Root="HKLM"' not in text)
+    # Escrita so em HKCU (a RegistrySearch do build do Windows le HKLM, e so le).
+    check("wxs: nenhum RegistryValue grava em HKLM (escrita so em HKCU)",
+          not any(r.get("Root") == "HKLM" for r in root.iter(NS + "RegistryValue")))
     check("wxs: nenhum Guid=\"*\" (GUIDs fixos)", 'Guid="*"' not in text)
 
     comps = list(root.iter(NS + "Component"))
@@ -443,7 +460,10 @@ def dynamic_checks(root, text):
     desk = [r for r in feat_rows if r and r[0] == "DesktopShortcut"]
     check("MSI: feature DesktopShortcut com Level 0", bool(desk) and desk[0][5] == "0")
     lc = "\n".join(export(outs[0], "LaunchCondition") or [])
-    check("MSI: condicao de Windows 10 1809 (WindowsBuild >= 17763)", "WindowsBuild >= 17763" in lc)
+    # O wixl nao compila a RegistrySearch: a condicao dele e a de VersionNT (ver rusty.wxs); a do candle e checada
+    # no texto do .wxs (condition_checks).
+    check("MSI (wixl): condicao de Windows (VersionNT >= 603; o candle usa o build do registro)", "VersionNT >= 603" in lc,
+          lc)
     reg_keys = {line.split("\t")[2] for line in (export(outs[0], "Registry") or [])}
     check("MSI: chaves HKCU do menu de contexto (3) e Software\\Rusty",
           all(k in reg_keys for k in ("Software\\Classes\\Directory\\shell\\Rusty",

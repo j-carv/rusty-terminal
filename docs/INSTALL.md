@@ -117,6 +117,12 @@ em `scripts/build-msi.sh` e `scripts/build-msi.ps1`, e `scripts/msi-check.py` co
 - O `wixl` não compila `Environment` (o PATH), `RemoveFile` (o `uninstall.ps1` antigo), nem a condição de feature
   `ADDTOPATH`. Por isso o `installer/rusty.wxs` tem `<?if $(var.WixlBuild) = 0 ?>` em volta deles: o `wixl` recebe
   `WixlBuild=1`, e o `candle`, `WixlBuild=0`. O PATH e o `RemoveFile` só existem no MSI do Windows.
+- **Versão mínima do Windows**: o MSI do Windows só instala no Windows 10 1809 ou mais novo (ConPTY). A condição
+  (`LaunchCondition`) usa `WINBUILD`, uma `RegistrySearch` do `CurrentBuildNumber` em `HKLM\SOFTWARE\Microsoft\Windows
+  NT\CurrentVersion`, e não o `WindowsBuild` do Windows Installer: o `msiexec` sem manifesto de compatibilidade relata
+  versões antigas (`VersionNT` 603), e a condição antiga barrava o Windows 10 e 11 no runner. A condição do candle é
+  `Installed OR NOT WINBUILD OR WINBUILD >= 17763`: se a busca não achar o valor, a instalação segue e o `rterm` mostra
+  o erro do ConPTY numa caixa de mensagem. O `wixl` não compila a `RegistrySearch`; a condição dele é `VersionNT >= 603`.
 - **Logs**: `scripts\build-msi.ps1` cria `target\msi-smoke\` antes de chamar o WiX e grava a saída inteira do `candle`
   e do `light` em `candle.log` e `light.log` (e mostra no console). `-v` liga a saída verbosa do WiX; `-LogDir` troca a
   pasta. O CI envia `target\msi-smoke` como artefato quando o MSI falha.
