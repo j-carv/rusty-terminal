@@ -142,6 +142,29 @@ Modelo:
 - Causa: o teste previa o número de painéis por uma janela fixa de 80 ms; sob carga, a linha `pane split` chega atrasada e a conta fica um painel abaixo. O app estava certo (ver PROGRESS.md, "Teste de abas e splits em laço").
 - Não é regressão: o mesmo sintoma aparece em d415df6 e em 32050f1. Corrigido no teste (sem enfraquecer asserções).
 
+## [CI real 2] 9 alvos de `cargo test` falham so no Windows real (sem log; nao reproduzidos sob Wine)
+- Data: 2026-11-03
+- O que foi tentado: run `41662689045` (commit 67ffb0d, job `126009744104`, `windows-verify`): o passo `test` falhou com 12 alvos
+  (`-p rterm --lib`, `--bin rusty-config`, `--test fallback_render golden modal_dll mods_window pty_conpty pty_headless spawn_cwd
+  stress_window window`, `-p rusty-utils --test windows`). O artefato `verify-logs-windows` (id 13243824646) nao foi baixado daqui;
+  so o resumo do cargo esta no log do job.
+  Reproducao: clone com `core.autocrlf=true` (fixtures em CRLF, como no runner) e `cargo test --workspace --no-fail-fast --target
+  x86_64-pc-windows-gnu` sob Wine 9 + Xvfb. Falharam **so** `golden`, `modal_dll` e `rusty-config` (bin): comparacao byte a byte de
+  `.out`/`.expected`. Correcao: `.gitattributes` com `eol=lf` e o teste `golden::fixtures_have_lf_line_endings`. Os outros 9 passaram
+  sob Wine com CRLF.
+- Erro (saida relevante): nao disponivel para os 9. Ver a nota de cada um abaixo.
+- Hipotese, por alvo (nada foi alterado nele):
+  - `lib`: no run 41531726818 falhavam `platform::render::chrome::search::tests::a_selection_and_the_caret_follow_the_text` e
+    `platform::render::mark_tests::a_wide_character_under_a_match_is_tinted_whole`. Sao comparacoes de **pixel exato** (cor de selecao,
+    cor do caret) com GDI: o antialiasing/ClearType do Windows real pode diferir do Wine. Nao afrouxar: precisa do log.
+  - `pty_conpty`, `pty_headless`, `spawn_cwd`, `window`, `stress_window`: primeira execucao em ConPTY e desktop reais. Podem ser bug do
+    produto ou premissa do teste (cwd/PATH impressos pelo cmd, tempo de inicio do ConPTY, `ping` com saida em linhas com `\r`).
+    Se o log mostrar um bug claro, registrar aqui com a reproducao exata.
+  - `mods_window`, `fallback_render`, `utils --test windows`: sem hipotese verificada.
+- Proximo passo: o job `windows-verify` agora define `VERIFY_RERUN_FAILED=1`. O log do job traz `DIAG|` (linhas de causa),
+  `FAILED TEST|` (nomes) e `RERUN` (cada alvo rodado de novo com `--test-threads=1`, ate 120 linhas por alvo). Ver
+  `docs/WINDOWS-CHECKLIST.md`, "Como ler o proximo run".
+
 ## [CI real] fallback_render no Windows de verdade: 3 testes fora do bloco bloqueante (premissas so valem sob Wine)
 - Data: 2026-11-02
 - O que foi tentado: primeiro CI em Windows real (run 41531726818, commit 9a3612d, job "Windows (release gnu e testes portaveis)",

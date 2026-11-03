@@ -1257,6 +1257,23 @@ Host Rust dos mods (`src/platform/mods/`), ainda sem ligação com a janela (fas
 - **Testes do núcleo.** `cargo test --lib core::mods`: 117 (eram 93).
 - **Gate.** `CHECK_DISPLAY=76 scripts/verify.sh` verde (`VERIFY: PASS`).
 
+## Segundo CI em Windows real e diagnostico do gate (2026-11-03)
+
+- **Run `41662689045` (commit 67ffb0d):** `verify.ps1` no Windows real. PASS: build-release, build-luau, clippy, fmt, check-deps,
+  check-size, install-check, luau-engine, check-core-purity. FAIL: `test` (12 alvos), `check-ram` (16 388 KB absolutos contra
+  10 240; medicao real, limite intacto), `msi-check` (PowerShell chama `bash` = launcher do WSL sem distribuicao). Detalhes em
+  `docs/WINDOWS-CHECKLIST.md` e `BLOCKED.md` ("CI real 2").
+- **Fim de linha:** `.gitattributes` com `* text=auto eol=lf` (binarios marcados, `*.reg` e os dois demos com CRLF de proposito
+  em `-text`, `*.cmd`/`*.bat` em CRLF). Sem isto, `core.autocrlf=true` do runner grava CRLF nos `.out` e 3 alvos falham
+  (`golden`, `modal_dll`, `rusty-config`), o que foi reproduzido sob Wine com um clone em CRLF. Teste novo
+  `golden::fixtures_have_lf_line_endings` diz o arquivo exato se o checkout voltar a ter CRLF.
+- **Diagnostico no log do CI:** `scripts/lib.ps1` (`Invoke-Step`) mostra, numa falha, as ultimas 60 linhas, as linhas de causa
+  (`DIAG| `, ate 250) e os nomes dos testes que falharam (`FAILED TEST| `). Com `VERIFY_RERUN_FAILED=1` (ligado no job
+  `windows-verify`), `verify.ps1` roda de novo cada alvo que falhou com `--test-threads=1` e imprime ate 120 linhas por alvo.
+  O veredito nao muda. `scripts/check-ps1-parity` segue verde (o `verify.sh` nao mudou).
+- **Ainda sem causa:** 9 dos 12 alvos passam sob Wine com CRLF; sao os de ConPTY, janela, pixel exato e `utils --test windows`.
+  Precisam do log do proximo run.
+
 ## Teste de abas e splits em laço (`stress_window`): falha intermitente, corrigida no teste
 
 - **Sintoma:** `opening_and_closing_tabs_and_splits_in_a_loop_releases_everything` falhava (`no log line with "tab closed: count=1"`, `tests/stress_window.rs`) de forma intermitente sob Wine 9 + Xvfb, também rodando sozinho.

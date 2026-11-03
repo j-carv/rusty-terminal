@@ -1,2 +1,26 @@
-# regedit wants CRLF in .reg files (scripts/install-check.py checks the exact bytes).
+# Fins de linha. O repositorio guarda LF em todo arquivo de texto e o checkout entrega LF em qualquer
+# sistema. Sem isto, um checkout no Windows com core.autocrlf=true (o padrao do Git for Windows e do
+# runner windows-latest) grava CRLF em todo arquivo: os goldens de tests/golden*/ (*.out) e
+# config.example.ini deixam de bater byte a byte com o que o programa gera. Ver BLOCKED.md / WINDOWS-CHECKLIST.md
+* text=auto eol=lf
+
+# Binarios: nunca convertidos nem diferenciados (PNG, ICO, BMP e os pacotes de instalacao).
+*.png binary
+*.ico binary
+*.bmp binary
+*.exe binary
+*.dll binary
+*.zip binary
+*.msi binary
+*.wixobj binary
+
+# .reg precisa de CRLF (regedit); scripts/install-check.py confere os bytes exatos.
 *.reg -text
+
+# Batch: o cmd.exe precisa de CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Demos que mandam CRLF de proposito para o terminal (scripts/demo/gen.sh gera assim): bytes exatos.
+scripts/demo/colors.txt -text
+scripts/demo/tui.txt -text
