@@ -58,7 +58,7 @@ fn hls(h: u32, l: u32, s: u32) -> u32 {
         4 => (x, 0.0, c),
         _ => (c, 0.0, x),
     };
-    let byte = |v: f32| ((v + m) * 255.0 + 0.5).clamp(0.0, 255.0) as u32;
+    let byte = |v: f32| crate::core::clamp_to((v + m) * 255.0 + 0.5, 0.0, 255.0) as u32;
     byte(r) << 16 | byte(g) << 8 | byte(b)
 }
 

@@ -21,3 +21,16 @@ pub mod snapshot;
 pub mod style;
 pub mod vt;
 pub mod width;
+
+/// `clamp` for floats and other `PartialOrd` values, without its `min <= max` assertion. That
+/// assertion formats both bounds, and for `f32` the formatting alone costs ~30 KB of `.exe`.
+/// Same results as `clamp` when `lo <= hi`, including NaN passing through unchanged.
+pub fn clamp_to<T: PartialOrd + Copy>(x: T, lo: T, hi: T) -> T {
+    if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    }
+}

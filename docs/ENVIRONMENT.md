@@ -108,6 +108,39 @@ Como medir o tamanho por contribuinte: `CARGO_PROFILE_RELEASE_STRIP=none CARGO_T
 x86_64-pc-windows-gnu -p rterm --bin rterm`, depois `x86_64-w64-mingw32-nm -C -S --size-sort` e `objdump -h`; para achar código inlinado em
 muitos lugares, `objdump -d -C` e contar os alvos de `call` (foi assim que o `GetProcessHeap`/`HeapFree` apareceu 1171 vezes).
 
+**Passe de tamanho C (mods, fase 2a): meta não atingida.** O `rterm.exe` com os mods estava em 1 036 288 bytes (3f53c70), 12 KB do limite
+duro. Meta do pedido: 960 000 (estendida 940 000), sem tirar funcionalidade e sem perder mais de 3% de vazão. **Ficou em 1 017 856**
+(−18 432, −1,8%), que é o estado de `c1aa6d4`. O resto foi medido e revertido porque custava vazão:
+
+| Etapa | `rterm.exe` (bytes) | Vazão (melhor de 5, duas rodadas; base 3f53c70) | Decisão |
+| --- | --- | --- | --- |
+| base 3f53c70 | 1 036 288 | a 171,5 · b 92,2 · c 109,0 · d 157,4 · e 164,8 MB/s | |
+| `c1aa6d4`: `core::clamp_to` no lugar de `f32::clamp` (**estado final**) | 1 017 856 | melhor de 2 rodadas contra o melhor de 6 do base: a −1,2%, b +0,9%, c +0,2%, d +0,5%, e −0,6% | **mantido** |
+| `6505b13`: tabelas de largura com um `u32` por faixa | 1 013 248 | d 146 a 149 (−6%) com instruções iguais (callgrind 609,04 M nos dois) | revertido (`b0b7aa6`) |
+| `6505b13`: `placements_on` por inserção (sem `sort_by_key`) | 1 011 712 (com as tabelas) | b 83 a 90 (−5%) | revertido (`fb45978`) |
+
+Por que `f32::clamp` pesava: a asserção `min <= max` formata os limites com `{:?}`, e isso traz o Grisu/Dragon inteiro
+(POW5TO256 e cia., ~30 KB). Agora `core::clamp_to` faz a mesma comparação (NaN passa como em `clamp`), sem a asserção.
+
+Medido e descartado (o que o próximo engenheiro não precisa repetir):
+- **`opt-level = "z"`**: 919 552 bytes (−98 KB), mas vazão a 148 (a), 73 (b), 67 (c), 128 (d), 121 (e) MB/s, −13% a −38%. Callgrind:
+  +24% de instruções. O custo está em `Vec::push`, `Vec::reserve`, `Index`, `RangeInclusive::next`, `Color::eq`/`hash`, que o `z` não
+  inlina e que não dá para anotar (são da std). Não serve.
+- **Tirar o backtrace da std** (gimli, addr2line, rustc_demangle, ~120 KB de símbolos): o `default_hook` está inlinado em
+  `panic_with_hook`, e `--wrap` só age sobre referências indefinidas. Sem `build-std` (nightly) não há corte limpo.
+- **Módulo de mods em uma DLL Rust** (ou no `rusty-luau.dll` por ABI): tira o código do `.exe`, mas não diminui o produto (a DLL
+  carrega outra cópia da std) e a alternativa em C++ fere a regra de Rust. Não feito.
+- **lld / ICF**: o driver `x86_64-w64-mingw32-gcc` aqui não aceita `-fuse-ld=lld` nem `--ld-path`, e o `ld` do mingw não tem `--icf`.
+- **`-C llvm-args=-align-all-functions=0`**: nenhuma mudança de tamanho.
+- **`#[inline(always)]` -> `#[inline]` no núcleo**: −1 KB, não mantido.
+- **Ícones**: os quadros de 256 px têm 9 807 e 5 357 cores (paleta de 8 bits não cabe); os dois `.ico` são usados (o `forged` nas abas).
+- **Tamanho de dados no `nm -S`**: no PE o tamanho de símbolos de dados é a distância até o próximo símbolo; as tabelas de Unicode e
+  de largura pareciam ~10 a 20 KB e são bem menores. Medir pela `objdump -h` e pela diferença de tamanho do `.exe`.
+
+O que sobra (estimativa, não medida): `Parser::assignment` (chaves de configuração, ~12,7 KB), `Host::enable` (manifesto dos mods
+inlinado, ~18,6 KB), `Grid::snapshot` (formato de golden, ~11 KB), `window::run` (~18 KB). Cortar ~6 desses, de 5 a 10 KB cada, é o caminho
+para 960 000 sem mexer em opt-level nem em backtrace.
+
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
 `target/`) e roda também `cargo fmt --check`. Logs por passo em `target/verify-logs/`.

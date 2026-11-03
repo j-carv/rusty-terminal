@@ -172,11 +172,11 @@ fn line_coverage(a: (f32, f32), b: (f32, f32), thickness: f32, (px, py): (f32, f
     let t = if len2 == 0.0 {
         0.0
     } else {
-        (((px - a.0) * dx + (py - a.1) * dy) / len2).clamp(0.0, 1.0)
+        crate::core::clamp_to(((px - a.0) * dx + (py - a.1) * dy) / len2, 0.0, 1.0)
     };
     let (cx, cy) = (a.0 + t * dx, a.1 + t * dy);
     let dist = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
-    (thickness / 2.0 + 0.5 - dist).clamp(0.0, 1.0)
+    crate::core::clamp_to(thickness / 2.0 + 0.5 - dist, 0.0, 1.0)
 }
 
 // ------------------------------------------------------------------------- fonts ---
