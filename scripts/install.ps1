@@ -9,6 +9,8 @@
       of uninstall.ps1
     - Explorer context menu "Open in Rusty" on folders, folder background and drives
       (HKCU\Software\Classes\{Directory,Directory\Background,Drive}\shell\Rusty)
+    - HKCU\Software\Rusty\InstallDir: the install folder with a trailing backslash, the form the MSI
+      writes (installer\rusty.wxs). uninstall.ps1 removes it.
     - Start Menu shortcut "Rusty.lnk" (and Desktop with -Desktop)
     - the Unix commands: bin\rusty-utils.exe plus a hard link (copy as fallback) per command
       (ls.exe, grep.exe, ...) and rusty-unix.ps1, the PowerShell alias override script
@@ -121,6 +123,10 @@ $LnkDescription = 'Rusty terminal'
 # Icon groups embedded in rterm.exe (resource order): 0 = rusted, 1 = forged.
 $IconIndexRusted = 0
 $IconIndexForged = 1
+
+# The MSI's key (installer\rusty.wxs). Same values in uninstall.ps1.
+$RustyRegKey = 'Software\Rusty'
+$InstallDirValueName = 'InstallDir'
 
 # ----------------------------------------------------------------------------------------------
 # Helpers
@@ -374,6 +380,21 @@ function Install-Mods {
     Write-Step "Mod example, disabled (add 'hello' to [mods] enabled in rusty.conf): $target"
 }
 
+# ---- registry: HKCU\Software\Rusty\InstallDir ------------------------------------------------
+
+# Writes the install folder the way the MSI does: with a trailing backslash (Windows Installer
+# stores [INSTALLDIR] that way), so scripts\msi-smoke.ps1 and scripts\install-check.py read both alike.
+function Set-InstallDirValue([string]$Dir) {
+    $full = [System.IO.Path]::GetFullPath($Dir)
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($RustyRegKey)
+    try {
+        $key.SetValue($InstallDirValueName, $full.TrimEnd('\') + '\')
+    } finally {
+        $key.Close()
+    }
+    Write-Step "Registry: HKCU\$RustyRegKey\$InstallDirValueName"
+}
+
 # ---- user PATH -------------------------------------------------------------------------------
 
 function Get-UserPathRaw {
@@ -569,6 +590,7 @@ Write-Host "Installing Rusty to $InstallDir"
 New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Exe $src $dest
 Write-Step "Copied: $dest"
+Set-InstallDirValue $InstallDir
 
 $configSrc = Find-Binary 'rusty-config.exe' $ConfigSource
 if ($configSrc) {

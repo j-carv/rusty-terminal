@@ -125,7 +125,12 @@ Check 'Menu Iniciar: Rusty.lnk' (Test-Path -LiteralPath $startLnk -PathType Leaf
 Check 'Area de Trabalho: sem atalho (feature desligada por padrao)' (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk')))
 Check 'PATH do usuario: pasta de instalacao' (Test-OnPath $dir)
 Check 'PATH do usuario: bin' (Test-OnPath (Join-Path $dir 'bin'))
-Check 'HKCU\Software\Rusty: InstallDir' ((Get-ItemProperty -Path 'HKCU:\Software\Rusty' -Name InstallDir -ErrorAction SilentlyContinue).InstallDir -eq $dir) "$dir"
+# Convencao (installer/rusty.wxs e scripts/install.ps1): o valor e a pasta de instalacao como o Windows Installer
+# escreve [INSTALLDIR], com a barra final (C:\...\Rusty\). A comparacao ignora a barra final e a caixa; valor
+# ausente ou apontando para outra pasta continua falhando.
+$regItem = Get-ItemProperty -Path 'HKCU:\Software\Rusty' -Name InstallDir -ErrorAction SilentlyContinue
+$regInstallDir = if ($regItem) { [string]$regItem.InstallDir } else { '' }
+Check 'HKCU\Software\Rusty: InstallDir' ($regInstallDir -ne '' -and $regInstallDir.TrimEnd('\') -ieq $dir.TrimEnd('\')) "valor '$regInstallDir', esperado '$dir'"
 
 # ---- os programas rodam
 $rterm = Join-Path $dir 'rterm.exe'

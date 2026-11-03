@@ -3,7 +3,8 @@
   Removes everything scripts\install.ps1 created for the current user. No admin rights, no COM.
 
 .DESCRIPTION
-  Removes the Explorer context menu keys, the Start Menu and Desktop shortcuts, the install
+  Removes the Explorer context menu keys, the HKCU\Software\Rusty\InstallDir value (and the key, if
+  nothing is left in it), the Start Menu and Desktop shortcuts, the install
   folder's PATH entries, the rusty-prompt block from the PowerShell profiles, and the files
   copied to the install folder (bin\, shell\, rterm.exe, rusty-config.exe, rusty-luau.dll; the
   folder itself only if it ends up empty). Safe to run when nothing is installed or when run twice.
@@ -35,6 +36,10 @@ $MenuSubKeys = @(
 )
 
 # Same values as install.ps1.
+$RustyRegKey = 'Software\Rusty'
+$InstallDirValueName = 'InstallDir'
+
+# Same values as install.ps1.
 $LuauExeName = 'rusty-luau.dll'
 $ModsDllName = 'rusty_mods.dll'
 $UiDllName = 'rusty_ui.dll'
@@ -57,6 +62,26 @@ function Remove-ContextMenu {
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($path, $false)
     }
     Write-Step 'Context menu removed'
+}
+
+# Removes InstallDir when it names the folder being removed (install.ps1 writes it, with a trailing
+# backslash), then HKCU\Software\Rusty when nothing is left in it. Another folder's value is kept.
+function Remove-InstallDirValue([string]$Dir) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($RustyRegKey, $true)
+    if (-not $key) { return }
+    try {
+        $value = [string]$key.GetValue($InstallDirValueName, '')
+        if ($value -ne '' -and $value.TrimEnd('\') -ieq [System.IO.Path]::GetFullPath($Dir).TrimEnd('\')) {
+            $key.DeleteValue($InstallDirValueName)
+            Write-Step "Registry: HKCU\$RustyRegKey\$InstallDirValueName removed"
+        }
+        $empty = ($key.ValueCount -eq 0) -and ($key.SubKeyCount -eq 0)
+    } finally {
+        $key.Close()
+    }
+    if ($empty) {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($RustyRegKey, $false)
+    }
 }
 
 function Remove-Shortcut([string]$Path) {
@@ -199,6 +224,7 @@ function Remove-InstallFiles([string]$Dir) {
 
 Write-Host 'Removing Rusty'
 Remove-ContextMenu
+Remove-InstallDirValue $InstallDir
 Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rusty.lnk')
 Remove-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rusty.lnk')
 Remove-FromUserPath (Join-Path $InstallDir 'bin')

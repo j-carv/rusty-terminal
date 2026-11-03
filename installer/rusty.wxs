@@ -99,6 +99,9 @@
       <Component Id="C_Rterm" Guid="8065A195-52D1-451B-A655-BB3EF158C292">
         <File Id="F_Rterm" Source="$(var.StageDir)/rterm.exe" />
         <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_Rterm" Type="integer" Value="1" KeyPath="yes" />
+        <!-- Convencao de HKCU\Software\Rusty\InstallDir: a pasta de instalacao com a barra final, como o Windows
+             Installer escreve [INSTALLDIR] (C:\...\Rusty\). scripts/install.ps1 grava o mesmo valor; msi-smoke.ps1 e
+             install-check.py comparam sem a barra final e sem diferenca de caixa. -->
         <RegistryValue Root="HKCU" Key="Software\Rusty" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
         <?if $(var.WixlBuild) = 0 ?>
         <RemoveFile Id="RF_UninstallPs1" Name="uninstall.ps1" On="both" />
