@@ -13,6 +13,7 @@ pub mod color;
 pub mod ctx;
 pub mod fsx;
 pub mod glob;
+pub mod help;
 pub mod opts;
 pub mod proc;
 pub mod regex;
@@ -53,10 +54,19 @@ pub fn stem_of(prog: &str) -> String {
 }
 
 fn run_applet(applet: &applets::Applet, raw: Vec<args::RawArg>) -> i32 {
-    let args = args::finish(raw, applet.glob, applet.spec, cfg!(windows));
     let mut ctx = Ctx::new(applet.name);
     install_panic_hook(applet.name);
-    let code = (applet.run)(&mut ctx, args);
+    // `--help` and `--version` come first, before the command sees any option (see `help`).
+    let code = match help::answer(applet.name, &raw) {
+        Some(text) => {
+            ctx.out.s(&text);
+            0
+        }
+        None => {
+            let args = args::finish(raw, applet.glob, applet.spec, cfg!(windows));
+            (applet.run)(&mut ctx, args)
+        }
+    };
     ctx.out.sync();
     sys::restore_console();
     code

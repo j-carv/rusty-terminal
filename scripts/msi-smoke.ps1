@@ -141,8 +141,11 @@ $version = (Get-Item -LiteralPath $rterm).VersionInfo.ProductVersion
 Check 'rterm.exe: versao 0.1.x no recurso de versao' ($version -like '0.1.*') $version
 $utilsOut = & (Join-Path $dir 'bin\rusty-utils.exe') --version 2>&1
 Check 'rusty-utils.exe --version' ($LASTEXITCODE -eq 0 -and "$utilsOut" -like 'rusty-utils *') "$utilsOut"
+# --help e --version valem para todo comando (utils/src/help.rs): a conferencia so pede a forma da saida.
 $lsOut = & (Join-Path $dir 'bin\ls.exe') --help 2>&1
-Check 'bin\ls.exe (copia do rusty-utils) roda' ($LASTEXITCODE -eq 0) "$lsOut"
+Check 'bin\ls.exe (copia do rusty-utils) roda: --help imprime "usage: ls"' ($LASTEXITCODE -eq 0 -and "$lsOut" -like 'usage: ls*') "$lsOut"
+$lsVer = & (Join-Path $dir 'bin\ls.exe') --version 2>&1
+Check 'bin\ls.exe --version imprime "ls (rusty-utils) <versao>"' ($LASTEXITCODE -eq 0 -and "$lsVer" -like 'ls (rusty-utils) *') "$lsVer"
 
 # ---- desinstalar
 $uninstallLog = "$LogDir\msi-uninstall.log"
