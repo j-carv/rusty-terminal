@@ -15,6 +15,9 @@
    compared with the committed files; the hex(2) values are decoded back and compared too.
 4. Prompt: the profile block text, the add / update / remove round trip (a Python port of
    Set-PromptBlock and of the uninstall regex), the files copied and removed, the -Icon option.
+5. Mods engine: install.ps1 copies rusty-luau.dll next to rterm.exe, uninstall.ps1 removes it,
+   -Mods is wired, and the zip layout of package-release.sh (and .ps1) has the DLL at its root,
+   where install.ps1's search (Find-Binary, simulated here on the zip and on a dev tree) finds it.
 """
 import re
 import struct
@@ -449,6 +452,89 @@ def check_icon(src):
     print("ok  icon: -Icon rusted|forged maps to rterm.exe,0 / rterm.exe,1 (context menu and shortcuts)")
 
 
+ENGINE_DLL = "rusty-luau.dll"
+PACKAGE_SH = SCRIPTS.parent / "scripts" / "package-release.sh"
+PACKAGE_PS1 = SCRIPTS / "package-release.ps1"
+HOST_RS = SCRIPTS.parent / "src" / "platform" / "mods" / "host.rs"
+
+
+def package_pairs_sh():
+    """(source, package path) of FILES in package-release.sh; sources without the $ROOT/ prefix."""
+    text = PACKAGE_SH.read_text(encoding="utf-8")
+    m = re.search(r"^FILES=\((.*?)^\)", text, re.M | re.S)
+    assert m, "FILES list not found in package-release.sh"
+    return re.findall(r'"\$(?:ROOT|REL)/([^"]+?):([^"]+)"', m.group(1))
+
+
+def find_binary_candidates(src, name):
+    """Paths Find-Binary tries for `name`, in order, relative to the package (or repo) root.
+    $PSScriptRoot is 'scripts' in both layouts; $root is the root itself."""
+    body = re.search(r"function Find-Binary.*?\n}\n", src, re.S)
+    assert body, "Find-Binary not found in install.ps1"
+    out = []
+    for m in re.finditer(r'\(Join-Path \$(PSScriptRoot|root) (?:"([^"]*)"|\$Name)\)', body.group(0)):
+        rel = (m.group(2) if m.group(2) is not None else "$Name").replace("$Name", name).replace("\\", "/")
+        base = "scripts" if m.group(1) == "PSScriptRoot" else ""
+        out.append("/".join(part for part in (base, rel) if part))
+    return out
+
+
+def check_engine(src):
+    un = ps_source(UNINSTALL)
+    assert ps_string(src, "LuauExeName") == ps_string(un, "LuauExeName") == ENGINE_DLL, "LuauExeName"
+    host = HOST_RS.read_text(encoding="utf-8")
+    assert re.search(r'ENGINE_FILE: &str = "%s";' % re.escape(ENGINE_DLL), host), \
+        "src/platform/mods/host.rs looks for another engine file name"
+    # install.ps1: the engine goes to the folder of rterm.exe, which is where rterm.exe looks first.
+    body = re.search(r"function Install-Engine.*?\n}\n", src, re.S)
+    assert body, "Install-Engine not found"
+    assert "Find-Binary $LuauExeName" in body.group(0) and "Join-Path $Dir $LuauExeName" in body.group(0), \
+        "Install-Engine does not copy the engine from Find-Binary"
+    assert "$dest = Join-Path $InstallDir 'rterm.exe'" in src, "rterm.exe is not in the install folder"
+    assert re.search(r"^Install-Engine \$InstallDir$", src, re.M), "Install-Engine is not called in the main section"
+    # The search, simulated on three layouts: the zip, a dev tree (target\mods) and no engine at all.
+    cands = find_binary_candidates(src, ENGINE_DLL)
+    pairs = package_pairs_sh()
+    dll = [(s, d) for s, d in pairs if d.endswith(ENGINE_DLL)]
+    assert dll == [("target/mods/" + ENGINE_DLL, ENGINE_DLL)], \
+        "package-release.sh must package target/mods/rusty-luau.dll at the root of the zip: %r" % dll
+    package = {d for _, d in pairs}
+    dev_tree = {"target/mods/" + ENGINE_DLL}
+
+    def found(files):
+        return next((c for c in cands if c in files), None)
+
+    assert found(package) == ENGINE_DLL, "the zip does not have the engine where install.ps1 looks: %r" % found(package)
+    assert found(dev_tree) == "target/mods/" + ENGINE_DLL, "dev tree: install.ps1 does not find target\\mods"
+    assert found(set()) is None, "no engine: Find-Binary must come back empty"
+    req = re.search(r"required = \[(.*?)\]", PACKAGE_SH.read_text(encoding="utf-8"), re.S)
+    assert req and '"%s"' % ENGINE_DLL in req.group(1), "package-release.sh does not check the zip for the engine"
+    ps1 = PACKAGE_PS1.read_text(encoding="utf-8")
+    assert re.search(r"@\(\"\$root\\target\\mods\\rusty-luau\.dll\", 'rusty-luau\.dll'\)", ps1), \
+        "package-release.ps1 does not package the engine at the root of the zip"
+    req = re.search(r"\$required = @\((.*?)\)\n", ps1, re.S)
+    assert req and "'%s'" % ENGINE_DLL in req.group(1), "package-release.ps1 does not check the zip for the engine"
+    # uninstall.ps1 removes it, and does not touch %APPDATA% (the mods are the user's).
+    m = re.search(r"foreach \(\$name in @\('rterm\.exe'([^)]*)\)\)", ps_code(un))
+    assert m and "$LuauExeName" in m.group(1), "uninstall.ps1 does not remove the engine"
+    assert "env:APPDATA" not in ps_code(un), "uninstall.ps1 must not touch %APPDATA%"
+    print(f"ok  engine: copied next to rterm.exe, removed by uninstall, found in the zip root and in target\\mods, "
+          f"absent is skipped")
+
+
+def check_mods(src):
+    assert re.search(r"^\s*\[switch\]\$Mods\b", src, re.M), "install.ps1 has no -Mods switch"
+    assert re.search(r"^if \(\$Mods\) \{\n    Install-Mods\n\}", src, re.M), "-Mods is not called in the main section"
+    body = re.search(r"function Install-Mods.*?\n}\n", src, re.S)
+    assert body, "Install-Mods not found"
+    code = body.group(0)
+    assert "env:APPDATA" in code and r"'Rusty\mods'" in code, "Install-Mods must use %APPDATA%\\Rusty\\mods"
+    assert "Copy-Item -LiteralPath $template -Destination $target" in code and "Test-Path -LiteralPath $target" in code, \
+        "Install-Mods must not overwrite an existing hello folder"
+    assert ps_string(src, "ModsTemplateRel") == r"docs\mods-template\hello", "mods template path"
+    print("ok  mods: -Mods creates %APPDATA%\\Rusty\\mods and copies docs\\mods-template\\hello only if present")
+
+
 def main():
     src = ps_source()
     check_utils(src)
@@ -457,6 +543,8 @@ def main():
     check_ascii()
     check_lnk(src)
     check_reg(src, "--write" in sys.argv[1:])
+    check_engine(src)
+    check_mods(src)
 
 
 if __name__ == "__main__":
