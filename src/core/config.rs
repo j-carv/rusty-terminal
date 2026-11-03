@@ -133,7 +133,16 @@ pub enum IconChoice {
     Forged,
 }
 
-/// `[window]`: initial size, padding and icon.
+/// Where the settings open (`[window] settings_ui`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsUi {
+    /// A panel inside the window, over the body (`Ctrl+,`; docs/MODAL-UI.md).
+    Modal,
+    /// The settings program in a window of its own.
+    Window,
+}
+
+/// `[window]`: initial size, padding, icon and where the settings open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Window {
     /// Columns (10 to 1000).
@@ -144,6 +153,8 @@ pub struct Window {
     pub padding: u32,
     /// Window and taskbar icon.
     pub icon: IconChoice,
+    /// Where `Ctrl+,` opens the settings.
+    pub settings_ui: SettingsUi,
 }
 
 /// `[scrollback]`: history kept above the screen.
@@ -586,6 +597,7 @@ impl Default for Config {
                 rows: 30,
                 padding: 8,
                 icon: IconChoice::Rusted,
+                settings_ui: SettingsUi::Modal,
             },
             scrollback: Scrollback { lines: 10_000 },
             cursor: Cursor {
@@ -1292,6 +1304,17 @@ fn window_key(window: &mut Window, key: &str, v: &Value) -> Result<(), Problem> 
                 other => {
                     return Err(Problem::Invalid(format!(
                         "unknown icon `{other}`, expected rusted or forged"
+                    )))
+                }
+            }
+        }
+        "settings_ui" => {
+            window.settings_ui = match want_text(v)?.as_str() {
+                "modal" => SettingsUi::Modal,
+                "window" => SettingsUi::Window,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                        "unknown settings_ui `{other}`, expected modal or window"
                     )))
                 }
             }
@@ -2235,6 +2258,16 @@ title = "PS 7"
         let cfg = ok("[colors]\ntheme = campbell\nbackground = #111111\n");
         assert_eq!(cfg.colors.background, Rgb::new(0x11, 0x11, 0x11));
         assert_eq!(cfg.colors.foreground, Rgb::new(0xCC, 0xCC, 0xCC));
+    }
+
+    #[test]
+    fn settings_ui_is_the_modal_unless_the_window_is_asked_for() {
+        assert_eq!(Config::default().window.settings_ui, SettingsUi::Modal);
+        let window = ok("[window]\nsettings_ui = window\n").window;
+        assert_eq!(window.settings_ui, SettingsUi::Window);
+        assert!(first_error("[window]\nsettings_ui = tab\n")
+            .message
+            .contains("expected modal or window"));
     }
 
     #[test]

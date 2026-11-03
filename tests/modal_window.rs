@@ -1,0 +1,176 @@
+//! The settings modal in the real window (Windows only; under Wine `scripts/verify.sh` provides a
+//! display). The debug build logs the modal's life to stderr (`rterm: modal open panel=CxR`,
+//! `rterm: modal closed`); the tests read that log while they post key messages to the window:
+//! F2 is bound to `open_settings` in the test config, so no modifier state is needed, and Esc
+//! closes the modal (a clean file closes at once).
+//!
+//! The window is the one of this test's own child process (matched by process id, so a window
+//! another test left behind is never mistaken for it), and the child is killed when the test
+//! ends, even when it fails.
+#![cfg(windows)]
+
+use rterm::sys::{kernel32, to_wide, user32};
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The tests find their window by process, but they still run one at a time.
+static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+const EXE: &str = env!("CARGO_BIN_EXE_rterm");
+const F2: usize = 0x71;
+const ESCAPE: usize = 0x1B;
+
+const CONFIG: &str =
+    "[window]\ncols = 100\nrows = 30\n[cursor]\nblink = false\n[keys]\nf2 = open_settings\n";
+
+/// A running window and its stderr log. Dropping it kills the child, pass or fail.
+struct Window {
+    child: Child,
+    hwnd: user32::Hwnd,
+    log: Receiver<String>,
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Window {
+    fn start() -> Window {
+        let config = std::env::temp_dir().join(format!("rterm-modal-{}.conf", std::process::id()));
+        std::fs::write(&config, CONFIG).expect("write the config");
+        let mut child = Command::new(EXE)
+            .env_remove("RTERM_LATENCY_LOG")
+            .arg("--config")
+            .arg(&config)
+            .args(["--cmd", "cmd.exe /d /c ping.exe -n 61 127.0.0.1 >nul"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rterm");
+        let stderr = child.stderr.take().expect("piped stderr");
+        let (tx, log) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let hwnd = loop {
+            if let Some(h) = window_of(child.id()) {
+                break h;
+            }
+            assert!(Instant::now() < deadline, "the window never appeared");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        // The first pane needs a moment before it takes input.
+        std::thread::sleep(Duration::from_millis(2000));
+        Window { child, hwnd, log }
+    }
+
+    /// The next log line that starts with `prefix`, within 20 seconds.
+    fn expect(&self, prefix: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.log.recv_timeout(left) {
+                Ok(line) if line.starts_with(prefix) => return line,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => panic!("no `{prefix}` line in the log"),
+                Err(RecvTimeoutError::Disconnected) => panic!("rterm exited before `{prefix}`"),
+            }
+        }
+    }
+
+    fn key(&self, vk: usize) {
+        self.post(user32::WM_KEYDOWN, vk, 1);
+        self.post(user32::WM_KEYUP, vk, 1 | 3 << 30);
+    }
+
+    fn post(&self, msg: u32, wparam: usize, lparam: isize) {
+        // SAFETY: the window handle is live (the child runs until the window is dropped); the
+        // message carries plain values.
+        unsafe { user32::PostMessageW(self.hwnd, msg, wparam, lparam) };
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// The search state of [`window_of`]: the process, the class name and the window found.
+struct Search {
+    pid: u32,
+    class: Vec<u16>,
+    found: Option<usize>,
+}
+
+/// Called by `EnumWindows` for each top-level window until the right one is found.
+unsafe extern "system" fn visit(hwnd: user32::Hwnd, param: user32::Lparam) -> kernel32::Bool {
+    // SAFETY: `param` is the `Search` that `window_of` passes, alive for the whole enumeration.
+    let search = unsafe { &mut *(param as *mut Search) };
+    let mut owner = 0u32;
+    // SAFETY: `hwnd` is a window the enumeration reported; `owner` is valid for a write.
+    unsafe { user32::GetWindowThreadProcessId(hwnd, &mut owner) };
+    let mut name = [0u16; 256];
+    // SAFETY: `name` is valid for `name.len()` UTF-16 units.
+    let n = unsafe { user32::GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32) };
+    let wanted = &search.class[..search.class.len() - 1];
+    if n > 0 && &name[..n as usize] == wanted && owner == search.pid {
+        search.found = Some(hwnd as usize);
+        return 0;
+    }
+    1
+}
+
+/// The `rtermWindow` window that belongs to process `pid`, if it exists.
+fn window_of(pid: u32) -> Option<user32::Hwnd> {
+    let mut search = Search {
+        pid,
+        class: to_wide("rtermWindow"),
+        found: None,
+    };
+    // SAFETY: `visit` only reads and writes `search`, which lives for the whole call.
+    unsafe { user32::EnumWindows(visit, &mut search as *mut Search as user32::Lparam) };
+    search.found.map(|h| h as user32::Hwnd)
+}
+
+#[test]
+fn the_binding_opens_the_modal_and_esc_closes_it() {
+    let _one = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let window = Window::start();
+    window.key(F2);
+    let opened = window.expect("rterm: modal open");
+    assert!(opened.contains("panel="), "{opened}");
+    window.key(ESCAPE);
+    window.expect("rterm: modal closed");
+}
+
+#[test]
+fn the_binding_again_closes_the_modal_and_it_opens_again() {
+    let _one = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let window = Window::start();
+    window.key(F2);
+    window.expect("rterm: modal open");
+    // The key that opened the modal closes it (the app gets Esc).
+    window.key(F2);
+    window.expect("rterm: modal closed");
+    window.key(F2);
+    window.expect("rterm: modal open");
+}

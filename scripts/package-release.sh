@@ -65,6 +65,7 @@ for exe in rterm.exe rusty-config.exe rusty-prompt.exe rusty-utils.exe; do
 done
 [ -f "$ROOT/target/mods/rusty-luau.dll" ] || die "falta target/mods/rusty-luau.dll (scripts/build-luau.sh)"
 [ -f "$REL/rusty_mods.dll" ] || die "falta $REL/rusty_mods.dll (cargo build --release --workspace)"
+[ -f "$REL/rusty_ui.dll" ] || die "falta $REL/rusty_ui.dll (cargo build --release --workspace)"
 scripts/check-size.sh || die "tamanho acima do limite (scripts/check-size.sh)"
 
 # ---- staging: a arvore do zip, com o mesmo layout do repositorio para que scripts/install.ps1 ache
@@ -80,6 +81,7 @@ FILES=(
   "$REL/rusty-utils.exe:rusty-utils.exe"
   "$ROOT/target/mods/rusty-luau.dll:rusty-luau.dll"
   "$REL/rusty_mods.dll:rusty_mods.dll"
+  "$REL/rusty_ui.dll:rusty_ui.dll"
   "$ROOT/README.md:README.md"
   "$ROOT/README.en.md:README.en.md"
   "$ROOT/config.example.ini:config.example.ini"
@@ -159,7 +161,7 @@ import zipfile
 
 zip_path, exe_path, name = sys.argv[1], sys.argv[2], sys.argv[3]
 required = [
-    "rterm.exe", "rusty-config.exe", "rusty-prompt.exe", "rusty-utils.exe", "rusty-luau.dll", "rusty_mods.dll",
+    "rterm.exe", "rusty-config.exe", "rusty-prompt.exe", "rusty-utils.exe", "rusty-luau.dll", "rusty_mods.dll", "rusty_ui.dll",
     "README.md", "README.en.md", "config.example.ini", "VERSION.txt",
     "scripts/install.ps1", "scripts/uninstall.ps1", "shell/rusty-init.ps1", "utils/shell/rusty-unix.ps1",
     "docs/INSTALL.md", "docs/WINDOWS-CHECKLIST.md", "docs/MODS.md",

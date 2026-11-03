@@ -311,6 +311,7 @@ function Install-Shortcut([string]$Path, [string]$Exe, [int]$IconIndex) {
 # only when a mod is enabled. So a missing DLL is not an error: the mods just stay disabled.
 $LuauExeName = 'rusty-luau.dll'
 $ModsDllName = 'rusty_mods.dll'
+$UiDllName = 'rusty_ui.dll'
 $ModsTemplateRel = 'docs\mods-template\hello'
 
 # Copies rusty-luau.dll next to rterm.exe (the same folder, so rterm.exe finds it first).
@@ -335,6 +336,19 @@ function Install-ModHost([string]$Dir) {
     }
     $dest = Join-Path $Dir $ModsDllName
     Copy-Exe $host_dll $dest
+    Write-Step "Copied: $dest"
+}
+
+# Copies rusty_ui.dll, the settings modal (ui-dll\, built with the workspace), next to rterm.exe.
+# rterm.exe loads it when Ctrl+, opens the settings; without it the settings open in their own window.
+function Install-UiHost([string]$Dir) {
+    $ui_dll = Find-Binary $UiDllName $null
+    if (-not $ui_dll) {
+        Write-Step "$UiDllName not found: Ctrl+, opens the settings in their own window (dev trees: cargo build -p rusty-ui builds it)"
+        return
+    }
+    $dest = Join-Path $Dir $UiDllName
+    Copy-Exe $ui_dll $dest
     Write-Step "Copied: $dest"
 }
 
@@ -566,6 +580,7 @@ if ($configSrc) {
 
 Install-Engine $InstallDir
 Install-ModHost $InstallDir
+Install-UiHost $InstallDir
 
 $uninstallSrc = Join-Path $PSScriptRoot 'uninstall.ps1'
 if (Test-Path -LiteralPath $uninstallSrc -PathType Leaf) {

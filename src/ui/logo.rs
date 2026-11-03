@@ -404,7 +404,7 @@ pub fn paint(buf: &mut Buffer, x: usize, y: usize, size: Size, forge: &Forge, bg
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rusty_config::palette::Ui;
+    use crate::ui::palette::Ui;
     use rterm::core::chrome::palette::{contrast, luminance};
 
     fn both() -> [Ui; 2] {

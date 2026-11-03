@@ -172,6 +172,10 @@ pub const CURSOR_STYLES: &[(&str, &str)] = &[
 /// The two embedded window icons.
 pub const ICONS: &[(&str, &str)] = &[("rusted", "Rusted iron"), ("forged", "Forged iron")];
 
+/// The values of `[window] settings_ui`.
+pub const SETTINGS_UI: &[(&str, &str)] =
+    &[("modal", "Panel in the window"), ("window", "Own window")];
+
 /// Header wordmark of `rusty-config`: `[graphics] logo`.
 pub const LOGOS: &[(&str, &str)] = &[("auto", "Auto"), ("image", "Image"), ("text", "Text")];
 
@@ -449,6 +453,16 @@ pub static SETTINGS: &[Setting] = &[
         "rusted",
         "Icon",
         "Window and taskbar icon.",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "window",
+        "settings_ui",
+        Kind::Choice(SETTINGS_UI),
+        "modal",
+        "Settings",
+        "Where Ctrl+, opens the settings: a panel inside this window, or a window of their own.",
         Category::Window,
         Apply::Live,
     ),

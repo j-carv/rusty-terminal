@@ -11,6 +11,7 @@ pub mod graphics;
 pub mod grid;
 pub mod input;
 pub mod layout;
+pub mod modal;
 pub mod mods;
 pub mod scrollback;
 pub mod search;

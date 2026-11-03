@@ -9,7 +9,7 @@ use rterm::core::graphics::base64;
 use std::fmt::Write as _;
 
 /// The wordmark: 624 x 224 pixels, an indexed PNG of about 12 KB.
-pub const PNG: &[u8] = include_bytes!("../../../res/rusty-logo.png");
+pub const PNG: &[u8] = include_bytes!("../../res/rusty-logo.png");
 /// Id of the picture in the terminal: it is sent once, then placed and removed by id.
 const ID: u32 = 7;
 /// Base64 characters per escape sequence (a multiple of 4, as the protocol asks).

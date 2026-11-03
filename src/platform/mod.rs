@@ -17,5 +17,6 @@ pub mod session;
 pub mod shell;
 pub mod spawn;
 pub mod theme;
+pub mod ui;
 pub mod watch;
 pub mod window;

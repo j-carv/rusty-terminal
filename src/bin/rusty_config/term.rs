@@ -220,8 +220,8 @@ mod backend {
 #[cfg(not(windows))]
 mod backend {
     use super::{Event, ENTER, LEAVE};
-    use crate::rusty_config::decode::Decoder;
     use crate::rusty_config::logo_image;
+    use crate::ui::decode::Decoder;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Write};

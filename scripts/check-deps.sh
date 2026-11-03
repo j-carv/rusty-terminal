@@ -9,7 +9,7 @@ approved=$(awk -F'|' '/^\|/ { n++; if (n > 2) { gsub(/[ `]/, "", $2); if ($2 != 
 
 # Entradas de dependencia em cada Cargo.toml do workspace: chaves dentro de [*dependencies] e
 # tabelas no formato [dependencies.nome].
-found=$(for manifest in "$ROOT/Cargo.toml" "$ROOT"/utils/Cargo.toml "$ROOT"/mods-dll/Cargo.toml; do awk '
+found=$(for manifest in "$ROOT/Cargo.toml" "$ROOT"/utils/Cargo.toml "$ROOT"/mods-dll/Cargo.toml "$ROOT"/ui-dll/Cargo.toml; do awk '
   /^\[/ {
     sec = $0; gsub(/[\[\] \t]/, "", sec); insec = 0
     if (sec ~ /(^|\.)(dev-|build-)?dependencies$/) insec = 1

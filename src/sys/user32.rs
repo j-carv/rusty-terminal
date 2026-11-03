@@ -285,6 +285,12 @@ extern "system" {
     pub fn DefWindowProcW(hwnd: Hwnd, msg: u32, wparam: Wparam, lparam: Lparam) -> Lresult;
     pub fn DestroyWindow(hwnd: Hwnd) -> Bool;
     pub fn FindWindowW(class_name: *const u16, window_name: *const u16) -> Hwnd;
+    pub fn EnumWindows(
+        callback: unsafe extern "system" fn(Hwnd, Lparam) -> Bool,
+        param: Lparam,
+    ) -> Bool;
+    pub fn GetWindowThreadProcessId(hwnd: Hwnd, process: *mut u32) -> u32;
+    pub fn GetClassNameW(hwnd: Hwnd, class: *mut u16, max: i32) -> i32;
     pub fn UpdateWindow(hwnd: Hwnd) -> Bool;
     pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> Bool;
