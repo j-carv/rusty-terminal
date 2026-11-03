@@ -252,7 +252,7 @@ pub fn filled_cells(fraction: f32, width: u16) -> u16 {
     let fraction = if fraction.is_nan() {
         0.0
     } else {
-        fraction.clamp(0.0, 1.0)
+        crate::core::clamp_to(fraction, 0.0, 1.0)
     };
     (fraction * f32::from(width)).round() as u16
 }

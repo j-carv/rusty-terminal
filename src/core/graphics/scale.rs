@@ -103,11 +103,11 @@ pub fn resample_bgra(
             }
         }
         for (px, a) in dst.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
-            let alpha = a[3].clamp(0.0, 255.0);
+            let alpha = crate::core::clamp_to(a[3], 0.0, 255.0);
             // Premultiplied colors never exceed alpha; rounding noise is clamped.
-            px[0] = (a[2] + 0.5).clamp(0.0, alpha.ceil()) as u8;
-            px[1] = (a[1] + 0.5).clamp(0.0, alpha.ceil()) as u8;
-            px[2] = (a[0] + 0.5).clamp(0.0, alpha.ceil()) as u8;
+            px[0] = crate::core::clamp_to(a[2] + 0.5, 0.0, alpha.ceil()) as u8;
+            px[1] = crate::core::clamp_to(a[1] + 0.5, 0.0, alpha.ceil()) as u8;
+            px[2] = crate::core::clamp_to(a[0] + 0.5, 0.0, alpha.ceil()) as u8;
             px[3] = (alpha + 0.5) as u8;
         }
     }

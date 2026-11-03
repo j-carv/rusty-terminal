@@ -475,7 +475,7 @@ impl Renderer {
     /// Changes the font size (clamped to `MIN_FONT_PT..=MAX_FONT_PT`) and recomputes the cell
     /// size. False when the size did not change. The caller then re-lays out the grid.
     pub fn set_font_size(&mut self, pt: f32) -> bool {
-        let pt = pt.clamp(MIN_FONT_PT, MAX_FONT_PT);
+        let pt = crate::core::clamp_to(pt, MIN_FONT_PT, MAX_FONT_PT);
         if pt == self.plan.size_pt {
             return false;
         }
