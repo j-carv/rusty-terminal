@@ -9,6 +9,12 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Configurações ao vivo no modal (`Ctrl+,`)**: cada mudança aparece na janela na hora (tema, cores, cursor, fontes,
+  preenchimento, ícone, atalhos, mods) e é gravada no `rusty.conf` 150 ms depois, preservando comentários. Esc fecha
+  sem perguntar (as mudanças já estão salvas); `F5` volta ao texto com que o modal abriu; `Ctrl+S` grava na hora. Um
+  texto com erro não é aplicado (aviso no modal). Configurações que só valem em abas ou janelas novas mostram a dica
+  ao lado do nome. Edição externa do arquivo com o modal aberto atualiza o modal. `rusty_ui.dll` com ABI 2
+  (`docs/MODAL-UI.md`). Mudanças só de cor repintam sem refazer o layout.
 - **Instalador MSI** `rusty-<versão>-windows-x64.msi`, por usuário (sem administrador, sem UAC), em
   `%LOCALAPPDATA%\Programs\Rusty`, a mesma pasta do `install.ps1`. Feito com WiX Toolset v3 (`installer/rusty.wxs`,
   `scripts/build-msi.ps1` no Windows, `scripts/build-msi.sh` com `wixl` no Linux). Features: `Main`, `SettingsTool`,

@@ -113,6 +113,22 @@ tela mostra a linha e o erro, e depois de salvar avisa se o erro continua.
 - **Atalhos**: trocar o atalho de uma ação grava `novo = ação` e, se o antigo era padrão, `antigo = none`; "restaurar" tira essas
   linhas. Um atalho que já pertence a outra ação pede confirmação e tira dela.
 
+### No modal do Rusty (`Ctrl+,`): ao vivo e gravado sozinho
+
+Dentro do terminal, a mesma TUI roda na `rusty_ui.dll` (ABI 2, `docs/MODAL-UI.md`) e **não grava o arquivo**: cada mudança
+confirmada vira o texto inteiro, o Rusty aplica na janela na hora e grava o arquivo 150 ms depois, sem diálogo:
+
+- **Esc** e `q`/`Ctrl+C` fecham direto (as mudanças já estão salvas); o diálogo "Unsaved changes" não aparece nesse modo.
+- **Ctrl+S** pede a gravação na hora (não muda nada: a gravação já é automática).
+- **F5** (ou clicar em "F5 revert session" no canto de status) **reverte a sessão**: o arquivo volta ao texto com que o modal
+  abriu, e a janela também.
+- Um valor que o Rusty não aceita (erro de linha) não é aplicado: o modal mostra o aviso e a janela mantém o que tinha.
+- Um rótulo com `· on next launch` ou `· in new tabs` ao lado do nome diz quando a mudança vale: o que não é ao vivo vale
+  só em janelas ou abas novas (`Apply` no esquema).
+- Editar o arquivo com outro programa, com o modal aberto, atualiza o modal (o texto do disco aparece nele).
+
+O `rusty-config.exe` avulso continua como antes: grava ao salvar, pede confirmação ao sair com mudanças.
+
 ## Arquitetura
 
 - `src/core/settings/` (puro, sem unsafe): `schema.rs` (toda chave: tipo, padrão, rótulo, descrição, categoria, quando aplica),

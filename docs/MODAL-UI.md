@@ -1,8 +1,8 @@
 # Modal de configuração dentro do terminal
 
-Status: **fatia 1 implementada** (modal abre com `Ctrl+,` e se desenha, teclado e mouse
-roteados, `Esc` fecha, salvar grava o arquivo). **Aplicação ao vivo ainda não** (próxima tarefa;
-o desenho abaixo já prevê o caminho). Data: 2026-11-03.
+Status: **fatia 2 implementada** (ABI 2): cada mudança no modal aparece na janela na hora e é
+gravada no arquivo 150 ms depois. **O host é o único que grava o arquivo**: a DLL só informa o
+texto novo. Data: 2026-11-03.
 
 Pedido do usuário (HANDOFF, "PEDIDOS DO USUÁRIO", item 2 e 3): nada de programa separado para
 configuração e afins. A interface abre **como modal dentro da janela**, sobre o painel, com
@@ -38,18 +38,23 @@ ela devolve além da tela (ações).
 `rusty-config.exe` continua existindo nesta fatia (ele é o fallback e os testes de golden da TUI).
 Ele sai quando o modal estiver validado no Windows real.
 
-## 3. ABI da `rusty_ui.dll` (versão 1)
+## 3. ABI da `rusty_ui.dll` (versão 2)
+
+Versão 2 (fatia 2): a DLL não grava mais o arquivo; `ru_set_text` e `ru_notice` são novos, e a ação
+de gravação virou `ACTION_CHANGED` (com o texto inteiro, a cada mudança confirmada).
 
 Todas as funções são `extern "C"`. O identificador é opaco (`ru_open` o devolve, `ru_close` o libera).
 
 | Export | Assinatura (resumo) | Função |
 | --- | --- | --- |
 | `ru_abi_version` | `() -> u32` | versão do ABI; o host recusa outra |
-| `ru_open` | `(cfg, cfg_len, path, path_len, cols, rows, flags) -> handle` | sessão sobre o texto do arquivo, que grava em `path`; nulo se não abrir |
+| `ru_open` | `(cfg, cfg_len, path, path_len, cols, rows, flags) -> handle` | sessão sobre o texto do arquivo; `path` só aparece no cabeçalho (quem grava é o host); nulo se não abrir |
 | `ru_input` | `(h, bytes, len) -> i32` | uma tecla ou um relatório de mouse, como bytes VT (o mesmo que um terminal enviaria) |
 | `ru_resize` | `(h, cols, rows) -> i32` | tamanho da tela virtual, em células |
 | `ru_output` | `(h, &ptr, &len) -> i32` | bytes VT que redesenham o que mudou (vazio se nada) |
 | `ru_take_actions` | `(h, &ptr, &len) -> i32` | registros de ação da fila (abaixo) |
+| `ru_set_text` | `(h, cfg, cfg_len) -> i32` | troca o texto de trabalho (o arquivo mudou, ou reverter); o cursor e a lista ficam; não gera ação |
+| `ru_notice` | `(h, kind, msg, len) -> i32` | um aviso na tela (`NOTICE_OK`/`WARN`/`ERR`): o host avisa erro de gravação ou de texto |
 | `ru_close` | `(h)` | libera a sessão |
 
 Regras:
@@ -69,16 +74,18 @@ Registros `tipo (u8) | tamanho (u32 little endian) | conteúdo`.
 
 | Tipo | Conteúdo | Quem usa |
 | --- | --- | --- |
-| `ACTION_SAVED` (1) | o texto inteiro do arquivo gravado | hoje: nada (o watcher recarrega, ver §7); ao vivo: eco (§7) |
-| `ACTION_CLOSE` (2) | vazio | fecha o modal |
+| `ACTION_CHANGED` (1) | o texto inteiro da configuração depois da mudança | o host aplica (§7) e grava 150 ms depois |
+| `ACTION_CLOSE` (2) | vazio | fecha o modal (o host grava o que estiver pendente antes) |
 | `ACTION_WAKE` (3) | u32 em ms, ou `NO_WAKE` (`u32::MAX`) | um `SetTimer` de uso único (`TIMER_MODAL`) para tirar um aviso expirado; sem timer quando ocioso |
+| `ACTION_FLUSH` (4) | vazio | Ctrl+S: o host grava o pendente agora |
+| `ACTION_REVERT` (5) | vazio | F5: o host devolve à DLL o texto com que o modal abriu (`ru_set_text`) e aplica e grava esse texto |
 
 Tipos novos entram no fim (o formato é extensível). `records()` rejeita registros truncados (testado
 em cada corte).
 
 ### Por que o texto inteiro, e não "patches"
 
-A ação de gravação leva o arquivo inteiro. O `IniDoc` (que preserva comentários e a ordem) fica
+A ação de mudança leva o arquivo inteiro. O `IniDoc` (que preserva comentários e a ordem) fica
 dentro da DLL, então o host não precisa conhecer o formato. O custo é pequeno (um arquivo de
 configuração tem poucos KB), e o host aplica o mesmo caminho que o hot reload já usa
 (`config::reload`). Um `key=value` seria mais fino, mas duplicaria a lógica de edição no host.
@@ -104,10 +111,12 @@ Passos no `rterm.exe` (`platform/window/modal.rs`):
    virtual do mesmo tamanho. `modal_pump` drena a primeira saída.
 2. A cada evento: o host codifica o evento, chama `ru_input`, depois `modal_pump`
    (`ru_output` → `feed`, `ru_take_actions` → agir).
-3. Pintura (`render_dirty`): com o modal aberto, o corpo **não** é redesenhado a cada quadro. Na
-   primeira vez (ou quando a janela muda) o corpo é pintado de novo, escurecido uma única vez
-   (`Renderer::shade`, `AlphaBlend`), e depois só as linhas sujas do painel são redesenhadas.
-   O conteúdo de fundo fica congelado enquanto o modal está aberto.
+3. Pintura (`render_dirty`): com o modal aberto, o corpo não é redesenhado a cada quadro, só
+   quando o fundo muda: na abertura, no redimensionamento e **depois de cada mudança aplicada**
+   (`modal_refresh`, pelo `apply_config`). Então o corpo é apagado (`clear_area`), os painéis
+   são pintados de novo e escurecidos (`Renderer::shade`, `AlphaBlend`); depois só as linhas
+   sujas do painel são redesenhadas. A saída do shell **não** atualiza o fundo enquanto o modal
+   está aberto (decisão: zero CPU ociosa; o fundo volta a acompanhar o shell ao fechar).
 4. Redimensionamento e mudança de célula (`WM_SIZE`, DPI, recarga de config): `modal_relayout`
    recalcula o painel (`core::modal::panel_layout`), redimensiona o `Terminal` e a sessão só se
    as células mudarem, e pede pintura de janela inteira.
@@ -151,36 +160,47 @@ a DLL pediu um `ACTION_WAKE` com tempo.
 
 * Esc numa tela sem alterações: `ACTION_CLOSE`; o host libera a sessão (`ru_close`) e repinta
   a janela inteira.
-* Esc com alterações não gravadas: a TUI abre o diálogo "Salvar / Descartar / Cancelar" (já
-  existe; o modal não muda isso).
-* Ctrl+S: a TUI grava (`App::save`, gravação atômica já existente), e a DLL informa o texto
-  (`ACTION_SAVED`).
+* Esc com alterações: **fecha sem perguntar**. As mudanças já estão aplicadas e gravadas (§7); o
+  diálogo "Salvar / Descartar" só existe no `rusty-config.exe` avulso (`App::autosave = false`).
+  O fechamento grava antes o que estiver pendente (`modal_flush`).
+* F5 (ou o aviso "F5 revert session", clicável no canto de status): **reverter a sessão**. A DLL
+  pede (`ACTION_REVERT`); o host devolve à DLL o texto com que o modal abriu (`ru_set_text`), e
+  esse texto é aplicado e gravado como uma mudança comum. Descartar a sessão inteira não
+  desfaz edições de outra sessão ou do editor.
+* Ctrl+S: pede a gravação agora (`ACTION_FLUSH`); o host grava o pendente na hora. As mudanças já
+  se gravam sozinhas (§7), então Ctrl+S só antecipa.
 * Clique fora ou o atalho de novo: como Esc.
 * Fechar a janela com o modal aberto: a sessão é liberada antes do módulo (ordem de `Drop`).
 
 ## 7. Persistência, eco e recarga
 
-Hoje (fatia 1): a TUI grava o arquivo ao salvar, exatamente como o `rusty-config`. O hot reload
-(`platform/window/reload.rs`) vê a mudança do arquivo e aplica pelo caminho de sempre. O `ACTION_SAVED`
-não é usado. Isso já dá "aplica ao salvar", sem supressão de eco, porque `on_config_changed` só
-recarrega quando o texto do disco difere de `config_text`.
+Quem grava é **só o host** (decisão da fatia 2: uma única escrita, sem disputa entre DLL e janela).
+A DLL nunca toca no arquivo; `rusty-config.exe` avulso continua gravando sozinho.
 
-Ao vivo (próxima tarefa), o plano:
-
-1. Cada mudança na TUI gera uma gravação; o host recebe `ACTION_SAVED` com o texto novo.
-2. O host **aplica já**: `config::reload(&self.config, text)` e o mesmo `apply_config` do hot
-   reload. A janela muda na hora.
-3. O host grava o arquivo ele mesmo (`file::save_atomic`), com um atraso de ~150 ms (um
-   `ACTION_WAKE` de uso único), para juntar rajadas (segurar uma seta).
-4. **Supressão do eco:** antes de gravar, o host põe `config_text = Some(texto)`. O watcher então
-   vê o disco igual ao texto aplicado e `on_config_changed` não faz nada. Uma edição externa (texto
-   diferente) segue recarregando normalmente.
-5. Se a gravação falhar: a janela mantém o que aplicou; a TUI é avisada por uma ação de erro (tipo
-   a definir, junto com a mudança) e mostra o aviso.
-
-Ponto a decidir na próxima tarefa: o `App::save` da DLL continua gravando no fim (Ctrl+S) ou a
-DLL passa a só informar. A decisão menos arriscada é a DLL continuar gravando até o host ter a
-gravação com atraso.
+1. Cada mudança confirmada na TUI (Enter, toggle, passo de slider, escolha, tema, atalho) gera
+   `ACTION_CHANGED` com o **texto inteiro** da configuração. A DLL só informa quando o texto de
+   trabalho difere do que o host já conhece; o texto que o próprio host mandou (`ru_set_text`)
+   não volta como eco.
+2. O host **aplica** no próximo quadro (`TIMER_MODAL_APPLY`, 16 ms): um arrasto de slider manda
+   uma mudança por passo, e só a mais nova é aplicada (coalescência por quadro). A aplicação usa
+   `config::reload(&self.config, texto)`, o mesmo analisador do hot reload. Texto com erro não é
+   aplicado: o host manda `ru_notice` (erro com a linha) e a configuração em vigor fica.
+3. Aplicar é `apply_config`: **caminho rápido** quando só mudaram cores, paleta, cursor, atalhos,
+   barra de rolagem, ícones, gráficos ou mods (`Renderer::set_palette_colors` e repintura de todos os
+   painéis, sem refazer fontes nem layout); **caminho completo** quando mudam `font.*` ou
+   `window.padding` (célula nova: relayout, redimensiona o PTY). Depois o fundo atrás do painel é
+   pintado de novo (§4).
+4. A gravação é atrasada: `TIMER_MODAL_SAVE`, 150 ms depois da última mudança, e no máximo 1 s
+   depois da primeira mudança não gravada (uma rajada vira uma gravação). Atômica
+   (`file::save_atomic`).
+5. **Eco:** `config_text` (o texto que o watcher compara com o disco) só recebe o texto depois de
+   a gravação dar certo. O watcher então vê o disco igual e `on_config_changed` não faz nada
+   (`RTERM_MODAL_LOG=1` registra `rterm: modal echo ignored`). Uma gravação que falha deixa
+   `config_text` como estava, e o aviso aparece no modal.
+6. **Edição externa** com o modal aberto: o texto do disco é mostrado no modal (`ru_set_text`,
+   mesmo que tenha erro: o modal avisa), a mudança pendente é descartada (vale o arquivo), e a
+   janela recarrega como no hot reload. O cursor e a posição do modal ficam.
+7. Fechar a janela com mudança pendente: `WM_CLOSE` aplica e grava antes.
 
 ## 8. Aplicação ao vivo por configuração
 
@@ -190,9 +210,9 @@ Fonte: `Apply` no esquema (`core/settings/schema.rs`). Hoje 19 configurações s
 
 | Configuração | Como aplica ao vivo | Observação |
 | --- | --- | --- |
-| `colors.theme`, `[colors]` (cores e paleta) | rápido: `renderer.set_config` + pintura, sem relayout | só troca de cores |
-| `font.family`, `font.size`, `font.fallback`, `builtin_glyphs` | relayout (célula muda) | `apply_config` com `relayout` |
-| `window.padding` | relayout | |
+| `colors.theme`, `[colors]` (cores e paleta) | rápido: `set_palette_colors` + repintura, sem relayout | só troca de cores |
+| `font.family`, `font.size`, `font.fallback`, `builtin_glyphs` | completo: `set_config` (fontes novas) + relayout + PTY | `apply_config`; a fonte é recriada a cada passo do slider, coalescido a 16 ms |
+| `window.padding` | completo: relayout | |
 | `cursor.style`, `cursor.blink` | envia o `DECSCUSR` para as abas (já existe em `apply_config`) | |
 | `window.icon` | `apply_icons` (já existe) | |
 | `window.settings_ui` | lido na hora de `Ctrl+,` | |
@@ -202,9 +222,9 @@ Fonte: `Apply` no esquema (`core/settings/schema.rs`). Hoje 19 configurações s
 | `graphics.*`, `mods.enabled` | já tratados no `apply_config` (ligam/desligam) | `mods.enabled` pode carregar o host de mods |
 | atalhos (`[keys]`) | `apply_config` troca o mapa de teclas | a captura de tecla usa o modal |
 
-"Chip de reinício": quando a configuração tem `Apply` diferente de `Live`, a TUI mostra o texto
-de `Apply::label()` ao lado do valor (já há `Apply` na TUI). Não há "reinício do terminal" nessa
-lista: nada precisa reiniciar o processo.
+"Chip": quando a configuração tem `Apply` diferente de `Live`, a TUI mostra `· <Apply::label()>`
+ao lado do nome ("on next launch", "in new tabs"). Não há "reinício do terminal" nessa lista:
+nada precisa reiniciar o processo, e o que não é `Live` vale para janelas ou abas novas.
 
 ## 9. Erros
 
@@ -261,8 +281,18 @@ tem ~30 KB de tabelas que o modal não usa de fato), não o `rterm.exe`.
   no Windows real.
 * **Foco**: o modal só existe com a janela ativa para o teclado. Se a janela perde o foco, o modal
   fica aberto e não recebe nada; ao voltar, retoma (sem timers durante a espera).
-* **Fundo congelado**: enquanto o modal está aberto, o fundo não reflete a saída do shell. Escolha
-  deliberada (custo e ruído), revertida ao fechar.
+* **Fundo congelado**: enquanto o modal está aberto, o fundo não reflete a saída do shell, mas
+  reflete cada mudança aplicada (§4). Escolha deliberada (custo e ruído), revertida ao fechar.
+* **Sombra empilhada** (corrigido na fatia 2): o fundo é apagado antes de ser escurecido de novo;
+  sem isso, cada repintura escurecia mais. O teste `modal_live` confere a cor do fundo.
+* **Edição externa durante uma mudança pendente**: a mudança pendente é descartada (vale o
+  arquivo). Janela curta (16 a 150 ms); aceito.
+* **Texto com erro** vindo do painel: não é aplicado nem gravado; o arquivo fica com o último texto
+  bom até o erro ser corrigido. Quem tiver editado o arquivo à mão com erro vê o aviso do modal.
+* **Gravação falha** (somente leitura, disco cheio): a janela segue com o que aplicou, o aviso
+  aparece no modal, e o arquivo fica com o texto anterior; a próxima mudança tenta de novo.
+* **Testes de cor**: o `modal_live` mede um pixel do fundo na tela (`GetPixel`). Sob Wine com Xvfb
+  isso vale; num Windows real com DWM ainda não foi visto.
 * **Desempenho**: cada evento faz uma passagem de `Presenter` (diferença pequena) e um
   `feed` no `Terminal` virtual. Não medido com mensagens em rajada; o `drain` da TUI já agrupa
   eventos em rajada no `rusty-config`, e o host repete isso ao processar várias entradas num
