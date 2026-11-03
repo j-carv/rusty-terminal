@@ -15,20 +15,18 @@
 
 use super::{Outcome, State, WM_MODS};
 use crate::core::config::{self, KeyChord, Mods};
-use crate::core::layout::Dir;
 use crate::core::mods::actions::Action;
 use crate::core::mods::events::{
     CommandEnd, Event, EventKind, KeyPress, PaneCwd, PaneRef, PaneSize, PaneTitle, SelectionChange,
     Verdict,
 };
-use crate::core::shellui::{self, Link, ShellEvent};
-use crate::platform::clipboard;
+use crate::core::shellui::ShellEvent;
 use crate::platform::keyboard::{self, KeyEvent};
 use crate::platform::mods::host::{Host, Notice, Options, Request};
 use crate::platform::watch::Watcher;
 use crate::sys::user32::{self as u32api, Hwnd};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Requests and notices one round may carry out before the rest is dropped (a mod that keeps
 /// asking for more would otherwise keep the window busy for good).
@@ -240,38 +238,18 @@ impl State {
     }
 
     /// Carries out one request of mod `request.mod_name`, after the host checked its permissions.
-    fn mods_request(&mut self, request: Request, gesture: bool) {
+    fn mods_request(&mut self, request: Request, _gesture: bool) {
         let who = request.mod_name;
         match request.action {
             Action::RunAction(name) => self.mods_run_action(&who, &name),
             Action::SendText { pane, text } => self.mods_send_text(&who, pane, &text),
-            Action::OpenTab { profile, cwd } => self.mods_open_tab(&who, profile, cwd),
-            Action::Split { vertical } => {
-                let dir = if vertical {
-                    Dir::Vertical
-                } else {
-                    Dir::Horizontal
-                };
-                self.split_with(dir, None);
-                self.mods_done(&who, "split");
-            }
-            Action::SetTitle { tab, title } => self.mods_set_title(&who, tab, &title),
             Action::Notify(text) => {
                 self.mods_done(&who, &format!("notify {text}"));
                 self.mods_attention();
             }
-            Action::CopyText(text) => match clipboard::set_text(self.hwnd, &text) {
-                Ok(()) => self.mods_done(&who, "copy_text"),
-                Err(e) => self.mods_refuse(&who, "copy_text", &e.to_string()),
-            },
-            Action::OpenUrl(url) => self.mods_open_url(&who, &url, gesture),
-            Action::SetStatusSegment { .. }
-            | Action::DecorateTab { .. }
-            | Action::RegisterPaletteEntry { .. }
-            | Action::RegisterKeybinding { .. }
-            | Action::RegisterSetting(_) => {
-                self.mods_refuse(&who, "request", "not part of this version of the mod API");
-            }
+            // The host API (dll/exports.rs) sends only the three kinds above; the bridge turns
+            // anything else into a notice, so these are refused here as well.
+            _ => self.mods_refuse(&who, "request", "not part of this version of the mod API"),
         }
     }
 
@@ -297,47 +275,6 @@ impl State {
             return self.mods_refuse(who, "send_text", &format!("no pane {pane}"));
         }
         self.mods_done(who, &format!("send_text pane={pane} bytes={}", text.len()));
-    }
-
-    fn mods_open_tab(&mut self, who: &str, profile: Option<String>, cwd: Option<String>) {
-        let entries = self.profile_entries();
-        let entry = match &profile {
-            None => None,
-            Some(name) => match entries.iter().find(|e| &e.name == name) {
-                Some(entry) => Some(entry),
-                None => return self.mods_refuse(who, "open_tab", &format!("no profile {name}")),
-            },
-        };
-        let mut spec = self.plan_tab(entry);
-        if let Some(cwd) = cwd {
-            spec.cwd = Some(PathBuf::from(cwd));
-        }
-        match self.open_tab(&spec, true) {
-            Ok(()) => self.mods_done(who, "open_tab"),
-            Err(e) => self.mods_refuse(who, "open_tab", &e.to_string()),
-        }
-    }
-
-    fn mods_set_title(&mut self, who: &str, tab: u32, title: &str) {
-        let Some(index) = self.tabs.tabs().iter().position(|t| t.id() == tab) else {
-            return self.mods_refuse(who, "set_title", &format!("no tab {tab}"));
-        };
-        self.tabs.set_title(index, title);
-        self.apply_window_title();
-        self.invalidate_strip();
-        self.mods_done(who, "set_title");
-    }
-
-    fn mods_open_url(&mut self, who: &str, url: &str, gesture: bool) {
-        if !gesture {
-            return self.mods_refuse(who, "open_url", "only after a key press");
-        }
-        match shellui::classify_uri(url) {
-            Some(Link::Open(text)) => self.shell_open("url", &text, None),
-            Some(Link::OpenPath(path)) => self.shell_open("path", &path, None),
-            _ => return self.mods_refuse(who, "open_url", "not a link the terminal opens"),
-        }
-        self.mods_done(who, "open_url");
     }
 
     /// A request was carried out (logged when `RTERM_MODS_LOG=1`).
