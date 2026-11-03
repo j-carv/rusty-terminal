@@ -332,15 +332,7 @@ impl Graphics {
             .iter()
             .filter(|p| p.alt == alt && p.line <= last && p.last_line() >= first)
             .collect();
-        // Insertion sort by (z, seq): a few placements per screen, and it keeps a generic sort
-        // (about 3 KB of `.exe`) out of the binary. Keys are unique, so stability does not matter.
-        for i in 1..v.len() {
-            let mut j = i;
-            while j > 0 && (v[j - 1].z, v[j - 1].seq) > (v[j].z, v[j].seq) {
-                v.swap(j - 1, j);
-                j -= 1;
-            }
-        }
+        v.sort_by_key(|p| (p.z, p.seq));
         v
     }
 
