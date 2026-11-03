@@ -33,6 +33,50 @@ function Find-Python {
     return ''
 }
 
+# Alvos que o cargo listou como falhos no log do passo 'test' ("error: N targets failed: -p rterm --lib,
+# -p rterm --test golden, ..."): a linha pode vir com os alvos na mesma linha ou nas seguintes, indentadas.
+function Get-FailedTargets([string[]]$Lines) {
+    $targets = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        $m = [regex]::Match($Lines[$i], 'targets? failed:\s*(.*)$')
+        if (-not $m.Success) { continue }
+        $items = @($m.Groups[1].Value)
+        for ($j = $i + 1; $j -lt $Lines.Count -and $Lines[$j] -match '^\s+`?-p '; $j++) { $items += $Lines[$j] }
+        foreach ($item in $items) {
+            foreach ($t in ($item -split ',')) {
+                $t = $t.Trim().Trim([char]96).Trim()
+                if ($t -match '^-p \S+') { [void]$targets.Add($t) }
+            }
+        }
+        break
+    }
+    return @($targets | Select-Object -Unique)
+}
+
+# So com VERIFY_RERUN_FAILED=1 (CI, job nao bloqueante): roda de novo, uma so vez e com --test-threads=1,
+# cada alvo que falhou no passo 'test' e mostra o diagnostico dele (ate 120 linhas por alvo). Nao muda o
+# veredito: o passo 'test' continua FAIL.
+function Invoke-RerunFailedTargets([string]$TestLog) {
+    $lines = @()
+    if (Test-Path -LiteralPath $TestLog) { $lines = @(Get-Content -LiteralPath $TestLog) }
+    $targets = @(Get-FailedTargets $lines)
+    Write-Host "RERUN  $($targets.Count) alvo(s) de teste com falha, --test-threads=1 (uma vez cada)"
+    $n = 0
+    foreach ($t in $targets) {
+        $n++
+        $log = Join-Path $global:RtermLogDir ("rerun-$n.log")
+        $spec = @($t -split '\s+' | Where-Object { $_ })
+        $cargoArgs = @('test') + $spec + $targetArgs + @('--no-fail-fast', '--', '--test-threads=1')
+        $ok = Invoke-Logged $log { cargo @cargoArgs }
+        if ($ok) { Write-Host "RERUN  PASS  $t" } else { Write-Host "RERUN  FAIL  $t  (log: $log)" }
+        $rl = @(Get-Content -LiteralPath $log)
+        foreach ($name in @(Get-FailedTestNames $rl | Select-Object -First 50)) { Write-Host "FAILED TEST| [$t] $name" }
+        $diag = @(Get-DiagnosticLines $rl 120)
+        Write-Host "DIAG| --- $t (maximo 120 linhas)"
+        foreach ($d in $diag) { Write-Host "DIAG| [$t] $d" }
+    }
+}
+
 # src/core nao pode ter `unsafe` nem referencias a Win32/Windows, e mod.rs proibe unsafe.
 function Test-CorePurity {
     $hits = @(Get-ChildItem -Path "$root\src\core" -Recurse -File | Select-String -Pattern '\b(unsafe|windows|win32)\b')
@@ -58,6 +102,9 @@ Invoke-Step 'build-mods' { cargo build -p rusty-mods @targetArgs }
 Invoke-Step 'build-ui' { cargo build -p rusty-ui @targetArgs }
 # (b) testes: nucleo + golden + janela (o alvo Windows e o nativo aqui)
 Invoke-Step 'test' { cargo test --workspace --no-fail-fast @targetArgs }
+if ($env:VERIFY_RERUN_FAILED -eq '1' -and ($global:RtermFailed -contains 'test')) {
+    Invoke-RerunFailedTargets (Join-Path $global:RtermLogDir 'test.log')
+}
 # (c) clippy
 Invoke-Step 'clippy' { cargo clippy --workspace --all-targets @targetArgs -- -D warnings }
 Invoke-Step 'fmt' { cargo fmt --all --check }

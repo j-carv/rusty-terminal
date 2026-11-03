@@ -131,6 +131,9 @@ jobs:
       RUSTFLAGS: -D warnings
       # Mesmo alvo do release, para validar o binario que vai para o usuario.
       RTERM_TARGET: x86_64-pc-windows-gnu
+      # Diagnostico: ao falhar o passo 'test', roda de novo cada alvo que falhou, com --test-threads=1, e
+      # imprime as linhas de causa (DIAG|, FAILED TEST|) no proprio log. Nao muda o veredito (scripts/verify.ps1).
+      VERIFY_RERUN_FAILED: '1'
     steps:
       - uses: actions/checkout@v4.2.2
 

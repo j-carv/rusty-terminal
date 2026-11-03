@@ -118,9 +118,56 @@ function Invoke-Logged([string]$Log, [scriptblock]$Body) {
     return $ok
 }
 
+# Linhas que dizem a causa de uma falha num log de passo: testes que falharam, panicos, erros do
+# compilador, assercoes, cabecalhos "failures:" e blocos "---- nome stdout ----". Devolve no maximo
+# $Max linhas; a linha seguinte de um "panicked at" (a mensagem) vem junto.
+$global:RtermDiagPattern = 'test .* \.\.\. FAILED|panicked at|^error(\[|:)|FAILED|failures:|---- .* ----|assertion'
+function Get-DiagnosticLines($Lines, [int]$Max) {
+    $out = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $Lines.Count -and $out.Count -lt $Max; $i++) {
+        $l = [string]$Lines[$i]
+        if ($l -cmatch $global:RtermDiagPattern) {
+            [void]$out.Add($l)
+            if ($l -match 'panicked at' -and ($i + 1) -lt $Lines.Count -and $out.Count -lt $Max) {
+                $i++
+                [void]$out.Add([string]$Lines[$i])
+            }
+        }
+    }
+    return $out
+}
+
+# Nomes dos testes que falharam no log (linhas "test nome ... FAILED" e blocos "---- nome stdout ----").
+function Get-FailedTestNames($Lines) {
+    $names = New-Object System.Collections.ArrayList
+    foreach ($l in $Lines) {
+        $s = [string]$l
+        if ($s -match '^test (.+?) \.\.\. FAILED') { [void]$names.Add($matches[1]) }
+        elseif ($s -match '^---- (.+) stdout ----') { [void]$names.Add($matches[1]) }
+    }
+    return @($names | Select-Object -Unique)
+}
+
+# Diagnostico de um passo que falhou, no proprio log do CI (o artefato nem sempre e baixavel): as
+# ultimas 60 linhas do log; as linhas de causa (Get-DiagnosticLines, ate 250) e os nomes dos testes
+# que falharam. Linhas de diagnostico ganham o prefixo "DIAG| " e os nomes "FAILED TEST| ", para grep.
+function Write-StepDiagnostics([string]$Log) {
+    $lines = @()
+    if (Test-Path -LiteralPath $Log) { $lines = @(Get-Content -LiteralPath $Log) }
+    Write-Host "        --- ultimas 60 linhas de $Log"
+    $lines | Select-Object -Last 60 | ForEach-Object { Write-Host "        $_" }
+    $names = @(Get-FailedTestNames $lines)
+    foreach ($n in ($names | Select-Object -First 200)) { Write-Host "FAILED TEST| $n" }
+    if ($names.Count -gt 200) { Write-Host "FAILED TEST| ... (mais $($names.Count - 200))" }
+    $diag = @(Get-DiagnosticLines $lines 250)
+    Write-Host "DIAG| --- linhas de causa ($($diag.Count), maximo 250) de $Log"
+    foreach ($d in $diag) { Write-Host "DIAG| $d" }
+}
+
 # Roda um passo do gate: a saida vai para $global:RtermLogDir\<nome>.log; PASS/FAIL e impresso; os
 # nomes que falham ficam em $global:RtermFailed. Os passos "check-*" tem o log mostrado mesmo no
-# sucesso (resumos uteis). Defina antes $global:RtermLogDir e $global:RtermFailed = @().
+# sucesso (resumos uteis). Na falha, Write-StepDiagnostics mostra o diagnostico. Defina antes
+# $global:RtermLogDir e $global:RtermFailed = @().
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
     $log = Join-Path $global:RtermLogDir "$Name.log"
     $ok = Invoke-Logged $log $Body
@@ -129,7 +176,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
         if ($Name -like 'check-*') { Get-Content $log | ForEach-Object { Write-Host "        $_" } }
     } else {
         Write-Host "FAIL  $Name  (log: $log)"
-        Get-Content $log | Select-Object -Last 25 | ForEach-Object { Write-Host "        $_" }
+        Write-StepDiagnostics $log
         $global:RtermFailed += $Name
     }
 }
