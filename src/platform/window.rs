@@ -61,6 +61,7 @@ mod clip;
 mod frame;
 mod idmap;
 mod links;
+mod modal;
 mod mods;
 mod panes;
 mod pointer;
@@ -127,6 +128,8 @@ const TIMER_SCROLLBAR: usize = 5;
 const TIMER_SEARCH: usize = 6;
 /// One-shot timer that paints the rows a steady flow of output left waiting (`hold_paint`).
 const TIMER_FRAME: usize = 7;
+/// One-shot wake-up of the settings modal (its app asked for a frame; see `modal.rs`).
+const TIMER_MODAL: usize = 8;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -343,6 +346,10 @@ struct State {
     dwm: Dwm,
     /// The enabled mods, when `[mods] enabled` names any (see `mods.rs`); `None` otherwise.
     mods: Option<Box<mods::ModsState>>,
+    /// The settings modal, while it is open (see `modal.rs`).
+    modal: Option<Box<modal::ModalState>>,
+    /// `rusty_ui.dll`, once loaded for a modal (kept until the window closes).
+    ui_module: Option<std::rc::Rc<crate::platform::ui::loader::Module>>,
 }
 
 thread_local! {
@@ -724,6 +731,7 @@ impl State {
             TIMER_SCROLL => self.on_autoscroll(),
             TIMER_REFLOW => self.on_reflow_timer(),
             TIMER_SEARCH => self.on_search_timer(),
+            TIMER_MODAL => self.on_modal_timer(),
             TIMER_SCROLLBAR => self.on_scrollbar_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
@@ -896,7 +904,12 @@ impl State {
         if self.chrome.strip_dirty {
             self.paint_strip();
         }
-        self.render_panes();
+        // While the settings modal is open the body is not repainted (its backdrop is kept).
+        if self.modal_open() {
+            self.modal_paint();
+        } else {
+            self.render_panes();
+        }
     }
 
     /// Redraws the dirty rows of the pane in the fields, unless synchronized output is holding
@@ -947,6 +960,7 @@ impl State {
         // moved, or when the back buffer is new).
         self.relayout_panes(!same_size);
         self.schedule_reflow();
+        self.modal_relayout();
     }
 
     /// Arms the reflow timer when a resize left old scrollback rows with their previous layout.
@@ -1028,6 +1042,10 @@ impl State {
         };
         self.sys_char_is_text = false;
         self.links_modifiers(ev.mods.ctrl, ev.mods.shift);
+        // The settings modal, while it is open, has every key (see `modal.rs`).
+        if self.modal_open() {
+            return self.modal_key(&ev);
+        }
         // A mod's key handler sees the press first, before any binding or the program does.
         if self.mods_key(&ev) {
             return KeyRoute::Consumed(Outcome::handled());
@@ -1138,10 +1156,7 @@ impl State {
                 Some(self.refreshed())
             }
             Action::Search => Some(self.search_open()),
-            Action::OpenSettings => {
-                self.open_settings();
-                Some(Outcome::handled())
-            }
+            Action::OpenSettings => Some(self.open_settings()),
             Action::SplitVertical
             | Action::SplitHorizontal
             | Action::ClosePane
@@ -1294,6 +1309,9 @@ impl State {
         self.chars.push(unit, &mut text);
         if text.is_empty() {
             return Outcome::handled();
+        }
+        if self.modal_open() {
+            return self.modal_text(&text);
         }
         if self.search.open && self.search.focus {
             return self.search_text(&text);
@@ -1712,6 +1730,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         feed_more: false,
         dwm,
         mods: None,
+        modal: None,
+        ui_module: None,
     };
     let mut client = Rect::default();
     // SAFETY: valid window handle and a live RECT.

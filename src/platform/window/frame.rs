@@ -680,9 +680,10 @@ impl State {
         }
     }
 
-    /// `Ctrl+,`: a small Rusty window running `rusty-config.exe` from this executable's folder
-    /// on the config file in use; a short message there when the tool is missing.
-    pub(super) fn open_settings(&self) {
+    /// The settings program in a window of its own (`[window] settings_ui = window`, and the
+    /// fallback when the modal cannot open): `rusty-config.exe` from this executable's folder on
+    /// the config file in use; a short message there when the tool is missing.
+    pub(super) fn open_settings_window(&self) {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))

@@ -1,20 +1,11 @@
-//! The settings TUI: event decoding, a cell buffer with a diffing presenter, the screens and
-//! the event loop. Only `term` talks to the operating system.
+//! The settings program: the command line, the headless `--script` mode and the console loop.
+//! The screens and the state machine are the shared `ui` module (`src/ui/`, also in
+//! `rusty_ui.dll`); only `term` talks to the operating system.
 
-mod app;
-mod decode;
-mod dialogs;
-mod event;
 mod keymap_win;
-mod layout;
-mod logo;
-mod logo_image;
-mod palette;
-mod screen;
-mod script;
 mod term;
-mod view;
-mod widgets;
+
+pub use crate::ui::{app, event, logo_image, screen, script};
 
 #[cfg(test)]
 mod tests;

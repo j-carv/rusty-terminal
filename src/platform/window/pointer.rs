@@ -172,6 +172,7 @@ impl State {
 
     /// `WM_CAPTURECHANGED`: another window took the capture (or we released it).
     pub(super) fn on_capture_lost(&mut self) -> Outcome {
+        self.modal_release_held();
         self.mouse.captured = false;
         self.end_divider_drag();
         self.set_pressed(None);
@@ -196,6 +197,9 @@ impl State {
         wparam: Wparam,
         lparam: Lparam,
     ) -> Outcome {
+        if self.modal_open() {
+            return self.modal_button(button, down, point_from_lparam(lparam));
+        }
         // The keyboard layer hides the pointer while typing; a click brings it back.
         self.show_pointer();
         let at = point_from_lparam(lparam);
@@ -245,6 +249,9 @@ impl State {
     }
 
     pub(super) fn on_pointer_move(&mut self, wparam: Wparam, lparam: Lparam) -> Outcome {
+        if self.modal_open() {
+            return self.modal_motion(point_from_lparam(lparam));
+        }
         let outcome = self.on_mouse_move();
         let at = point_from_lparam(lparam);
         self.links_pointer(wparam, at);
@@ -328,6 +335,9 @@ impl State {
         let delta = wheel_delta(wparam);
         let mods = self.pointer_mods(wparam);
         let at = self.wheel_position(lparam);
+        if self.modal_open() {
+            return self.modal_wheel(at, delta, horizontal);
+        }
         if let Some(outcome) = self.strip_wheel(delta, at) {
             return outcome;
         }

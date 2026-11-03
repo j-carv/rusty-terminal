@@ -37,6 +37,7 @@ $MenuSubKeys = @(
 # Same values as install.ps1.
 $LuauExeName = 'rusty-luau.dll'
 $ModsDllName = 'rusty_mods.dll'
+$UiDllName = 'rusty_ui.dll'
 
 # Same values as install.ps1.
 $PromptExeName = 'rusty-prompt.exe'
@@ -178,7 +179,7 @@ function Remove-Utils([string]$Dir) {
 
 function Remove-InstallFiles([string]$Dir) {
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
-    foreach ($name in @('rterm.exe', 'rusty-config.exe', $LuauExeName, $ModsDllName, 'uninstall.ps1')) {
+    foreach ($name in @('rterm.exe', 'rusty-config.exe', $LuauExeName, $ModsDllName, $UiDllName, 'uninstall.ps1')) {
         $file = Join-Path $Dir $name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         try {

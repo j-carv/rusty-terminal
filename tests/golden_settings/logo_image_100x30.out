@@ -8,7 +8,7 @@ cursor 0,2
                                             ~/.config/rusty/rusty.conf
 
 
- ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/7 ─╮
+ ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/8 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
  │                      │ │▌   Columns                            ━━●─────────────  120 cols      │
  │  ▦ ANSI palette      │ │                                                                       │
@@ -18,13 +18,13 @@ cursor 0,2
  │  ▮ Cursor         ◆1 │ │                                                                       │
  │                      │ │    Icon                                Rusted iron   Forged iron      │
  │▌ ▢ Window         ◆1 │ │                                                                       │
- │                      │ │    Inline images                      ━━●  On                         │
+ │                      │ │    Settings                           ‹ Panel in the window ›         │
  │  ↕ Scrolling         │ │                                                                       │
- │                      │ │    Image memory                       ━━●─────────────  32 MB         │
+ │                      │ │    Inline images                      ━━●  On                         │
  │  ↗ Mouse & selection │ │                                                                       │
- │                      │ │  ◆ Header logo                         Auto   Image   Text            │
+ │                      │ │    Image memory                       ━━●─────────────  32 MB         │
  │  ▣ Clipboard         │ │                                                                       │
- │                      │ │                                                                       │
+ │                      │ │  ◆ Header logo                         Auto   Image   Text            │
  │  ◇ Shortcuts      ◆1 │ │                                                                       │
  │                      │ │                                                                       │
  │  › Shell             │ ├───────────────────────────────────────────────────────────────────────┤
@@ -198,12 +198,10 @@ r17 c24 fg=#2a2f38 bg=#0f1115
 r17 c25 fg=#16181d bg=#16181d
 r17 c26 fg=#e8743b bg=#0f1115
 r17 c27-30 fg=#0f1115 bg=#0f1115
-r17 c31-43 fg=#d7dae0 bg=#0f1115
-r17 c44-65 fg=#0f1115 bg=#0f1115
-r17 c66-68 fg=#e8743b bg=#0f1115 bold
-r17 c69-70 fg=#0f1115 bg=#0f1115
-r17 c71-72 fg=#d7dae0 bg=#0f1115
-r17 c73-97 fg=#0f1115 bg=#0f1115
+r17 c31-38 fg=#d7dae0 bg=#0f1115
+r17 c39-65 fg=#0f1115 bg=#0f1115
+r17 c66-88 fg=#d7dae0 bg=#0f1115
+r17 c89-97 fg=#0f1115 bg=#0f1115
 r17 c98 fg=#e8743b bg=#0f1115
 r17 c99 fg=#16181d bg=#16181d
 r18 c0 fg=#16181d bg=#16181d
@@ -226,14 +224,12 @@ r19 c24 fg=#2a2f38 bg=#0f1115
 r19 c25 fg=#16181d bg=#16181d
 r19 c26 fg=#e8743b bg=#0f1115
 r19 c27-30 fg=#0f1115 bg=#0f1115
-r19 c31-42 fg=#d7dae0 bg=#0f1115
-r19 c43-65 fg=#0f1115 bg=#0f1115
-r19 c66-67 fg=#e8743b bg=#0f1115
-r19 c68 fg=#e8743b bg=#0f1115 bold
-r19 c69-81 fg=#3b3f46 bg=#0f1115
-r19 c82-83 fg=#0f1115 bg=#0f1115
-r19 c84-88 fg=#d7dae0 bg=#0f1115 bold
-r19 c89-97 fg=#0f1115 bg=#0f1115
+r19 c31-43 fg=#d7dae0 bg=#0f1115
+r19 c44-65 fg=#0f1115 bg=#0f1115
+r19 c66-68 fg=#e8743b bg=#0f1115 bold
+r19 c69-70 fg=#0f1115 bg=#0f1115
+r19 c71-72 fg=#d7dae0 bg=#0f1115
+r19 c73-97 fg=#0f1115 bg=#0f1115
 r19 c98 fg=#e8743b bg=#0f1115
 r19 c99 fg=#16181d bg=#16181d
 r20 c0 fg=#16181d bg=#16181d
@@ -255,17 +251,15 @@ r21 c2-23 fg=#0f1115 bg=#0f1115
 r21 c24 fg=#2a2f38 bg=#0f1115
 r21 c25 fg=#16181d bg=#16181d
 r21 c26 fg=#e8743b bg=#0f1115
-r21 c27-28 fg=#0f1115 bg=#0f1115
-r21 c29 fg=#e8743b bg=#0f1115
-r21 c30 fg=#0f1115 bg=#0f1115
-r21 c31-41 fg=#d7dae0 bg=#0f1115
-r21 c42-65 fg=#0f1115 bg=#0f1115
-r21 c66-71 fg=#8b93a1 bg=#27292d
-r21 c72 fg=#0f1115 bg=#0f1115
-r21 c73-79 fg=#16181d bg=#e8743b bold
-r21 c80 fg=#0f1115 bg=#0f1115
-r21 c81-86 fg=#8b93a1 bg=#27292d
-r21 c87-97 fg=#0f1115 bg=#0f1115
+r21 c27-30 fg=#0f1115 bg=#0f1115
+r21 c31-42 fg=#d7dae0 bg=#0f1115
+r21 c43-65 fg=#0f1115 bg=#0f1115
+r21 c66-67 fg=#e8743b bg=#0f1115
+r21 c68 fg=#e8743b bg=#0f1115 bold
+r21 c69-81 fg=#3b3f46 bg=#0f1115
+r21 c82-83 fg=#0f1115 bg=#0f1115
+r21 c84-88 fg=#d7dae0 bg=#0f1115 bold
+r21 c89-97 fg=#0f1115 bg=#0f1115
 r21 c98 fg=#e8743b bg=#0f1115
 r21 c99 fg=#16181d bg=#16181d
 r22 c0 fg=#16181d bg=#16181d
@@ -287,7 +281,17 @@ r23 c2-23 fg=#0f1115 bg=#0f1115
 r23 c24 fg=#2a2f38 bg=#0f1115
 r23 c25 fg=#16181d bg=#16181d
 r23 c26 fg=#e8743b bg=#0f1115
-r23 c27-97 fg=#0f1115 bg=#0f1115
+r23 c27-28 fg=#0f1115 bg=#0f1115
+r23 c29 fg=#e8743b bg=#0f1115
+r23 c30 fg=#0f1115 bg=#0f1115
+r23 c31-41 fg=#d7dae0 bg=#0f1115
+r23 c42-65 fg=#0f1115 bg=#0f1115
+r23 c66-71 fg=#8b93a1 bg=#27292d
+r23 c72 fg=#0f1115 bg=#0f1115
+r23 c73-79 fg=#16181d bg=#e8743b bold
+r23 c80 fg=#0f1115 bg=#0f1115
+r23 c81-86 fg=#8b93a1 bg=#27292d
+r23 c87-97 fg=#0f1115 bg=#0f1115
 r23 c98 fg=#e8743b bg=#0f1115
 r23 c99 fg=#16181d bg=#16181d
 r24 c0 fg=#16181d bg=#16181d

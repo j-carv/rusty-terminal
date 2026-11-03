@@ -30,6 +30,7 @@ mod chrome;
 #[path = "glyphs_gdi.rs"]
 mod glyphs_gdi;
 mod images;
+mod shade;
 pub use chrome::{SearchView, StripView};
 
 /// Last-resort family, present on every Windows.
@@ -305,6 +306,8 @@ pub struct Renderer {
     line_buf: LineBuf,
     /// Scaled copies of the inline images on screen (empty until one is drawn).
     images: images::Images,
+    /// The dimmed backdrop of the settings modal (see `shade.rs`).
+    shade: shade::Shade,
     /// The row being drawn has images under its text (see `images.rs`).
     under_row: bool,
 }
@@ -382,10 +385,17 @@ impl Renderer {
             fb_run: (Vec::new(), Vec::new()),
             line_buf: LineBuf::new(),
             images: images::Images::new(),
+            shade: shade::Shade::new(),
             under_row: false,
         };
         r.set_dpi(dpi);
         r
+    }
+
+    /// Darkens the rectangle `r` of the back buffer by `alpha` (0 to 255): the backdrop of the
+    /// settings modal, painted after the rows it covers.
+    pub fn shade(&mut self, r: &Rect, alpha: u8) {
+        self.shade.paint(self.dc, r, alpha);
     }
 
     /// (Re)creates the fonts for `dpi` and recomputes the cell size. The caller then resizes

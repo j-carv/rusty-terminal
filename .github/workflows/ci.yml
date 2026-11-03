@@ -101,6 +101,9 @@ jobs:
       - name: rusty_mods.dll (host dos mods, para os testes de mods)
         run: cargo build -p rusty-mods --target x86_64-pc-windows-gnu
 
+      - name: rusty_ui.dll (modal de configuracao, para os testes do modal)
+        run: cargo build -p rusty-ui --target x86_64-pc-windows-gnu
+
       - name: Tamanho dos executaveis
         shell: pwsh
         env:

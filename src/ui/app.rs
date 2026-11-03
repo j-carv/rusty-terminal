@@ -181,6 +181,8 @@ pub struct App {
     pub size: (usize, usize),
     pub quit: bool,
     pub hits: Hits,
+    /// The text of the last successful save, until the host takes it (`take_written`).
+    written: Option<String>,
     /// The slider row being dragged with the mouse.
     drag: Option<usize>,
 }
@@ -209,6 +211,7 @@ impl App {
             size,
             quit: false,
             hits: Hits::default(),
+            written: None,
             drag: None,
         };
         app.resolve_logo();
@@ -555,14 +558,21 @@ impl App {
 
     // ----- save and quit -------------------------------------------------------------------
 
+    /// The text of the last save, once: the host keeps its copy of the file in step with it.
+    pub fn take_written(&mut self) -> Option<String> {
+        self.written.take()
+    }
+
     /// Writes the file. Returns whether it succeeded.
     pub fn save(&mut self) -> bool {
         if !self.store.is_dirty() {
             self.toast(ToastKind::Ok, "Nothing to save");
             return true;
         }
-        match file::save_atomic(&self.path, &self.store.text()) {
+        let text = self.store.text();
+        match file::save_atomic(&self.path, &text) {
             Ok(()) => {
+                self.written = Some(text);
                 self.store.mark_saved();
                 match self.store.first_error() {
                     None => self.toast(ToastKind::Ok, "Saved ✓"),

@@ -522,6 +522,7 @@ def check_engine(src):
     host_dll = "rusty_mods.dll"
     assert any(d == host_dll for _, d in pairs), "package-release.sh must package rusty_mods.dll at the root of the zip"
     assert "rusty_mods.dll" in PACKAGE_PS1.read_text(encoding="utf-8"), "package-release.ps1 does not package rusty_mods.dll"
+    assert any(d == "rusty_ui.dll" for _, d in pairs) and "rusty_ui.dll" in PACKAGE_PS1.read_text(encoding="utf-8"), "the settings modal DLL rusty_ui.dll must be packaged by both scripts"
     assert re.search(r"^Install-ModHost \$InstallDir$", src, re.M), "Install-ModHost is not called in the main section"
     assert host_dll in ps_string(src, "ModsDllName") and host_dll in ps_string(un, "ModsDllName"), "ModsDllName"
     print(f"ok  mods host: rusty_mods.dll packaged, copied by install.ps1 and removed by uninstall.ps1")

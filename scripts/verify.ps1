@@ -54,6 +54,8 @@ Invoke-Step 'build-release' { cargo build --release --workspace @targetArgs }
 Invoke-Step 'build-luau' { & "$PSScriptRoot\build-luau.ps1" }
 # (b0') host dos mods: rusty_mods.dll (mods-dll\), na pasta do perfil de teste (debug) para os testes
 Invoke-Step 'build-mods' { cargo build -p rusty-mods @targetArgs }
+# (b0'') modal de configuracao: rusty_ui.dll (ui-dll\), na pasta do perfil de teste (debug) para tests\modal_*.rs
+Invoke-Step 'build-ui' { cargo build -p rusty-ui @targetArgs }
 # (b) testes: nucleo + golden + janela (o alvo Windows e o nativo aqui)
 Invoke-Step 'test' { cargo test --workspace --no-fail-fast @targetArgs }
 # (c) clippy

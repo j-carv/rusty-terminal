@@ -1,0 +1,19 @@
+[package]
+name = "rusty-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Modal de configuracao do Rusty (rusty_ui.dll): carregada pelo rterm.exe so quando o modal abre"
+publish = false
+build = "build.rs"
+
+# The sources are the terminal's own: src/core (pure logic) and src/ui (the settings TUI) are
+# compiled here through #[path] modules, and the C ABI is src/platform/ui/dll/exports.rs.
+# No dependencies.
+[lib]
+name = "rusty_ui"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[build-dependencies]
