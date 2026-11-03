@@ -1,6 +1,12 @@
-# Publicacao de release: sobe uma tag v* e este workflow cria o GitHub Release (ver docs/RELEASING.md).
+# Publicacao de release: cria o GitHub Release de uma versao (ver docs/RELEASING.md). Dois gatilhos, o mesmo job:
+#
+# - push de tag v*: a tag ja existe e e o que se publica; o gh release create confere com --verify-tag.
+# - workflow_dispatch (aba Actions ou API): informe a tag (vX.Y.Z ou vX.Y.Z-alpha.N / -beta.N / -rc.N) e o ref a
+#   construir (commit, branch ou tag; padrao main). O workflow constroi esse ref; se a tag ainda nao existe, o
+#   gh release create a cria no commit construido. Dispensa o push da tag, que o ambiente do orquestrador nao faz.
 #
 # - Tag com -alpha, -beta ou -rc: o release sai marcado como pre-release.
+# - Recusa (antes do build) tag que ja tem release e tag que ja existe apontando para outro commit. Nada e sobrescrito.
 # - Os arquivos sao os de scripts\package-release.ps1 (o mesmo layout do scripts/package-release.sh):
 #   rusty-<versao>-windows-x64.zip, rterm.exe e SHA256SUMS.txt.
 # - As notas vem da secao da versao em CHANGELOG.md, com o status honesto e a lista de SHA-256.
@@ -11,6 +17,17 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag do release, ex.: v0.1.0-alpha.1'
+        required: true
+        type: string
+      ref:
+        description: 'Commit, branch ou tag a construir e marcar (padrao: main)'
+        required: false
+        default: main
+        type: string
 
 permissions:
   contents: write
@@ -23,29 +40,71 @@ jobs:
       RUSTFLAGS: -D warnings
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # Tag do release: a empurrada (push de tag) ou a digitada (workflow_dispatch).
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4.2.2
+        with:
+          # workflow_dispatch: o ref informado. Push de tag: vazio, o padrao (o proprio commit da tag).
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || '' }}
 
-      - name: Versao e tipo do release
+      - name: Versao, tipo e conferencias do release
         shell: bash
         run: |
           set -euo pipefail
-          TAG="$GITHUB_REF_NAME"
-          VERSION="${TAG#v}"
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
-            echo "tag $TAG fora do formato vX.Y.Z ou vX.Y.Z-alpha.N / -beta.N / -rc.N" >&2
-            exit 1
+          die() { echo "release: $*" >&2; exit 1; }
+          TAG="$RELEASE_TAG"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            die "tag $TAG fora do formato vX.Y.Z ou vX.Y.Z-alpha.N / -beta.N / -rc.N"
           fi
+          VERSION="${TAG#v}"
+          BASE="${VERSION%%-*}"
           case "$TAG" in
             *-alpha*|*-beta*|*-rc*) PRERELEASE=1 ;;
             *) PRERELEASE=0 ;;
           esac
+
+          # A versao do Cargo tem de ser a base (alpha, beta e rc nao entram no Cargo). O package-release confere de novo.
+          for manifest in Cargo.toml prompt/Cargo.toml utils/Cargo.toml; do
+            v=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
+            [ "$v" = "$BASE" ] || die "$manifest tem version = \"$v\", esperado \"$BASE\""
+          done
+
+          # A secao "## [<versao>]" do CHANGELOG.md, sem o cabecalho. Extraida aqui para falhar antes do build.
+          SECTION="$RUNNER_TEMP/changelog-section.md"
+          awk -v v="$VERSION" '
+            /^## \[/ { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$SECTION"
+          grep -q '[^[:space:]]' "$SECTION" || die "CHANGELOG.md nao tem a secao [$VERSION] (ou ela esta vazia)"
+
+          # Nunca sobrescreve: release ja existente para a tag recusa aqui, antes do build.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            die "ja existe release para $TAG; nao sobrescrevo (publique o proximo numero, ver docs/RELEASING.md)"
+          fi
+
+          # O commit construido: o HEAD do checkout. No disparo manual GITHUB_SHA e o do branch de onde o
+          # workflow foi disparado, nao o do ref informado.
+          RELEASE_SHA=$(git rev-parse HEAD)
+          # Tag ja existente no remoto tem de apontar para o commit construido: o gh release create nao move tag.
+          # A linha "refs/tags/<tag>^{}" traz o commit de uma tag anotada. O filtro por padrao do ls-remote
+          # nao a traz, por isso a lista inteira de tags e filtrada aqui.
+          TAG_SHA=$(git ls-remote --tags origin | awk -v t="refs/tags/$TAG" '
+            $2 == (t "^{}") { peeled = $1 }
+            $2 == t { plain = $1 }
+            END { if (peeled != "") print peeled; else print plain }
+          ')
+          if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
+            die "a tag $TAG ja existe e aponta para $TAG_SHA, nao para o commit construido ($RELEASE_SHA)"
+          fi
+
           {
             echo "TAG=$TAG"
             echo "VERSION=$VERSION"
             echo "PRERELEASE=$PRERELEASE"
+            echo "RELEASE_SHA=$RELEASE_SHA"
           } >> "$GITHUB_ENV"
-          echo "release $TAG (pre-release: $PRERELEASE)"
+          echo "release $TAG em $RELEASE_SHA (pre-release: $PRERELEASE, gatilho: $GITHUB_EVENT_NAME)"
 
       - name: MinGW-w64 (g++ e gcc do alvo gnu)
         shell: pwsh
@@ -68,20 +127,12 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="$RUNNER_TEMP/release-notes.md"
-          # A secao "## [<versao>]" do CHANGELOG.md, sem o cabecalho.
-          awk -v v="$VERSION" '
-            /^## \[/ { if (found) exit; if (index($0, "[" v "]")) { found = 1; next } }
-            found { print }
-          ' CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
-          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/changelog-section.md"; then
-            echo "CHANGELOG.md nao tem a secao [$VERSION]" >&2
-            exit 1
-          fi
           {
-            echo "**Status:** validado sob Wine 9 (build cruzado no Linux). A validacao em Windows real ainda esta pendente: veja o [roteiro de validacao](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/WINDOWS-CHECKLIST.md)."
+            echo "**Status:** validado sob Wine 9 (build cruzado no Linux). A validacao em Windows real ainda esta pendente: veja o [roteiro de validacao](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_SHA/docs/WINDOWS-CHECKLIST.md)."
             echo
             echo "**Licenca:** o repositorio ainda nao tem licenca; nenhuma permissao de uso, copia ou redistribuicao e concedida."
             echo
+            # A secao ja foi extraida e conferida no passo de versao.
             cat "$RUNNER_TEMP/changelog-section.md"
             echo "## SHA-256"
             echo
@@ -98,11 +149,16 @@ jobs:
           set -euo pipefail
           PRE=()
           if [ "$PRERELEASE" = 1 ]; then PRE=(--prerelease); fi
+          # Push de tag: a tag ja existe e --verify-tag confere. Disparo manual: sem --verify-tag, porque a tag
+          # pode nao existir; o gh release create a cria no --target (o commit construido).
+          VERIFY=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then VERIFY=(--verify-tag); fi
           gh release create "$TAG" \
             "dist/rusty-$VERSION-windows-x64.zip" \
             dist/rterm.exe \
             dist/SHA256SUMS.txt \
+            --target "$RELEASE_SHA" \
             --title "Rusty $TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --verify-tag \
+            "${VERIFY[@]}" \
             "${PRE[@]}"
