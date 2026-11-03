@@ -1,8 +1,14 @@
 # Como publicar um release
 
-Um release é uma **tag** `v*` no GitHub. Ao subir a tag, o workflow `.github/workflows/release.yml` compila o Rusty no
-Windows, monta o pacote e cria o GitHub Release com os arquivos e as notas. Nada de publicação manual: quem publica é o
-CI, com o `GITHUB_TOKEN` embutido e `permissions: contents: write`.
+Um release é uma **tag** `v*` no GitHub, com os arquivos e as notas montados pelo CI. O workflow
+`.github/workflows/release.yml` compila o Rusty no Windows, monta o pacote e cria o GitHub Release. Nada de publicação
+manual: quem publica é o CI, com o `GITHUB_TOKEN` embutido e `permissions: contents: write`.
+
+O workflow tem **dois gatilhos**, e os dois rodam os mesmos passos:
+
+- **Push de tag** (caminho A): a tag `v*` é empurrada e é ela que se publica.
+- **Disparo manual** (caminho B, `workflow_dispatch`): você informa a tag e o commit (ou branch) a construir. Se a tag
+  ainda não existe, o `gh release create` a cria no commit construído. Serve quando o push de tag não está disponível.
 
 ## Versões
 
@@ -28,27 +34,70 @@ CI, com o `GITHUB_TOKEN` embutido e `permissions: contents: write`.
    `cd dist && sha256sum -c SHA256SUMS.txt`. O binário gerado no Linux não é o que vai para o release: o oficial sai do
    Windows.
 5. **Commit** da versão e do changelog (um commit por tarefa, como no resto do repositório) e **push** da branch.
-6. **Tag e push da tag**, apontando para o commit de release:
+6. **Publique**, por um dos dois caminhos:
 
-   ```sh
-   git tag -a v0.1.0-alpha.1 -m "Rusty v0.1.0-alpha.1"
-   git push origin v0.1.0-alpha.1
-   ```
+   - **Caminho A, tag e push da tag**, apontando para o commit de release:
+
+     ```sh
+     git tag -a v0.1.0-alpha.1 -m "Rusty v0.1.0-alpha.1"
+     git push origin v0.1.0-alpha.1
+     ```
+
+   - **Caminho B, disparo manual**, sem push de tag: ver "Disparo manual" abaixo.
 
 7. **Acompanhe** o workflow `Release` na aba Actions. Quando terminar, o release aparece em
    `https://github.com/<dono>/<repositório>/releases`.
 
+## Disparo manual (workflow_dispatch)
+
+Pré-requisito: o `release.yml` precisa estar na branch padrão (`main`). O GitHub só mostra o botão "Run workflow" de um
+workflow que existe nela, e o disparo pela API lê o arquivo do `ref` do próprio disparo, que deve ser `main`.
+
+Entradas:
+
+- `tag` (obrigatória): `vX.Y.Z` ou `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N`, por exemplo `v0.1.0-alpha.1`.
+- `ref` (padrão `main`): o commit, branch ou tag a construir e marcar. Para publicar um commit específico, informe o SHA
+  completo.
+
+Como disparar:
+
+- **Aba Actions:** Actions → Release → Run workflow → Branch `main`, preencha `tag` e `ref`.
+- **gh CLI:**
+
+  ```sh
+  gh workflow run release.yml --ref main -f tag=v0.1.0-alpha.1 -f ref=<sha-do-commit>
+  ```
+
+- **API REST:** `POST /repos/<dono>/<repositório>/actions/workflows/release.yml/dispatches`, com o corpo JSON abaixo
+  (por exemplo, `gh api -X POST repos/<dono>/<repositório>/actions/workflows/release.yml/dispatches --input disparo.json`):
+
+  ```json
+  { "ref": "main", "inputs": { "tag": "v0.1.0-alpha.1", "ref": "<sha-do-commit>" } }
+  ```
+
+O que o disparo faz: checkout do `ref`; as conferências do passo de versão (abaixo); build e pacote como no caminho A; e
+o `gh release create` com `--target` no commit construído. Se a tag não existe, ela é criada nesse commit, como tag leve
+(aponta direto para o commit, sem mensagem). Se a tag já existe, ela tem de apontar para esse commit; senão o disparo para
+antes do build. Nada é sobrescrito: se já houver release para a tag, o disparo para antes do build.
+
+Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<versão>]` no CHANGELOG.md.
+
 ## O que o release.yml faz
 
-1. Valida a tag: tem de ser `vX.Y.Z` ou `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N`. Decide se é pré-release.
+1. **Entrada e conferências**, antes do build (falha rápido): valida a tag (`vX.Y.Z` ou `vX.Y.Z-alpha.N` / `-beta.N` /
+   `-rc.N`), deriva a versão (sem o `v`) e decide se é pré-release. Confere que `Cargo.toml`, `prompt/Cargo.toml` e
+   `utils/Cargo.toml` têm a versão base; que o CHANGELOG tem a seção `## [<versão>]`; que não existe release para a tag;
+   e que a tag, se já existe no remoto, aponta para o commit construído. Esse commit é o HEAD do checkout.
 2. Instala o MinGW-w64 (gcc e g++ de x86_64) pelo `pacman` do MSYS2 que vem no runner (`C:\msys64`) e põe o
    `mingw64\bin` no PATH. O alvo `x86_64-pc-windows-gnu` é adicionado com `rustup target add`.
 3. Roda `scripts\package-release.ps1 -Version <versão>`: confere que o Cargo tem a mesma versão base, compila em release
    com `-D warnings`, gera `target\mods\rusty-luau.dll`, confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip.
 4. Monta as notas: a seção da versão do CHANGELOG, o status (validado sob Wine; validação em Windows real pendente, com
    link para `docs/WINDOWS-CHECKLIST.md`), a nota de licença e a lista de SHA-256.
-5. Roda `gh release create` com `--title "Rusty <tag>"`, `--notes-file` e `--prerelease` quando for pré-release. Os
-   arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e `SHA256SUMS.txt`.
+5. Roda `gh release create` com `--target` (o commit construído), `--title "Rusty <tag>"`, `--notes-file` e `--prerelease`
+   quando for pré-release. No caminho A acrescenta `--verify-tag`, porque a tag já tem de existir; no caminho B não,
+   porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e
+   `SHA256SUMS.txt`.
 
 O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
 `rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `scripts/install.ps1`,
@@ -107,5 +156,8 @@ Um release com defeito grave sai do ar sem apagar o histórico:
 - O `.exe` não é bit a bit idêntico entre builds diferentes (o caminho de build e a versão do gcc entram no binário).
   Os SHA-256 valem para os arquivos publicados, não para uma recompilação.
 - `dist/` não está no `.gitignore`: não faça `git add` dessa pasta.
-- O workflow de release não roda o gate completo. O gate roda na branch (`verify.sh` e `verify.ps1`); a tag deve apontar
-  para um commit em que ele já passou.
+- O workflow de release não roda o gate completo. O gate roda na branch (`verify.sh` e `verify.ps1`); a tag, ou o `ref`
+  do disparo manual, deve apontar para um commit em que ele já passou.
+- No disparo manual, o `GITHUB_SHA` do workflow é o do branch de onde ele foi disparado, não o do `ref` informado. Por
+  isso o commit publicado vem do checkout (`git rev-parse HEAD`), e é ele que aparece em `VERSION.txt` e nas notas.
+- O disparo manual só funciona depois que `release.yml` estiver em `main` (ver "Disparo manual").
