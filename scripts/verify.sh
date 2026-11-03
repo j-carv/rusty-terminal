@@ -78,6 +78,9 @@ step luau-engine scripts/test-luau-engine.sh
 # (g) pureza do nucleo
 step check-core-purity core_purity
 
+# AVISO de RAM (check-ram sai com 0 quando so ha aviso): repetido no fim, sem mudar o veredito.
+grep -h ' -> AVISO$' "$LOGDIR/check-ram.log" 2>/dev/null | sed 's/^/AVISO| /' || true
+
 echo
 if [ ${#failed[@]} -eq 0 ]; then
   echo "VERIFY: PASS"

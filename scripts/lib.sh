@@ -15,9 +15,10 @@ current_milestone() {
   sed -n 's/^\*\*Milestone atual:\*\* *\(M[0-9]*\).*/\1/p' "$ROOT/PROGRESS.md" | head -n1
 }
 
-# Limite de RAM em KB para o milestone dado, de scripts/ram-limits.txt.
-ram_limit_kb() {
-  awk -v m="$1" '$1 !~ /^#/ && $1 == m { print $2; exit }' "$ROOT/scripts/ram-limits.txt"
+# Limites de RAM do milestone dado, de scripts/ram-limits.txt: alvo_ws falha_ws alvo_priv falha_priv
+# (so os que a linha tiver; vazio se o milestone nao tiver linha). Ver o cabecalho do arquivo.
+ram_limit_fields() {
+  awk -v m="$1" '$1 !~ /^#/ && $1 == m { $1 = ""; sub(/^ +/, ""); print; exit }' "$ROOT/scripts/ram-limits.txt"
 }
 
 # Cria o prefixo $WINEPREFIX se ainda nao existe: wineboot -i sem janelas (alguns segundos no
@@ -153,14 +154,20 @@ wine_with_open_stdin() {
   return $rc
 }
 
-# Working set (KB) de um processo Wine com uma janela vazia (scripts/ram-baseline/empty_window.rs):
-# o piso do Wine para qualquer programa com janela. Precisa de $DISPLAY (ensure_display).
-wine_window_baseline_kb() {
+# Linha "working_set_kb=N private_kb=M" de um processo Wine com uma janela vazia
+# (scripts/ram-baseline/empty_window.rs): o piso do Wine para qualquer programa com janela.
+# Precisa de $DISPLAY (ensure_display). Sai vazia se a medicao falhar.
+wine_window_baseline_line() {
   local root out
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   mkdir -p "$root/target/ram-baseline"
   rustc --edition 2021 --target x86_64-pc-windows-gnu -C opt-level=z -C panic=abort \
     "$root/scripts/ram-baseline/empty_window.rs" -o "$root/target/ram-baseline/empty_window.exe" || return 1
   out=$(WINEDEBUG=-all timeout 60 wine "$root/target/ram-baseline/empty_window.exe" 2>/dev/null | tr -d '\r' | grep working_set_kb= | tail -n1)
-  sed -n 's/.*working_set_kb=\([0-9]*\).*/\1/p' <<<"$out"
+  printf '%s\n' "$out"
+}
+
+# Working set (KB) da janela vazia: so o numero (bench.sh e check-ram.sh).
+wine_window_baseline_kb() {
+  sed -n 's/.*working_set_kb=\([0-9]*\).*/\1/p' <<<"$(wine_window_baseline_line)"
 }

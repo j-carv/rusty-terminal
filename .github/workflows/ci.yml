@@ -153,6 +153,19 @@ jobs:
         shell: pwsh
         run: .\scripts\verify.ps1
 
+      - name: Avisos de RAM (anotacao; nao falha o passo)
+        # check-ram.ps1 sai com 0 no AVISO (working set acima de 10 MB ou privado acima do alvo, abaixo da falha).
+        # Esta anotacao aparece no resumo do run; o veredito do verify continua o do passo acima.
+        if: always()
+        shell: pwsh
+        run: |
+          $log = 'target\verify-logs\check-ram.log'
+          if (Test-Path -LiteralPath $log) {
+            Get-Content -LiteralPath $log | Where-Object { $_ -match ' -> AVISO$' } | ForEach-Object {
+              Write-Output "::warning title=check-ram AVISO::$($_.Trim())"
+            }
+          }
+
       - name: Log do verify (sempre)
         if: always()
         uses: actions/upload-artifact@v4.6.2
