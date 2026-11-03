@@ -455,7 +455,7 @@ def check_icon(src):
 ENGINE_DLL = "rusty-luau.dll"
 PACKAGE_SH = SCRIPTS.parent / "scripts" / "package-release.sh"
 PACKAGE_PS1 = SCRIPTS / "package-release.ps1"
-HOST_RS = SCRIPTS.parent / "src" / "platform" / "mods" / "host.rs"
+HOST_RS = SCRIPTS.parent / "src" / "platform" / "mods" / "dll" / "host.rs"
 
 
 def package_pairs_sh():

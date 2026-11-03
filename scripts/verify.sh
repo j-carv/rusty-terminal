@@ -49,6 +49,8 @@ step build-windows-release cargo build --release --workspace --target "$WIN"
 step build-native cargo build --workspace
 # (b0) motor de mods: target/mods/rusty-luau.dll, carregada pelos testes de mods (tests/mods_host.rs).
 step build-luau scripts/build-luau.sh
+# (b0') host dos mods: rusty_mods.dll (mods-dll/), na pasta do perfil de teste (debug) para os testes.
+step build-mods cargo build -p rusty-mods --target "$WIN"
 # (b) testes: nucleo + golden nativos, e no alvo Windows via Wine. Em utils/ os testes
 # diferenciais contra o GNU coreutils rodam so no Linux; os de Windows rodam sob Wine.
 step test-native cargo test --workspace --no-fail-fast

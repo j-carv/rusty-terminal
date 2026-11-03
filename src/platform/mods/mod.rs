@@ -1,6 +1,6 @@
-//! Luau mods on the platform side: the engine (`rusty-luau.dll`, loaded on demand) and the host
-//! that runs each mod in its own VM. The rules live in `core::mods`; this module only moves them
-//! to and from the engine. See `docs/MODS.md` and `mods/engine/rusty_luau.h`.
+//! Luau mods on the platform side: `rusty_mods.dll` (the host, built from `mods-dll/` and loaded only
+//! when a mod is enabled) and the window's side of it. The rules live in `core::mods`; the host's code is in
+//! `dll/` (compiled into the DLL, not into `rterm.exe`). See `docs/MODS.md`.
 
-pub mod ffi;
 pub mod host;
+pub mod loader;

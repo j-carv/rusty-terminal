@@ -1,0 +1,18 @@
+[package]
+name = "rusty-mods"
+version = "0.1.0"
+edition = "2021"
+description = "Host dos mods Luau do Rusty (rusty_mods.dll): carregada pelo rterm.exe so quando ha mod habilitado"
+publish = false
+build = "build.rs"
+
+# The sources are the terminal's own: src/core (pure logic) and src/platform/mods/dll (the host and
+# the Luau glue) are compiled here through #[path] modules, so this crate has no dependencies.
+[lib]
+name = "rusty_mods"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+
+[build-dependencies]

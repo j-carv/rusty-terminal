@@ -70,14 +70,15 @@ impl Sandbox {
         path
     }
 
-    /// Copies the engine next to `rterm.exe`, where the window looks for it. False when it was
-    /// not built.
+    /// Copies the engine next to `rterm.exe`, where the window looks for it, and checks that the
+    /// mods DLL (`rusty_mods.dll`, built into the same profile folder) is there too. False when
+    /// something was not built.
     fn engine_next_to_exe(&self) -> bool {
-        if !Path::new(ENGINE).is_file() {
-            eprintln!("SKIP mods_window: {ENGINE} is missing; run scripts/build-luau.sh");
+        let exe_dir = Path::new(EXE).parent().expect("the exe's folder");
+        if !Path::new(ENGINE).is_file() || !exe_dir.join("rusty_mods.dll").is_file() {
+            eprintln!("SKIP mods_window: {ENGINE} or rusty_mods.dll is missing; run scripts/build-luau.sh and cargo build -p rusty-mods");
             return false;
         }
-        let exe_dir = Path::new(EXE).parent().expect("the exe's folder");
         fs::copy(ENGINE, exe_dir.join("rusty-luau.dll")).expect("copy the engine");
         true
     }
