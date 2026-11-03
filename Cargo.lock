@@ -7,6 +7,10 @@ name = "rterm"
 version = "0.1.0"
 
 [[package]]
+name = "rusty-mods"
+version = "0.1.0"
+
+[[package]]
 name = "rusty-prompt"
 version = "0.1.0"
 

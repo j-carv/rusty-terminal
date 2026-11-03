@@ -46,6 +46,7 @@ estiver aberto o script avisa para fechá-lo).
 | Menu "Open in Rusty" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
 | Configuração | `%LOCALAPPDATA%\Programs\Rusty\rusty-config.exe`, ao lado do `rterm.exe` |
 | Motor de mods | `%LOCALAPPDATA%\Programs\Rusty\rusty-luau.dll`, ao lado do `rterm.exe` (o `rterm.exe` procura primeiro ali, depois em `%LOCALAPPDATA%\Rusty`). Se a DLL não for encontrada, o instalador avisa e segue: os mods ficam desligados |
+| Host dos mods | `%LOCALAPPDATA%\Programs\Rusty\rusty_mods.dll`, ao lado do `rterm.exe` (mesma busca do motor). Carregado só com mod habilitado; sem ela os mods ficam desligados |
 | Mods (só com `-Mods`) | `%APPDATA%\Rusty\mods\`, vazia, ou com `hello` se `docs\mods-template\hello` existir |
 | Prompt | `%LOCALAPPDATA%\Programs\Rusty\bin\rusty-prompt.exe` e `%LOCALAPPDATA%\Programs\Rusty\shell\rusty-init.ps1` (ver `docs/PROMPT.md`) |
 | Bloco no perfil (só com `-PromptProfile`) | Entre as linhas `# >>> rusty-prompt >>>` e `# <<< rusty-prompt <<<` do perfil de cada PowerShell instalado |
@@ -90,7 +91,7 @@ passa a ser `rterm.exe --cwd "%V."` e usa o shell do `[shell]`, sem essas limita
 
 ## Mods
 
-O motor (`rusty-luau.dll`) é copiado pelo `install.ps1` junto do `rterm.exe`, mas o `rterm.exe` só o abre quando há um mod
+O motor (`rusty-luau.dll`) e o host dos mods (`rusty_mods.dll`) são copiados pelo `install.ps1` junto do `rterm.exe`, mas o `rterm.exe` só os abre quando há um mod
 habilitado. Para instalar um mod: copie a pasta dele (por exemplo `docs\mods-examples\clock`) para
 `%APPDATA%\Rusty\mods\<nome>\` e adicione o nome em `[mods] enabled` do `rusty.conf`. Uma pasta fora da lista fica lá sem
 rodar. Detalhes e exemplos em `docs/MODS.md`. A ligação do host de mods à janela ainda está em andamento (ver
@@ -105,7 +106,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 (ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
 Menu Iniciar e da Área de Trabalho, as entradas do PATH, o bloco `rusty-prompt` dos perfis do PowerShell (expressão regular
 `(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?`; o resto do perfil fica intacto), os comandos Unix
-(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll` e `uninstall.ps1`
+(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll`, `rusty_mods.dll` e `uninstall.ps1`
 da pasta de instalação (a pasta só se ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido
 se foi usado na instalação (exceto ao rodar a cópia instalada). Os dados do usuário em `%LOCALAPPDATA%\Rusty` (`z.txt`,
 `prompt.ini`, `themes`, configuração, dados dos mods) e os mods em `%APPDATA%\Rusty\mods` nunca são tocados.

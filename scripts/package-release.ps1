@@ -78,6 +78,9 @@ foreach ($exe in @('rterm.exe', 'rusty-config.exe', 'rusty-prompt.exe', 'rusty-u
 if (-not (Test-Path -LiteralPath "$root\target\mods\rusty-luau.dll" -PathType Leaf)) {
     Fail 'falta target\mods\rusty-luau.dll (scripts\build-luau.ps1)'
 }
+if (-not (Test-Path -LiteralPath "$rel\rusty_mods.dll" -PathType Leaf)) {
+    Fail "falta $rel\rusty_mods.dll (cargo build --release --workspace)"
+}
 & "$PSScriptRoot\check-size.ps1"
 if ($LASTEXITCODE -ne 0) { Fail 'tamanho acima do limite (check-size.ps1)' }
 
@@ -92,6 +95,7 @@ $files = @(
     @("$rel\rusty-prompt.exe", 'rusty-prompt.exe'),
     @("$rel\rusty-utils.exe", 'rusty-utils.exe'),
     @("$root\target\mods\rusty-luau.dll", 'rusty-luau.dll'),
+    @("$rel\rusty_mods.dll", 'rusty_mods.dll'),
     @("$root\README.md", 'README.md'),
     @("$root\README.en.md", 'README.en.md'),
     @("$root\config.example.ini", 'config.example.ini'),
@@ -164,7 +168,7 @@ Write-LfFile "$Dist\SHA256SUMS.txt" $sums
 
 # ---- conferencia do zip: entradas obrigatorias, pasta unica e rterm.exe igual ao avulso.
 $required = @(
-    'rterm.exe', 'rusty-config.exe', 'rusty-prompt.exe', 'rusty-utils.exe', 'rusty-luau.dll',
+    'rterm.exe', 'rusty-config.exe', 'rusty-prompt.exe', 'rusty-utils.exe', 'rusty-luau.dll', 'rusty_mods.dll',
     'README.md', 'README.en.md', 'config.example.ini', 'VERSION.txt',
     'scripts/install.ps1', 'scripts/uninstall.ps1', 'shell/rusty-init.ps1', 'utils/shell/rusty-unix.ps1',
     'docs/INSTALL.md', 'docs/WINDOWS-CHECKLIST.md', 'docs/MODS.md'

@@ -18,7 +18,7 @@ português; os nomes da API e as chaves são em inglês.
   `.luau` na mesma pasta, carregados com `require`.
 - O código roda no **Luau** (dialeto de Lua criado pela Roblox, versão 0.745, usado aqui sem nada da plataforma
   Roblox), dentro de uma VM por mod.
-- A VM fica num `rusty-luau.dll` separado, carregado **só quando há algum mod habilitado**.
+- A VM fica num `rusty-luau.dll` separado, carregado **só quando há algum mod habilitado**. O host dos mods (manifestos, permissões, lojas, eventos) fica no `rusty_mods.dll` (crate `mods-dll/`, fora do `rterm.exe`), carregado pela mesma condição; o `rterm.exe` só troca mensagens com ele (`platform/mods/host.rs`, `loader.rs`).
 - O mod recebe **eventos** (abriu uma aba, o comando terminou, a tecla foi pressionada...) e chama a **API** `rusty.*`
   para agir: rodar ações nativas, mexer em abas e painéis, mostrar um segmento na barra de status, colocar um item na
   paleta de comandos, abrir um popup com lista e campo de texto, colorir trechos do texto na tela, guardar dados, ler
@@ -38,6 +38,7 @@ especificação, que pedem confirmação. Cada uma aparece também no ponto do t
 | Tema | Decisão |
 | --- | --- |
 | Motor | Luau oficial (`vendor/luau`, 0.745) compilado em `rusty-luau.dll`; carregado só com mod habilitado. |
+| Host | `rusty_mods.dll` (crate `mods-dll/`): o host em si, carregado só com mod habilitado. Sem ela os mods ficam desligados. |
 | Sandbox | Sem `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`, `getfenv`, `setfenv`. `require` próprio, só para a pasta do mod. |
 | Memória | 8 MB por VM (`memory_mb`, padrão 8). Estourou: mod desativado. |
 | Tempo | 20 ms por callback (`time_ms`, padrão 20). Estourou: callback abortado e mod desativado, com notificação. |
@@ -81,15 +82,17 @@ src/core/mods/        puro, sem Win32 e sem unsafe (regra do projeto)
   value.rs            codificação de valores do ABI (tags 0 a 7)
 
 src/platform/mods/    unsafe permitido, com // SAFETY:
-  ffi.rs              LoadLibraryW/GetProcAddress e as funções rl_* do ABI
-  vm.rs               (fase 2) uma VM por mod, orçamento de tempo (relógio), memória; hoje está em ffi.rs e host.rs
-  host.rs             implementação das funções rusty.* que tocam o sistema
+  loader.rs           (rterm.exe) LoadLibraryW/GetProcAddress de rusty_mods.dll e as funções rm_* do ABI dela
+  host.rs             (rterm.exe) ponte: envia eventos, recebe pedidos e avisos, guarda o estado mostrado nas configurações
+  dll/                (compilado só no rusty_mods.dll, via mods-dll/): host.rs (uma VM por mod, orçamento, lojas), luau.rs (rl_* do
+                      rusty-luau.dll), exports.rs (rm_* e a codificação dos pedidos)
   watch.rs            (fase 2) observa a pasta mods\ (reaproveita a thread de recarga)
 
 mods/engine/rusty_luau.h   ABI C do rusty-luau.dll (versão 1; cabeçalho no ramo)
 mods/engine/shim.cpp       shim C++ sobre a VM do Luau; test_engine.cpp testa a DLL
 vendor/luau/               Luau 0.745 (VENDOR.txt); não é dependência do Cargo
 scripts/build-luau.sh      compila vendor/luau + shim em rusty-luau.dll
+mods-dll/                  crate rusty_mods.dll: compila src/core e src/platform/mods/dll (host, Luau, exports)
 ```
 
 - O **núcleo** (`src/core/mods/`) decide tudo que não precisa do sistema: validação, permissões, fila, limites, regex,
@@ -348,7 +351,7 @@ Notas:
 
 ### 9.0 API registrada nesta fase
 
-Esta é a API que o host registra hoje (`src/platform/mods/host.rs`, ABI 1). Os nomes das seções 9.1 a 9.11 que não
+Esta é a API que o host registra hoje (`src/platform/mods/dll/host.rs`, ABI 1). Os nomes das seções 9.1 a 9.11 que não
 aparecem aqui são **fase 2**: descrevem o alvo e não existem no host até serem registrados. Os exemplos usam esses
 nomes e dizem isso no topo do `init.luau`.
 

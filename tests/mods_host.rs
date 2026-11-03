@@ -15,6 +15,16 @@ use std::time::{Duration, Instant};
 /// The engine that `scripts/build-luau.sh` writes.
 const ENGINE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/mods/rusty-luau.dll");
 
+/// The mods DLL (`rusty_mods.dll`, built from `mods-dll/`) that the profile folder of this test
+/// program holds. `scripts/verify.sh` builds it before the tests.
+fn mods_dll() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test program");
+    exe.parent()
+        .and_then(Path::parent)
+        .expect("the profile folder")
+        .join("rusty_mods.dll")
+}
+
 /// A folder of mods for one test, removed when the test ends.
 struct Folder {
     root: PathBuf,
@@ -43,6 +53,7 @@ impl Folder {
             data_dir: Some(self.root.join("mod-data")),
             log_path: Some(self.log()),
             engine_path: Some(PathBuf::from(ENGINE)),
+            module_path: Some(mods_dll()),
         })
     }
 
@@ -63,10 +74,10 @@ impl Drop for Folder {
 
 /// True when the engine is there. Without it (no mingw when it was built) the test says so.
 fn engine_built() -> bool {
-    if Path::new(ENGINE).is_file() {
+    if Path::new(ENGINE).is_file() && mods_dll().is_file() {
         return true;
     }
-    eprintln!("SKIP mods_host: {ENGINE} is missing; run scripts/build-luau.sh (needs mingw-w64)");
+    eprintln!("SKIP mods_host: {ENGINE} or the mods DLL is missing; run scripts/build-luau.sh and cargo build -p rusty-mods (needs mingw-w64)");
     false
 }
 
@@ -85,6 +96,7 @@ fn without_any_mod_nothing_is_loaded_or_dispatched() {
         data_dir: None,
         log_path: None,
         engine_path: Some(PathBuf::from("does-not-exist.dll")),
+        module_path: None,
     });
     host.enable(&[]);
     assert!(host.statuses().is_empty());
@@ -101,6 +113,7 @@ fn without_the_engine_the_mod_is_disabled_and_the_host_goes_on() {
         data_dir: Some(folder.root.join("mod-data")),
         log_path: Some(folder.log()),
         engine_path: Some(folder.root.join("missing.dll")),
+        module_path: Some(mods_dll()),
     });
     host.enable(&["plain"]);
     let status = host.statuses().remove(0);

@@ -14,6 +14,15 @@ use std::path::{Path, PathBuf};
 /// The engine that `scripts/build-luau.sh` writes.
 const ENGINE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/target/mods/rusty-luau.dll");
 
+/// The mods DLL (`rusty_mods.dll`) in the profile folder of this test program (`verify.sh` builds it).
+fn mods_dll() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test program");
+    exe.parent()
+        .and_then(Path::parent)
+        .expect("the profile folder")
+        .join("rusty_mods.dll")
+}
+
 /// The API the host registers in this phase, by path (`API` in `platform::mods::host`).
 const REGISTERED: [&str; 12] = [
     "rusty.on",
@@ -97,8 +106,8 @@ fn examples_have_valid_manifests_and_compile() {
             );
         }
     }
-    if !Path::new(ENGINE).is_file() {
-        eprintln!("SKIP mods_examples: {ENGINE} is missing; run scripts/build-luau.sh");
+    if !Path::new(ENGINE).is_file() || !mods_dll().is_file() {
+        eprintln!("SKIP mods_examples: {ENGINE} or the mods DLL is missing; run scripts/build-luau.sh and cargo build -p rusty-mods");
         return;
     }
     let root = std::env::temp_dir().join(format!("rterm-examples-{}", std::process::id()));
@@ -127,6 +136,7 @@ fn examples_have_valid_manifests_and_compile() {
             data_dir: Some(data.clone()),
             log_path: None,
             engine_path: Some(PathBuf::from(ENGINE)),
+            module_path: Some(mods_dll()),
         });
         host.enable(&[name.as_str()]);
         let status = host.statuses().remove(0);
