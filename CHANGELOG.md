@@ -7,7 +7,18 @@ cada entrada fica na seção do release que a publica.
 
 ## [Não lançado]
 
-(nada ainda)
+### Adicionado
+
+- `--help` e `--version` em todos os comandos do `rusty-utils` (`ls --help`, `ls --version`): respondidos pelo despachante
+  antes das opções de cada comando, só quando são o primeiro argumento (`utils/src/help.rs`). `--help` imprime a linha
+  de uso; `--version` imprime `<comando> (rusty-utils) <versão>`. Os dois saem com código 0.
+
+### Corrigido
+
+- Conferência `HKCU\Software\Rusty: InstallDir` do `scripts/msi-smoke.ps1`: falhava com o valor certo, porque o MSI grava
+  a pasta com a barra final (`[INSTALLDIR]`) e a checagem comparava sem ela. Agora compara sem a barra final e sem
+  diferença de caixa; valor ausente ou de outra pasta continua falhando. `scripts/install.ps1` passa a gravar o mesmo
+  valor (com a barra final, em `docs/INSTALL.md`) e `scripts/uninstall.ps1` o remove.
 
 ## [0.1.0-alpha.2] - 2026-11-03
 

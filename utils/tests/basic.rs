@@ -41,6 +41,56 @@ fn list_version_and_help() {
     assert_eq!(out(&["no-such-command"]).1, 127);
 }
 
+/// `<cmd> --help` prints a usage line that names the command, `<cmd> --version` the version line,
+/// both with exit 0, for every command in the table (the text is ours, not GNU's, so only the shape is checked).
+#[test]
+fn help_and_version_for_every_command() {
+    let (list, _) = out(&["--list"]);
+    for name in list.lines() {
+        let (help, code) = out(&[name, "--help"]);
+        assert_eq!(code, 0, "{name} --help");
+        assert!(
+            help.starts_with(&format!("usage: {name}")),
+            "{name} --help: {help:?}"
+        );
+        let (ver, code) = out(&[name, "--version"]);
+        assert_eq!(code, 0, "{name} --version");
+        assert!(
+            ver.starts_with(&format!("{name} (rusty-utils) ")),
+            "{name} --version: {ver:?}"
+        );
+    }
+}
+
+/// `--help` counts only as the first argument: after it, the command gets the argument as usual.
+#[test]
+fn help_is_answered_only_as_the_first_argument() {
+    assert_eq!(out(&["echo", "a", "--help"]).0, "a --help\n");
+    let (stdout, code) = out(&["ls", "-l", "--help"]);
+    assert!(
+        !stdout.starts_with("usage:") && code != 0,
+        "ls -l --help: {stdout:?}"
+    );
+    // `grep -e --help` takes "--help" as the pattern, as GNU grep does.
+    let mut child = Command::new(BIN)
+        .args(["grep", "-e", "--help"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"x --help\nother\n")
+        .unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n"),
+        "x --help\n"
+    );
+}
+
 #[test]
 fn clear_emits_the_vt_sequence() {
     assert_eq!(out(&["clear"]).0, "\x1b[H\x1b[2J\x1b[3J");

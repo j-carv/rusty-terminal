@@ -29,6 +29,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 INSTALL = SCRIPTS / "install.ps1"
 UNINSTALL = SCRIPTS / "uninstall.ps1"
+MSI_SMOKE = SCRIPTS / "msi-smoke.ps1"
+WXS = SCRIPTS.parent / "installer" / "rusty.wxs"
 REG_ADD = SCRIPTS / "rusty-context-menu.reg"
 REG_REMOVE = SCRIPTS / "rusty-context-menu-remove.reg"
 EXE_REG = r"%LOCALAPPDATA%\Programs\Rusty\rterm.exe"
@@ -541,6 +543,32 @@ def check_engine(src):
           f"absent is skipped")
 
 
+def check_install_dir(src):
+    """HKCU\\Software\\Rusty\\InstallDir: the MSI and install.ps1 write the same value (the folder with a
+    trailing backslash, as Windows Installer stores [INSTALLDIR]); uninstall.ps1 removes it; msi-smoke.ps1
+    compares it without the trailing backslash and without case."""
+    key = ps_string(src, "RustyRegKey")
+    name = ps_string(src, "InstallDirValueName")
+    assert key == r"Software\Rusty" and name == "InstallDir", "install.ps1: HKCU key and value name"
+    un = ps_source(UNINSTALL)
+    assert ps_string(un, "RustyRegKey") == key and ps_string(un, "InstallDirValueName") == name, \
+        "uninstall.ps1 must use the key and value name of install.ps1"
+    wxs = WXS.read_text(encoding="utf-8")
+    assert re.search(r'<RegistryValue Root="HKCU" Key="Software\\Rusty" Name="InstallDir" Type="string" '
+                     r'Value="\[INSTALLDIR\]" />', wxs), "rusty.wxs does not write HKCU\\Software\\Rusty\\InstallDir"
+    body = re.search(r"^function Set-InstallDirValue.*?\n}\n", src, re.S | re.M)
+    assert body and r"TrimEnd('\') + '\'" in body.group(0), \
+        "Set-InstallDirValue must write the folder with one trailing backslash"
+    assert re.search(r"^Set-InstallDirValue \$InstallDir$", src, re.M), "Set-InstallDirValue is not called in the main section"
+    body = re.search(r"^function Remove-InstallDirValue.*?\n}\n", un, re.S | re.M)
+    assert body and "DeleteValue($InstallDirValueName)" in body.group(0), "Remove-InstallDirValue does not delete the value"
+    assert re.search(r"^Remove-InstallDirValue \$InstallDir$", un, re.M), "Remove-InstallDirValue is not called in the main section"
+    smoke = MSI_SMOKE.read_text(encoding="ascii")
+    assert r"$regInstallDir.TrimEnd('\') -ieq $dir.TrimEnd('\')" in smoke, \
+        "msi-smoke.ps1 must compare InstallDir without the trailing backslash and without case"
+    print("ok  install dir: HKCU\\Software\\Rusty\\InstallDir written by the MSI and install.ps1 (trailing backslash), removed by uninstall.ps1")
+
+
 def check_mods(src):
     assert re.search(r"^\s*\[switch\]\$Mods\b", src, re.M), "install.ps1 has no -Mods switch"
     assert re.search(r"^if \(\$Mods\) \{\n    Install-Mods\n\}", src, re.M), "-Mods is not called in the main section"
@@ -564,6 +592,7 @@ def main():
     check_reg(src, "--write" in sys.argv[1:])
     check_engine(src)
     check_mods(src)
+    check_install_dir(src)
 
 
 if __name__ == "__main__":

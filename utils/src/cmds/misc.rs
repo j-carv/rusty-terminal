@@ -213,7 +213,6 @@ const SEQ_OPTS: &[Opt] = &[
     val('s', "separator"),
     flag('w', "equal-width"),
     val('f', "format"),
-    long('\u{100}', "help", Arg::No),
 ];
 
 /// Decimal number scaled to an integer: `value / 10^decimals`.

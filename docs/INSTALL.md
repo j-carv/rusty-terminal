@@ -190,6 +190,7 @@ estiver aberto o script avisa para fechá-lo).
 | Atalho do Menu Iniciar | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Rusty.lnk` |
 | Atalho da Área de Trabalho (`-Desktop`) | `Rusty.lnk` na pasta Desktop do usuário (respeita OneDrive) |
 | PATH (`-AddToPath`) | valor `Path` em `HKCU\Environment` (mantido como `REG_EXPAND_SZ`): a pasta de instalação e `bin\` |
+| Pasta de instalação (registro) | valor `InstallDir` em `HKCU\Software\Rusty`. Convenção comum ao MSI e ao `install.ps1`: a pasta **com a barra final** (`C:\Users\...\Programs\Rusty\`), como o Windows Installer grava `[INSTALLDIR]`. O `install.ps1` grava o mesmo valor; o `uninstall.ps1` apaga o valor se ele aponta para a pasta que ele remove (e a chave, se ficar vazia). `scripts\msi-smoke.ps1` compara sem a barra final e sem diferença de caixa; `scripts\install-check.py` confere a forma do valor |
 
 Os atalhos `.lnk` são escritos byte a byte seguindo o MS-SHLLINK (cabeçalho + `LinkInfo` com `LocalBasePath` + nome, pasta de
 trabalho e ícone em UTF-16), sem `WScript.Shell`. Não há `LinkTargetIDList`; o Shell a reconstrói a partir do `LinkInfo`.
@@ -239,7 +240,7 @@ rodar. Detalhes e exemplos em `docs/MODS.md`. A ligação do host de mods à jan
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 ```
 
-(ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
+(ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, o valor `HKCU\Software\Rusty\InstallDir` (e a chave, se ficar vazia), os atalhos `Rusty.lnk` do
 Menu Iniciar e da Área de Trabalho, as entradas do PATH, o bloco `rusty-prompt` dos perfis do PowerShell (expressão regular
 `(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?`; o resto do perfil fica intacto), os comandos Unix
 (`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `rusty_ui.dll` e `uninstall.ps1`

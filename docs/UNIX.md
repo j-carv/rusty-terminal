@@ -11,6 +11,10 @@ Um único binário *multi-call*, `rusty-utils.exe` (~0,6 MB). Ele escolhe o coma
 
 - `ls.exe`, `grep.exe`... (hard links ou cópias de `rusty-utils.exe`, criados pelo `install.ps1`) rodam `ls`, `grep`...;
 - `rusty-utils ls -l` faz o mesmo sem links; `rusty-utils --list` imprime os comandos; `--version`, `--help`.
+- Todo comando aceita `--help` (uma linha de uso, na saída padrão, código 0) e `--version` (`ls (rusty-utils) <versão>`,
+  código 0) quando é o **primeiro** argumento: `ls --help`, `ls --version`. Depois de outra opção eles valem como qualquer
+  argumento: `ls -l --help` dá erro de opção, e `grep -e --help` procura o texto `--help`, como no GNU. `echo` só responde
+  quando `--help` ou `--version` é o único argumento (ele imprime os operandos). A ajuda é curta; as opções estão neste documento.
 - Dentro de `find -exec` e `xargs`, os comandos daqui são executados pelo próprio binário (não dependem dos links no PATH).
 
 No Linux o mesmo código compila e roda (`cargo build -p rusty-utils`): foi assim que ele foi comparado com o GNU coreutils 9.4.
@@ -127,7 +131,8 @@ casa consigo mesmo).
   `\\?\`; `ln -s` precisa do privilégio de link simbólico (ou modo desenvolvedor), senão dá um erro claro.
 - Nomes de arquivo e argumentos são tratados como UTF-8 (`String`): nomes com bytes inválidos (Linux) ou *surrogates*
   soltos (Windows) são convertidos com perda.
-- Não há `--help` detalhado (`rusty-utils --list` e este documento são a referência), nem tradução de mensagens.
+- `--help` mostra só a linha de uso de cada comando, não o manual do GNU (`rusty-utils --list` e este documento são a
+  referência), e não há tradução de mensagens.
 - `ls` não implementa `-D`, `-Z`, `--dired`, `--hyperlink`; `cp`/`mv` não têm `--backup`, `--reflink`, `-l`/`-s`.
 - `date`: o nome do fuso fora de UTC aparece como deslocamento (`-03`), não como a sigla (`BRT`); `%Z` com `TZ=GMT` mostra `UTC`.
 - `grep`: `\d` e `\D` valem como dígito (o GNU os trata como `d`); sem `-P`, `-T`, `-z`, `-U` efetivo nem as cores `sl`/`cx`/`rv`;
