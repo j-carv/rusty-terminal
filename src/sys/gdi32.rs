@@ -191,6 +191,9 @@ extern "system" {
     pub fn SetBkColor(dc: Hdc, color: Colorref) -> Colorref;
     pub fn SetBkMode(dc: Hdc, mode: i32) -> i32;
     pub fn GetDeviceCaps(dc: Hdc, index: i32) -> i32;
+    /// The colour at a pixel of `dc` (`CLR_INVALID` when it is outside the DC). Used by the
+    /// window tests that check what is on screen.
+    pub fn GetPixel(dc: Hdc, x: i32, y: i32) -> Colorref;
     pub fn GdiFlush() -> i32;
     pub fn GetStockObject(object: i32) -> Hgdiobj;
 }

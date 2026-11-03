@@ -12,6 +12,7 @@
 //! * [`ACTION_FLUSH`]: write the pending text now (Ctrl+S).
 //! * [`ACTION_REVERT`]: restore the text the session was opened with (F5); the host sends it back.
 
+use super::chrome::{body_rect, ChromeMetrics};
 use super::layout::Rect;
 
 pub const ACTION_CHANGED: u8 = 1;
@@ -65,6 +66,26 @@ pub struct PanelLayout {
     pub rows: usize,
 }
 
+/// The area the settings modal darkens, in client pixels: the body (everything under the tab
+/// strip, the window padding included). The strip stays bright: it is the window's chrome.
+/// Both the shade and the wipe that undoes it use this rectangle, so they cannot disagree.
+pub fn backdrop_rect(client_w: u32, client_h: u32, m: &ChromeMetrics) -> Rect {
+    body_rect(client_w, client_h, m)
+}
+
+/// The panel for a client area of `client_w` x `client_h` pixels, with the chrome sizes `m` and a
+/// cell of `cell_w` x `cell_h` pixels. Every number is in physical pixels at the window's DPI:
+/// `m` must be [`ChromeMetrics::scaled`] to that DPI and the cell must be measured at it.
+pub fn panel_in_client(
+    client_w: u32,
+    client_h: u32,
+    m: &ChromeMetrics,
+    cell_w: u32,
+    cell_h: u32,
+) -> Option<PanelLayout> {
+    panel_layout(backdrop_rect(client_w, client_h, m), cell_w, cell_h)
+}
+
 /// The panel centred in `body` (the area under the tab strip), at most [`MAX_COLS`] by
 /// [`MAX_ROWS`] cells and never smaller than 2 x 1. `None` when a cell has no size.
 pub fn panel_layout(body: Rect, cell_w: u32, cell_h: u32) -> Option<PanelLayout> {
@@ -105,6 +126,7 @@ pub fn panel_contains(panel: &PanelLayout, x: u32, y: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::chrome::content_rect;
 
     fn body(w: u32, h: u32) -> Rect {
         Rect { x: 0, y: 30, w, h }
@@ -149,6 +171,90 @@ mod tests {
         let p = panel_layout(body(5, 5), 10, 20).unwrap();
         assert_eq!((p.cols, p.rows), (2, 1));
         assert!(panel_layout(body(100, 100), 0, 20).is_none());
+    }
+
+    /// Chrome and cell of a window at `dpi` the way the platform layer makes them: the 96 DPI
+    /// metrics scaled, and a cell of 10 x 18 px at 96 DPI scaled the same way.
+    fn at_dpi(dpi: u32) -> (ChromeMetrics, u32, u32) {
+        let m = ChromeMetrics::default().with_padding(8).scaled(dpi);
+        let scale = |v: u32| (v * dpi + 48) / 96;
+        (m, scale(10), scale(18))
+    }
+
+    #[test]
+    fn the_panel_is_centred_in_the_body_at_every_scale() {
+        // 100 %, 125 %, 150 % and 200 %, with odd client sizes so the leftover pixels are odd.
+        for dpi in [96, 120, 144, 192] {
+            let (m, cw, ch) = at_dpi(dpi);
+            for (w, h) in [
+                (1017, 589),
+                (1281, 801),
+                (800, 600),
+                (1366, 768),
+                (1290, 811),
+            ] {
+                let body = backdrop_rect(w, h, &m);
+                assert_eq!(
+                    (body.x, body.y, body.w, body.h),
+                    (0, m.strip_h, w, h - m.strip_h)
+                );
+                let p = panel_in_client(w, h, &m, cw, ch).unwrap();
+                let r = p.outer;
+                assert_eq!(
+                    (r.w, r.h),
+                    (p.cols as u32 * cw, p.rows as u32 * ch),
+                    "{dpi} {w}x{h}"
+                );
+                // Left and right gaps (and top and bottom) differ by at most the odd pixel.
+                let (left, right) = (r.x - body.x, body.x + body.w - (r.x + r.w));
+                let (top, bottom) = (r.y - body.y, body.y + body.h - (r.y + r.h));
+                assert!(left.abs_diff(right) <= 1, "{dpi} {w}x{h}: {left} {right}");
+                assert!(top.abs_diff(bottom) <= 1, "{dpi} {w}x{h}: {top} {bottom}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_panel_stays_inside_the_content_area_at_every_scale() {
+        for dpi in [96, 120, 144, 192] {
+            let (m, cw, ch) = at_dpi(dpi);
+            let (w, h) = (1280, 800);
+            let content = content_rect(w, h, &m);
+            let p = panel_in_client(w, h, &m, cw, ch).unwrap();
+            let r = p.outer;
+            assert!(
+                r.x >= content.x && r.x + r.w <= content.x + content.w,
+                "{dpi}"
+            );
+            assert!(
+                r.y >= content.y && r.y + r.h <= content.y + content.h,
+                "{dpi}"
+            );
+            // The strip is never covered: the panel starts under it.
+            assert!(r.y >= m.strip_h, "{dpi}");
+        }
+    }
+
+    #[test]
+    fn scaled_cells_give_the_same_cell_count_at_the_same_scale() {
+        // The same window at 96 and 192 DPI holds the same number of cells in the same client
+        // area when the client is the scaled size of the 96 DPI one: no unit mixing.
+        let (m96, cw96, ch96) = at_dpi(96);
+        let (m192, cw192, ch192) = at_dpi(192);
+        let p96 = panel_in_client(1016, 588, &m96, cw96, ch96).unwrap();
+        let p192 = panel_in_client(2032, 1176, &m192, cw192, ch192).unwrap();
+        assert_eq!((p96.cols, p96.rows), (p192.cols, p192.rows));
+        assert_eq!(p192.outer.w, 2 * p96.outer.w);
+        assert_eq!(p192.outer.h, 2 * p96.outer.h);
+    }
+
+    #[test]
+    fn a_window_too_small_for_the_panel_clamps_it_to_its_minimum() {
+        // Padding and strip leave no room at 200 %: the panel keeps its 2 x 1 cells.
+        let (m, cw, ch) = at_dpi(192);
+        let p = panel_in_client(60, 40, &m, cw, ch).unwrap();
+        assert_eq!((p.cols, p.rows), (2, 1));
+        assert!(panel_in_client(60, 40, &m, 0, ch).is_none());
     }
 
     #[test]

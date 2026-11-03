@@ -25,15 +25,14 @@ use super::{
     kill_timer, set_timer, KeyRoute, Outcome, State, TIMER_MODAL, TIMER_MODAL_APPLY,
     TIMER_MODAL_SAVE,
 };
-use crate::core::chrome::body_rect;
 use crate::core::config::{self, Action, SettingsUi};
 use crate::core::input::{
     encode_mouse, Button, InputModes, Mods, MouseEncoding, MouseEvent, MouseKind, MouseTracking,
 };
 use crate::core::layout::Rect as LayoutRect;
 use crate::core::modal::{
-    panel_cell, panel_contains, panel_layout, records, PanelLayout, ACTION_CHANGED, ACTION_CLOSE,
-    ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_ERR, NO_WAKE,
+    backdrop_rect, panel_cell, panel_contains, panel_in_client, records, PanelLayout,
+    ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_ERR, NO_WAKE,
 };
 use crate::core::settings::file;
 use crate::core::vt::Terminal;
@@ -163,11 +162,27 @@ impl State {
             log: std::env::var_os("RTERM_MODAL_LOG").is_some(),
         }));
         self.for_each_session(|s| s.term.grid.mark_all_dirty());
-        if cfg!(debug_assertions) {
-            eprintln!("rterm: modal open panel={}x{}", panel.cols, panel.rows);
-        }
         self.modal_pump();
+        if cfg!(debug_assertions) {
+            self.modal_log_geometry();
+        }
         Ok(())
+    }
+
+    /// Debug builds log where the panel and the backdrop are, in client pixels, with the cell and
+    /// the DPI they were computed from (`tests/modal_dpi.rs` reads this line).
+    fn modal_log_geometry(&self) {
+        let (Some(modal), (w, h)) = (self.modal.as_ref(), self.renderer.surface_size()) else {
+            return;
+        };
+        let (cw, ch) = self.renderer.cell_size();
+        let b = backdrop_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
+        let p = modal.panel.outer;
+        eprintln!(
+            "rterm: modal open panel={}x{} outer={},{},{},{} backdrop={},{},{},{} cell={}x{} dpi={} client={}x{}",
+            modal.panel.cols, modal.panel.rows, p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h, cw, ch,
+            self.renderer.dpi(), w, h
+        );
     }
 
     /// The loaded DLL, loading it on the first use. Loaded once and kept until the window closes.
@@ -180,22 +195,38 @@ impl State {
         Ok(module)
     }
 
-    /// Where the panel goes now, from the body and the cell size; `None` before a cell size exists.
+    /// Where the panel goes now, from the client size, the chrome sizes and the cell size (all in
+    /// physical pixels at the window's DPI); `None` before a cell size exists.
     fn modal_panel(&self) -> Option<PanelLayout> {
         let (w, h) = self.renderer.surface_size();
-        let body = body_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
         let (cw, ch) = self.renderer.cell_size();
-        panel_layout(body, cw.max(0) as u32, ch.max(0) as u32)
+        panel_in_client(
+            w.max(0) as u32,
+            h.max(0) as u32,
+            self.renderer.metrics(),
+            cw.max(0) as u32,
+            ch.max(0) as u32,
+        )
+    }
+
+    /// Wipes the backdrop, so the shade painted over it is gone. Needed when the modal closes:
+    /// the rows of the shell are drawn again, but the padding and the grid's leftover pixels are
+    /// not drawn by rows, so they would stay dark (`clear_area` is what `modal_paint` does first).
+    fn modal_wipe_backdrop(&mut self) {
+        let (w, h) = self.renderer.surface_size();
+        let body = backdrop_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
+        self.renderer.clear_area(body);
     }
 
     /// Closes the modal: what is pending is applied and written first, then the app's session
-    /// goes (`ru_close`), and the body is drawn again.
+    /// goes (`ru_close`), and the body is drawn again without the shade.
     fn modal_close(&mut self) -> Outcome {
         self.modal_flush();
         self.modal = None;
         if cfg!(debug_assertions) {
             eprintln!("rterm: modal closed");
         }
+        self.modal_wipe_backdrop();
         self.for_each_session(|s| s.term.grid.mark_all_dirty());
         self.panes_dirty = true;
         Outcome {
@@ -216,9 +247,8 @@ impl State {
         let Some(modal) = self.modal.as_mut() else {
             return;
         };
-        if panel == modal.panel {
-            return;
-        }
+        // No early return when the panel is the same: the backdrop is the body, and it moves
+        // with the window's size even when the panel's cells do not change.
         if (panel.cols, panel.rows) != (modal.panel.cols, modal.panel.rows) {
             modal.term.resize(panel.cols, panel.rows);
             modal.session.resize(panel.cols as u32, panel.rows as u32);
@@ -227,6 +257,9 @@ impl State {
         modal.backdrop = true;
         self.for_each_session(|s| s.term.grid.mark_all_dirty());
         self.modal_pump();
+        // The new panel and backdrop are drawn at the next paint, even when Windows did not
+        // invalidate anything else (a DPI change can keep the size of the window).
+        self.modal_invalidate_all();
     }
 
     /// The body is drawn again behind the panel at the next paint (a change was applied).
@@ -516,7 +549,7 @@ impl State {
                 modal.backdrop = false;
             }
             let (w, h) = self.renderer.surface_size();
-            let body = body_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
+            let body = backdrop_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
             // The body is wiped and every pane drawn again first: a shade must not stack on the
             // shade of the last paint (the padding is only painted when the layout changes).
             self.renderer.clear_area(body);
