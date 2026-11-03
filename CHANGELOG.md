@@ -7,6 +7,10 @@ cada entrada fica na seção do release que a publica.
 
 ## [Não lançado]
 
+(nada ainda)
+
+## [0.1.0-alpha.2] - 2026-11-03
+
 ### Adicionado
 
 - **Configurações ao vivo no modal (`Ctrl+,`)**: cada mudança aparece na janela na hora (tema, cores, cursor, fontes,
@@ -32,7 +36,7 @@ cada entrada fica na seção do release que a publica.
   fundo escurecido, mouse e teclado, sem janela nem processo novos. A lógica fica em `rusty_ui.dll` (`ui-dll/`, sem
   dependências), carregada só quando o modal abre; o `rterm.exe` cresce só com a ponte (ver `docs/MODAL-UI.md`). O
   instalador MSI e o `install.ps1` (`Install-UiHost`) a copiam para a pasta do `rterm.exe`, e o `uninstall.ps1` a remove.
-  Fatia 1: salvar grava o arquivo e o hot reload aplica; a aplicação ao vivo a cada tecla vem depois.
+  A aplicação ao vivo a cada mudança está descrita no primeiro item desta seção.
 - `scripts/install.ps1 -Mods`: cria `%APPDATA%\Rusty\mods\`. Copia o exemplo `hello`, desabilitado, quando ele existir em
   `docs/mods-template/hello`.
 
