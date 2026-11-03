@@ -53,9 +53,13 @@ INSTALL_PATH = {
     "rusty-utils.exe": "bin/rusty-utils.exe",
     "rusty-luau.dll": "rusty-luau.dll",
     "rusty_mods.dll": "rusty_mods.dll",
+    "rusty_ui.dll": "rusty_ui.dll",
     "shell/rusty-init.ps1": "shell/rusty-init.ps1",
     "utils/shell/rusty-unix.ps1": "rusty-unix.ps1",
 }
+# DLLs que o rterm.exe carrega ao lado de si (rusty-luau: motor dos mods; rusty_mods: host; rusty_ui: modal de
+# configuracao). Todas tem de ir no MSI, na feature Main (ver docs/INSTALL.md, "Escolher o que instalar").
+REQUIRED_DLLS = ["rusty-luau.dll", "rusty_mods.dll", "rusty_ui.dll"]
 REQUIRED_DOCS = [
     "docs/INSTALL.md", "docs/MODDING.md", "docs/MODDING.en.md", "docs/MODS.md", "docs/WINDOWS-CHECKLIST.md",
     "docs/mods-template/hello/init.luau", "docs/mods-template/hello/mod.ini",
@@ -212,6 +216,17 @@ def static_checks(root, text):
     refs_all = {r.get("Id") for r in root.iter(NS + "ComponentRef")}
     check("features: todo Component entra numa feature", set(cids) <= refs_all,
           f"sem feature: {sorted(set(cids) - refs_all)[:5]}")
+    main = feat.get("Main")
+    main_refs = {r.get("Id") for r in main.iter(NS + "ComponentRef")} if main is not None else set()
+    dll_comps = {}
+    for comp in root.iter(NS + "Component"):
+        for f in comp.findall(NS + "File"):
+            m = re.search(r"StageDir\)/(.+)$", f.get("Source", ""))
+            if m:
+                dll_comps.setdefault(m.group(1), set()).add(comp.get("Id"))
+    for dll in REQUIRED_DLLS:
+        check(f"DLLs: {dll} tem componente na feature Main", bool(dll_comps.get(dll, set()) & main_refs),
+              f"componentes de {dll}: {sorted(dll_comps.get(dll, set()))}")
 
     # Arquivos: origem no pacote, destino.
     refs = sorted(set(re.findall(r"StageDir\)/([^\"]+)", text)))
@@ -363,6 +378,8 @@ def dynamic_checks(root, text):
                 if a.read() != b.read():
                     wrong.append(inst)
     check("MSI: cada arquivo instalado tem o conteudo da sua origem", not wrong, str(wrong[:4]))
+    for dll in REQUIRED_DLLS:
+        check(f"MSI: {dll} instalado ao lado do rterm.exe", dll in installed)
 
 
 def main():

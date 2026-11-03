@@ -22,8 +22,23 @@ cada entrada fica na seção do release que a publica.
   atalho, PATH e os executáveis, e desinstala. Não bloqueante.
 - O release traz o `.msi` (além do `.zip`, do `rterm.exe` e do `SHA256SUMS.txt`), e o `.zip` passa a ter
   `docs/MODDING.md`, `docs/MODDING.en.md` e `docs/mods-template/`.
+- **Modal de configuração dentro do terminal** (`Ctrl+,`): a TUI de configuração abre como painel sobre a janela, com
+  fundo escurecido, mouse e teclado, sem janela nem processo novos. A lógica fica em `rusty_ui.dll` (`ui-dll/`, sem
+  dependências), carregada só quando o modal abre; o `rterm.exe` cresce só com a ponte (ver `docs/MODAL-UI.md`). O
+  instalador MSI e o `install.ps1` (`Install-UiHost`) a copiam para a pasta do `rterm.exe`, e o `uninstall.ps1` a remove.
+  Fatia 1: salvar grava o arquivo e o hot reload aplica; a aplicação ao vivo a cada tecla vem depois.
 - `scripts/install.ps1 -Mods`: cria `%APPDATA%\Rusty\mods\`. Copia o exemplo `hello`, desabilitado, quando ele existir em
   `docs/mods-template/hello`.
+
+### Alterado
+
+- `rusty-config.exe` deixa de ser o caminho principal da configuração. O `Ctrl+,` abre o modal (`rusty_ui.dll`); o
+  `rusty-config.exe` fica como alternativa e como fallback quando a DLL não está ao lado do `rterm.exe`. No MSI a
+  feature `SettingsTool` continua instalada por padrão (`REMOVE=SettingsTool` tira). Não foi removido ainda.
+- A feature `Main` do MSI passa a incluir `rusty_ui.dll`. `scripts/msi-check.py` (e `.ps1`) confere que as três DLLs
+  (`rusty-luau.dll`, `rusty_mods.dll`, `rusty_ui.dll`) estão na `Main`, e `scripts/msi-smoke.ps1` confere a instalação e a
+  remoção da `rusty_ui.dll`.
+- `scripts/check-size.sh` e `.ps1` informam o tamanho de `rusty_mods.dll` e `rusty_ui.dll` (sem limite; só informativo).
 
 ### Corrigido
 

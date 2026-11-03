@@ -48,6 +48,14 @@ $missing = @($sources | Where-Object { $staged -notcontains $_ })
 Check 'wxs: toda Source esta no layout do pacote' ($missing.Count -eq 0) ($missing -join ' ')
 Check 'pacote: docs\mods-template copiado (exemplo hello)' ($pkg.Contains('mods-template'))
 
+# As DLLs que o rterm.exe carrega ao lado de si: cada uma num componente, e o componente na feature Main.
+$main = [regex]::Match($wxs, '<Feature Id="Main"[\s\S]*?</Feature>').Value
+foreach ($dll in @('rusty-luau.dll', 'rusty_mods.dll', 'rusty_ui.dll')) {
+    $m = [regex]::Match($wxs, '<Component Id="([^"]+)"[^>]*>\s*<File [^>]*Source="\$\(var\.StageDir\)/' + [regex]::Escape($dll) + '"')
+    $cid = if ($m.Success) { $m.Groups[1].Value } else { '' }
+    Check "DLLs: $dll na feature Main" ($cid -ne '' -and $main.Contains("<ComponentRef Id=""$cid"" />")) "componente: '$cid'"
+}
+
 # Versao do MSI: a tabela de build-msi.ps1 (o mesmo vetor que msi-check.py confere no build-msi.sh).
 $vectors = @(
     @('0.1.0-alpha.1', '0.1.0.1'), @('0.1.0-alpha.2', '0.1.0.2'), @('0.1.0-alpha.99', '0.1.0.99'),

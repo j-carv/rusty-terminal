@@ -43,8 +43,8 @@ Por padrão, tudo sai instalado, exceto o atalho da Área de Trabalho. Os nomes 
 
 | Feature | Padrão | O que é |
 | --- | --- | --- |
-| `Main` | obrigatória | `rterm.exe`, `rusty_mods.dll`, `rusty-luau.dll`, documentação, `config.example.ini`, `docs\mods-template\hello` (desabilitado) |
-| `SettingsTool` | sim | `rusty-config.exe` (sai quando a configuração estiver no modal do terminal) |
+| `Main` | obrigatória | `rterm.exe`, `rusty_ui.dll` (modal de configuração, `Ctrl+,`), `rusty_mods.dll`, `rusty-luau.dll`, documentação, `config.example.ini`, `docs\mods-template\hello` (desabilitado) |
+| `SettingsTool` | sim | `rusty-config.exe`, a configuração em janela própria. **Não é o caminho principal**: o `Ctrl+,` abre o modal dentro do terminal; o `rusty-config.exe` fica como alternativa e como fallback se o modal não abrir (`REMOVE=SettingsTool` para não instalar) |
 | `Prompt` | sim | `bin\rusty-prompt.exe` e `shell\rusty-init.ps1` (ver `docs/PROMPT.md`) |
 | `Utils` | sim | `bin\rusty-utils.exe`, um `.exe` por comando (`ls.exe`, `grep.exe`...) e `rusty-unix.ps1` (ver `docs/UNIX.md`) |
 | `PathEnv` | sim | `[pasta de instalação]` e `bin\` no PATH do usuário |
@@ -52,7 +52,7 @@ Por padrão, tudo sai instalado, exceto o atalho da Área de Trabalho. Os nomes 
 | `StartMenu` | sim | `Rusty.lnk` no Menu Iniciar do usuário |
 | `DesktopShortcut` | **não** | `Rusty.lnk` na Área de Trabalho do usuário |
 
-- Tirar uma feature: `msiexec /i rusty-...msi REMOVE=PathEnv /qn`.
+- Tirar uma feature: `msiexec /i rusty-...msi REMOVE=PathEnv /qn` (ou `REMOVE=SettingsTool` para não instalar o `rusty-config.exe`).
 - Incluir a Área de Trabalho: `msiexec /i rusty-...msi ADDLOCAL=ALL /qn` (todas as features), ou
   `ADDLOCAL=Main,Utils,DesktopShortcut` (só as listadas, mais a obrigatória).
 - Não colocar no PATH: `msiexec /i rusty-...msi ADDTOPATH=0 /qn` (é a única forma que o `ADDTOPATH` aceita).
@@ -159,7 +159,8 @@ estiver aberto o script avisa para fechá-lo).
 | --- | --- |
 | Programa | `%LOCALAPPDATA%\Programs\Rusty\rterm.exe` e `uninstall.ps1` (cópia, para desinstalar sem o repositório) |
 | Menu "Open in Rusty" | `HKCU\Software\Classes\Directory\shell\Rusty` (clique numa pasta), `...\Directory\Background\shell\Rusty` (clique no fundo de uma pasta) e `...\Drive\shell\Rusty` (clique num disco). Cada chave tem `Icon` (o `.exe`, ícone 0) e a subchave `command`. |
-| Configuração | `%LOCALAPPDATA%\Programs\Rusty\rusty-config.exe`, ao lado do `rterm.exe` |
+| Modal de configuração (`Ctrl+,`) | `%LOCALAPPDATA%\Programs\Rusty\rusty_ui.dll`, ao lado do `rterm.exe`. Carregada só quando o modal abre. Sem ela, o `Ctrl+,` abre o `rusty-config.exe` como antes |
+| Configuração em janela própria (fallback) | `%LOCALAPPDATA%\Programs\Rusty\rusty-config.exe`, ao lado do `rterm.exe` |
 | Motor de mods | `%LOCALAPPDATA%\Programs\Rusty\rusty-luau.dll`, ao lado do `rterm.exe` (o `rterm.exe` procura primeiro ali, depois em `%LOCALAPPDATA%\Rusty`). Se a DLL não for encontrada, o instalador avisa e segue: os mods ficam desligados |
 | Host dos mods | `%LOCALAPPDATA%\Programs\Rusty\rusty_mods.dll`, ao lado do `rterm.exe` (mesma busca do motor). Carregado só com mod habilitado; sem ela os mods ficam desligados |
 | Mods (só com `-Mods`) | `%APPDATA%\Rusty\mods\`, vazia, ou com `hello` se `docs\mods-template\hello` existir |
@@ -221,7 +222,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\uninstall.ps1
 (ou `uninstall.ps1` dentro da pasta de instalação). Remove as três chaves do menu de contexto, os atalhos `Rusty.lnk` do
 Menu Iniciar e da Área de Trabalho, as entradas do PATH, o bloco `rusty-prompt` dos perfis do PowerShell (expressão regular
 `(?s)\r?\n?# >>> rusty-prompt >>>.*?# <<< rusty-prompt <<<\r?\n?`; o resto do perfil fica intacto), os comandos Unix
-(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll`, `rusty_mods.dll` e `uninstall.ps1`
+(`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `rusty_ui.dll` e `uninstall.ps1`
 da pasta de instalação (a pasta só se ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido
 se foi usado na instalação (exceto ao rodar a cópia instalada). Os dados do usuário em `%LOCALAPPDATA%\Rusty` (`z.txt`,
 `prompt.ini`, `themes`, configuração, dados dos mods) e os mods em `%APPDATA%\Rusty\mods` nunca são tocados.
@@ -280,3 +281,6 @@ Falta, num Windows 10/11 real (o container não tem PowerShell nem MSVC):
 7. Mods: com a ligação do host à janela pronta, um mod habilitado (por exemplo `clock`) deve rodar com o `rterm.exe` instalado,
    que carrega `rusty-luau.dll` da pasta de instalação. Hoje isso ainda não é possível (ver `CHANGELOG.md`); o que dá para
    conferir já é que a DLL está ao lado do `rterm.exe` e que o desinstalador a remove.
+8. Modal de configuração: `Ctrl+,` abre o painel dentro do terminal com `rusty_ui.dll` instalada (sem ela, abre o
+   `rusty-config.exe`). Conferir teclado, mouse, Esc, Ctrl+S e que a mudança de tema ou fonte aparece na hora. Também é o
+   teste do MSI (`scripts\msi-smoke.ps1`): a DLL instalada e removida pelo `msiexec /x`.
