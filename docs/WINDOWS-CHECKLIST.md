@@ -68,6 +68,52 @@ Falhas dentro do passo `test` (lib): `platform::render::chrome::search::tests::a
 - Os números de RAM e de tamanho são de um runner de CI, não de uma máquina de uso; não servem como meta.
 - O próximo run de `windows-verify` diz se `clippy` passa com 1.97 e se `check-ram` mede com o stdin aberto.
 
+## Resultados do segundo CI em Windows real (run `41662689045`, commit `67ffb0d`)
+
+Job `126009744104` (`windows-verify`, `verify.ps1`, não bloqueante). O artefato `verify-logs-windows` (id `13243824646`)
+não pôde ser baixado do ambiente de desenvolvimento: os números abaixo vêm só do log do job, que mostra o resumo do cargo.
+
+### `verify.ps1`
+
+| Passo | Resultado | Nota |
+| --- | --- | --- |
+| build-release | PASS | |
+| build-luau | PASS | |
+| test | FAIL | 12 alvos com falha (ver abaixo) |
+| clippy | PASS | |
+| fmt | PASS | |
+| check-deps | PASS | |
+| check-ram | FAIL | medição real: working set **16 388 KB** absoluto contra o limite de 10 240 KB (private 2 204 KB). Limite não alterado |
+| check-size | PASS | |
+| install-check | PASS | |
+| luau-engine | PASS | |
+| check-core-purity | PASS | |
+| msi-check (PowerShell) | FAIL | o ramo PowerShell chama `bash`, que no Windows é o launcher do WSL sem distribuição instalada. As 6 checagens de mapeamento de versão chamam `build-msi.sh`. Não corrigido aqui (instalador: trabalho de outro agente) |
+
+### O passo `test`: 12 alvos
+
+`error: 12 targets failed: -p rterm --lib, -p rterm --bin rusty-config, -p rterm --test fallback_render, golden,
+modal_dll, mods_window, pty_conpty, pty_headless, spawn_cwd, stress_window, window, e -p rusty-utils --test windows`.
+
+- **Causa provável de 3 deles: fim de linha (CRLF) nos fixtures.** `golden`, `modal_dll` e `rusty-config` (bin) comparam
+  arquivos `.out`/`.expected` byte a byte. Reproduzido sob Wine 9 com um clone feito com `core.autocrlf=true` (o padrão do
+  runner `windows-latest`): esses três, e só eles, falham. O `.gitattributes` da raiz (`* text=auto eol=lf`) e o teste
+  `golden::fixtures_have_lf_line_endings` cobrem isso. **Previsão para o próximo run: estes três passam.**
+- **Os outros 9 passam sob Wine com CRLF e precisam do log do Windows real:** `lib`, `fallback_render`, `mods_window`,
+  `pty_conpty`, `pty_headless`, `spawn_cwd`, `stress_window`, `window` e `utils --test windows`. Hipóteses em `BLOCKED.md`
+  ("CI real 2"). Não foram alterados (sem o log, uma correção seria chute).
+
+### Como ler o próximo run
+
+O job `windows-verify` agora define `VERIFY_RERUN_FAILED=1`. Com isso, no log do job (sem baixar o artefato):
+
+- cada passo que falha mostra as últimas 60 linhas do log e as linhas de causa, prefixadas com `DIAG| `;
+- `FAILED TEST| <nome>` lista os testes que falharam, por passo;
+- depois do passo `test`, `RERUN  FAIL  <alvo>` roda cada alvo que falhou de novo, com `--test-threads=1`, e imprime até
+  120 linhas `DIAG| [<alvo>] ...` por alvo.
+
+Procure por `DIAG|`, `FAILED TEST|` e `RERUN` no log do job. O veredito do passo não muda com a repetição.
+
 ## 0. Preparar o terminal de testes
 
 Abra o **Windows PowerShell 5.1** (não o Rusty) na raiz do repositório.
