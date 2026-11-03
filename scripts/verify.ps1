@@ -69,6 +69,16 @@ Invoke-Step 'install-check' {
     if (-not $py) { Write-Host 'install-check: SKIP (Python nao encontrado; instale para rodar scripts\install-check.py)' }
     else { & $py -I "$PSScriptRoot\install-check.py" }
 }
+# (f2') instalador MSI: scripts\msi-check.py com Python (com wixl, se houver, monta e confere o .msi); sem
+# Python, a conferencia estatica em PowerShell (scripts\msi-check.ps1). A parte de wixl so roda no gate Linux.
+Invoke-Step 'msi-check' {
+    $py = Find-Python
+    if (-not $py) {
+        Write-Host 'msi-check: Python nao encontrado; conferencia estatica em PowerShell (msi-check.ps1)'
+        & "$PSScriptRoot\msi-check.ps1"
+    }
+    else { & $py -I "$PSScriptRoot\msi-check.py" }
+}
 # (f3) motor de mods em Luau: rusty-luau.dll (cache) e o teste dela carregada, como o rterm.exe faria
 Invoke-Step 'luau-engine' { & "$PSScriptRoot\test-luau-engine.ps1" }
 # (g) pureza do nucleo

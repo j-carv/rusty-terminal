@@ -3,7 +3,122 @@
 Instalação por usuário: não precisa de administrador e não usa COM. Tudo que o instalador cria fica em `HKCU`, em
 `%LOCALAPPDATA%` e nas pastas do próprio usuário, e o desinstalador remove tudo.
 
-## Instalar
+Há dois instaladores, e ambos colocam o programa no mesmo lugar (`%LOCALAPPDATA%\Programs\Rusty`):
+
+- **`rusty-<versão>-windows-x64.msi`**: o recomendado. Duplo clique, ou `msiexec`. Aparece em "Aplicativos" do Windows
+  para desinstalar.
+- **`scripts\install.ps1`** (dentro do `.zip`, ou no repositório): o caminho sem Windows Installer, para quem prefere
+  PowerShell ou está desenvolvendo a partir do código.
+
+## Instalador MSI (recomendado)
+
+O MSI é gerado a partir de `installer/rusty.wxs` (WiX Toolset v3) pelo `scripts/build-msi.ps1` no Windows e pelo
+`scripts/build-msi.sh` no Linux (`wixl`, do msitools, para conferência local). Ele sai em `dist/` junto com o `.zip` e
+entra no `SHA256SUMS.txt`.
+
+### Instalar e atualizar
+
+- **Duplo clique** no `.msi`, e avance. Não há tela de licença nem pergunta de administrador: o instalador roda como o
+  usuário atual.
+- **Silencioso**: `msiexec /i rusty-0.1.0-alpha.1-windows-x64.msi /qn`. Para ver o andamento num log:
+  `msiexec /i rusty-...msi /qn /l*v msi.log`.
+- **Pasta diferente**: `msiexec /i rusty-...msi INSTALLDIR="D:\Apps\Rusty\" /qn` (o caminho termina com `\`).
+  Sem isso a pasta é `%LOCALAPPDATA%\Programs\Rusty`, a mesma do `install.ps1`.
+- **Atualizar**: instale a versão nova por cima (duplo clique ou `msiexec`). O MSI troca a versão antiga pela nova,
+  sem perguntar. Não é possível instalar uma versão **mais antiga** sobre uma mais nova: o instalador recusa com a
+  mensagem de "versão mais nova instalada" (é o `MajorUpgrade` com `DowngradeErrorMessage`). Para voltar, desinstale antes.
+
+### Desinstalar
+
+- "Aplicativos" > Rusty > Desinstalar; ou `msiexec /x rusty-...msi /qn` (com o próprio arquivo `.msi`, sem precisar de
+  código de produto).
+- Remove os arquivos, o item "Open in Rusty", o atalho do Menu Iniciar, a entrada do PATH e a chave `HKCU\Software\Rusty`.
+  A pasta `%LOCALAPPDATA%\Programs\Rusty` some se ficar vazia.
+- **Não remove** os dados do usuário: `%LOCALAPPDATA%\Rusty` (configuração, `z.txt`, `prompt.ini`, temas, dados dos mods)
+  e `%APPDATA%\Rusty\mods`. É igual ao `uninstall.ps1`.
+
+### Escolher o que instalar (features)
+
+Por padrão, tudo sai instalado, exceto o atalho da Área de Trabalho. Os nomes das features são estes:
+
+| Feature | Padrão | O que é |
+| --- | --- | --- |
+| `Main` | obrigatória | `rterm.exe`, `rusty_mods.dll`, `rusty-luau.dll`, documentação, `config.example.ini`, `docs\mods-template\hello` (desabilitado) |
+| `SettingsTool` | sim | `rusty-config.exe` (sai quando a configuração estiver no modal do terminal) |
+| `Prompt` | sim | `bin\rusty-prompt.exe` e `shell\rusty-init.ps1` (ver `docs/PROMPT.md`) |
+| `Utils` | sim | `bin\rusty-utils.exe`, um `.exe` por comando (`ls.exe`, `grep.exe`...) e `rusty-unix.ps1` (ver `docs/UNIX.md`) |
+| `PathEnv` | sim | `[pasta de instalação]` e `bin\` no PATH do usuário |
+| `ContextMenu` | sim | "Open in Rusty" em pastas, no fundo de pastas e em discos |
+| `StartMenu` | sim | `Rusty.lnk` no Menu Iniciar do usuário |
+| `DesktopShortcut` | **não** | `Rusty.lnk` na Área de Trabalho do usuário |
+
+- Tirar uma feature: `msiexec /i rusty-...msi REMOVE=PathEnv /qn`.
+- Incluir a Área de Trabalho: `msiexec /i rusty-...msi ADDLOCAL=ALL /qn` (todas as features), ou
+  `ADDLOCAL=Main,Utils,DesktopShortcut` (só as listadas, mais a obrigatória).
+- Não colocar no PATH: `msiexec /i rusty-...msi ADDTOPATH=0 /qn` (é a única forma que o `ADDTOPATH` aceita).
+
+Outras opções úteis: `/l*v arquivo.log` grava o log do Windows Installer; `/qn` é silencioso, `/qb` mostra só uma barra.
+
+### Convivência com `scripts/install.ps1`
+
+- **Mesma pasta, mesmas chaves.** O MSI grava nos mesmos caminhos do `install.ps1`: `%LOCALAPPDATA%\Programs\Rusty`,
+  `HKCU\Software\Classes\{Directory,Directory\Background,Drive}\shell\Rusty` (com os mesmos valores), `Rusty.lnk` na pasta
+  Programas do Menu Iniciar e a mesma linha do `--cmd`. Por isso, **instalar o MSI por cima de uma instalação feita pelo
+  `install.ps1` substitui os arquivos e as chaves**, e a instalação passa a ser do MSI (aparece em "Aplicativos").
+- **Ao contrário, não.** O `install.ps1` não conhece o MSI: se você rodar o `install.ps1` depois do MSI, ele sobrescreve os
+  arquivos (e o `rusty-unix.ps1`, os links dos comandos e o bloco do perfil) mas não registra nada no Windows Installer. Para
+  manter uma instalação só, use um instalador de cada vez.
+- **Desinstalar.** Desinstale com o mesmo instalador que instalou. `uninstall.ps1` depois de um MSI funciona para o que ele
+  apaga, mas deixa o registro do MSI sem os arquivos (um `msiexec /x` depois ainda conclui; só não encontra o que já sumiu).
+- **O `uninstall.ps1` que o MSI deixou para trás.** Quando o MSI instala por cima de um `install.ps1`, ele remove o
+  `uninstall.ps1` antigo da pasta (é a ação `RemoveFile`), para o desinstalador que sobrou não apagar arquivos que o MSI
+  agora controla. Num MSI feito pelo `wixl` essa ação não existe (o wixl não a compila); a conferência local não cobre isso.
+- **Diferenças de propósito.** O `install.ps1` escolhe o shell do menu de contexto (`-Shell auto`: `pwsh`, depois
+  `powershell`). O MSI usa sempre `powershell.exe` (Windows PowerShell 5.1, que está em todo Windows 10/11). O `install.ps1`
+  tem `-Icon forged`, `-PromptProfile`, `-Mods` e `-AddToPath` (opt-in); no MSI o PATH já vem ligado (use `ADDTOPATH=0`
+  para não colocar) e o bloco de perfil do `-PromptProfile` não é feito pelo MSI (pode ser adicionado com o `install.ps1
+  -PromptProfile` depois, e o `uninstall.ps1` o remove). Os hard links de `install.ps1` viram cópias no MSI, porque o
+  Windows Installer não cria links: são 43 arquivos `rusty-utils.exe` (o programa e um por comando), cada um com o
+  tamanho do programa no disco. O `install.ps1` ocupa um só.
+- **Menu de contexto.** Ambos usam `--cmd` com o `Set-Location`, como o `install.ps1` atual. O `rterm` já tem `--cwd`,
+  mas o `install.ps1` ainda não usa; quando passar a usar, os dois mudam juntos (`scripts/msi-check.py` confere a linha).
+
+### Versão do MSI e UpgradeCode
+
+O Windows Installer só entende `a.b.c.d` com números inteiros. A versão do MSI sai da versão semver da tag:
+
+| Versão (tag) | `ProductVersion` do MSI |
+| --- | --- |
+| `X.Y.Z-alpha.k` | `X.Y.Z.k` (k de 1 a 99) |
+| `X.Y.Z-beta.k` | `X.Y.Z.(100+k)` (k de 1 a 99) |
+| `X.Y.Z-rc.k` | `X.Y.Z.(200+k)` (k de 1 a 99) |
+| `X.Y.Z` (final) | `X.Y.Z.300` |
+
+Assim alpha < beta < rc < final, e o `MajorUpgrade` troca cada uma pela seguinte. Exemplos: `0.1.0-alpha.1` → `0.1.0.1`,
+`0.1.0-alpha.2` → `0.1.0.2`, `0.1.0-beta.1` → `0.1.0.101`, `0.1.0-rc.1` → `0.1.0.201`, `0.1.0` → `0.1.0.300`. A tabela está
+em `scripts/build-msi.sh` e `scripts/build-msi.ps1`, e `scripts/msi-check.py` confere os vetores.
+
+- **UpgradeCode** (fixo, nunca muda; é o que faz a atualização reconhecer a instalação anterior):
+  `{32F39993-D368-44AF-B64E-59BD2C8FC9F7}`.
+- **Component GUIDs** (fixos, um por componente) ficam em `installer/rusty.wxs`. Um componente novo ganha um GUID novo
+  (uma vez, com `uuidgen`) e entra no `.wxs`; nunca se gera GUID no build. Trocar o GUID de um componente quebra a
+  atualização, porque o Windows Installer passa a achar que é outro arquivo.
+- **ProductCode**: o `Product Id="*"` gera um novo a cada build, e isso é o normal.
+
+### Montar o MSI
+
+- **Windows** (o que vai para o release): `scripts\package-release.ps1` já chama o `build-msi.ps1`. Sozinho, o
+  `scripts\build-msi.ps1 -Version 0.1.0-alpha.1 -StageDir <pacote>` serve para montar o MSI de uma pasta de pacote que já
+  existe. Usa `candle` e `light` do **WiX Toolset v3**; se não
+  estiverem no PATH nem em `C:\Program Files (x86)\WiX Toolset v3.*\bin`, instala o WiX 3 com o Chocolatey. O runner
+  `windows-latest` tem o Chocolatey.
+- **Linux** (conferência local): `apt-get install wixl` (msitools) e `scripts/build-msi.sh 0.1.0-alpha.1`. Só valida o que o
+  `wixl` aceita: ver a seção "O que foi validado" em `docs/WINDOWS-CHECKLIST.md`.
+- O `wixl` não compila `Environment` (o PATH), `RemoveFile`, nem a condição de feature `ADDTOPATH`. Por isso o
+  `installer/rusty.wxs` tem `<?if $(var.WixlBuild) = 0 ?>` em volta deles: o `wixl` recebe `WixlBuild=1`, e o `candle`,
+  `WixlBuild=0`. O PATH e o `RemoveFile` só existem no MSI do Windows.
+
+## Instalar (`install.ps1`)
 
 1. Compile (ou use `rterm.exe`, `rusty-config.exe`, `rusty-prompt.exe` e `rusty-utils.exe` já prontos): `cargo build --release --workspace`. O ícone, o manifesto e a versão já vão dentro do `.exe`
    (ver `docs/ENVIRONMENT.md`). Para os mods, o motor `target\mods\rusty-luau.dll` sai de `scripts\build-luau.ps1` (no pacote
