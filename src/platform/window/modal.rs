@@ -515,10 +515,14 @@ impl State {
             if let Some(modal) = self.modal.as_mut() {
                 modal.backdrop = false;
             }
-            self.panes_dirty = true;
-            self.render_panes();
             let (w, h) = self.renderer.surface_size();
             let body = body_rect(w.max(0) as u32, h.max(0) as u32, self.renderer.metrics());
+            // The body is wiped and every pane drawn again first: a shade must not stack on the
+            // shade of the last paint (the padding is only painted when the layout changes).
+            self.renderer.clear_area(body);
+            self.for_each_session(|s| s.term.grid.mark_all_dirty());
+            self.panes_dirty = true;
+            self.render_panes();
             self.renderer.shade(&to_rect(body), SHADE_ALPHA);
         }
         let Some(modal) = self.modal.as_mut() else {
