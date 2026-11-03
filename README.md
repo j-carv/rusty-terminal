@@ -265,7 +265,8 @@ Documentos de referência: [PLAN.md](PLAN.md) (plano e metas), [docs/DESIGN.md](
 
 ## Instalação
 
-Há um pré-release para teste em [Releases](#releases). Para compilar e instalar a partir do código:
+Há um pré-release para teste em [Releases](#releases). Para instalar, use o `.msi` do release (duplo clique). Para
+compilar e instalar a partir do código:
 
 Pré-requisitos: Windows 10 1809 ou mais novo (ou Windows 11) e a toolchain Rust estável (rustup).
 
@@ -286,10 +287,13 @@ cross-compilação para `x86_64-pc-windows-gnu` com Wine (veja [Build e testes](
 
 Os binários ficam na página de [Releases](https://github.com/j-carv/rusty-terminal/releases). Cada release traz:
 
+- `rusty-<versão>-windows-x64.msi`: **o instalador recomendado.** Duplo clique (ou `msiexec /i ... /qn` para silencioso).
+  É por usuário, sem administrador, aparece em "Aplicativos" para desinstalar, e atualiza por cima da versão anterior.
+  Instala na mesma pasta do `install.ps1` (`%LOCALAPPDATA%\Programs\Rusty`). Detalhes em [docs/INSTALL.md](docs/INSTALL.md).
 - `rusty-<versão>-windows-x64.zip`: a pasta do programa, com `rterm.exe`, `rusty-config.exe`, `rusty-prompt.exe`,
-  `rusty-utils.exe`, o instalador, a documentação e `VERSION.txt`.
+  `rusty-utils.exe`, o `scripts\install.ps1` (para quem prefere PowerShell), a documentação e `VERSION.txt`.
 - `rterm.exe`: só o terminal, para quem não quer o pacote completo.
-- `SHA256SUMS.txt`: as somas de verificação dos dois arquivos acima.
+- `SHA256SUMS.txt`: as somas de verificação dos arquivos acima.
 
 Link direto de um arquivo, no padrão `…/releases/download/v<versão>/<arquivo>`, por exemplo:
 `https://github.com/j-carv/rusty-terminal/releases/download/v0.1.0-alpha.1/rusty-0.1.0-alpha.1-windows-x64.zip`.

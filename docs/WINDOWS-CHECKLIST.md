@@ -268,6 +268,38 @@ Nada de terceiros foi executado no container (política do ambiente): este é o 
 | W-11.6 | Hot reload do `config.ini` com valor inválido | rejeita e mantém o último válido; nenhum timer ligado em repouso |
 | W-11.7 | Janela ociosa e sem foco | nenhum timer rodando (`RTERM_PERF_LOG=1`, W-2.6) |
 
+## 12. Instalador MSI (`rusty-<versão>-windows-x64.msi`)
+
+O MSI é o primeiro instalador de que o Rusty ainda não tem nenhum teste num Windows real. O `scripts\msi-smoke.ps1` (job
+`msi-smoke` do `ci.yml`, não bloqueante) faz a parte mecânica; estes passos são o que ele não vê (duplo clique, SmartScreen,
+Explorer e atualização de um instalador sobre o outro). Rode em Windows 10 1809+ e em Windows 11, com um usuário comum
+(sem administrador) quando possível. Use o `.msi` do release (ou o de `dist\` depois de `scripts\package-release.ps1`).
+
+| Id | Passo | Resultado esperado |
+| --- | --- | --- |
+| W-12.1 | Duplo clique no `.msi` e "Avançar" até o fim, sem administrador | instala sem pedir UAC; `%LOCALAPPDATA%\Programs\Rusty\` com `rterm.exe`, `bin\`, `shell\`, `docs\` |
+| W-12.2 | SmartScreen | o MSI **não é assinado**: o Windows pode avisar "editor desconhecido". Anote o texto exato e se "Executar mesmo assim" aparece (assinatura de código é trabalho futuro, `docs/INSTALL.md`) |
+| W-12.3 | `msiexec /i <msi> /qn /l*v msi.log` e `msiexec /i <msi> /qb` | ambos concluem com código 0; o log não tem `Return value 3` |
+| W-12.4 | "Aplicativos" (Configurações) | aparece "Rusty" com a versão, o editor "j-carv" e o ícone do Rusty; "Desinstalar" funciona |
+| W-12.5 | Menu Iniciar > pesquisar "Rusty" | `Rusty.lnk` abre o terminal; o ícone e o destino estão certos nas Propriedades |
+| W-12.6 | Explorer: "Abrir no Rusty" numa pasta, no fundo de uma pasta e num disco (`C:\`) | abre o shell já no diretório, com espaços e acentos no caminho (o mesmo `--cmd` do `install.ps1`, W-3.5) |
+| W-12.7 | PATH | numa **nova** sessão, `rterm` e `ls` são encontrados; com `ADDTOPATH=0` a instalação não mexe no PATH (`REMOVE=PathEnv` também) |
+| W-12.8 | `msiexec /i <msi> ADDLOCAL=ALL /qn` | cria o atalho da Área de Trabalho; sem `ADDLOCAL`, ele não existe |
+| W-12.9 | Instalar o MSI **por cima** de um `install.ps1` já feito | sem erro; o MSI assume os arquivos e as chaves; o bloco de perfil do `-PromptProfile` continua válido; o `uninstall.ps1` antigo some (ação `RemoveFile`) |
+| W-12.10 | Atualizar: instalar `alpha.2` com `alpha.1` já instalado; depois tentar `alpha.1` com `alpha.2` instalado | a primeira substitui a antiga sem perguntar; a segunda é recusada com a mensagem de "versão mais nova instalada" |
+| W-12.11 | Desinstalar (Aplicativos ou `msiexec /x <msi> /qn`) | some tudo do programa: pasta, menu de contexto, atalhos, PATH e `HKCU\Software\Rusty`; `%LOCALAPPDATA%\Rusty` (config, dados dos mods) **fica** |
+| W-12.12 | Mods e exemplo | `docs\mods-template\hello` está lá, desabilitado; `%APPDATA%\Rusty\mods` não é criado pelo MSI |
+| W-12.13 | `rusty-config.exe` | roda pela linha de comando; sem a feature `SettingsTool` ele não é instalado |
+
+### O que foi validado no container (Linux, antes deste roteiro)
+
+- `wixl` (msitools 0.103) compila `installer/rusty.wxs` (com `WixlBuild=1`) e monta o `.msi`; `msiinfo` e `msiextract`
+  leem as tabelas (`Component`, `Feature`, `File`, `Registry`, `Shortcut`, `Directory`, `LaunchCondition`, `Property`);
+  o `msiextract` extrai uma árvore igual à do `rusty.wxs`, com o conteúdo de cada origem. A versão do produto, o
+  UpgradeCode, os GUIDs de componente e as features saem iguais em duas montagens (`scripts/msi-check.py`).
+- Não foi validado no container: a instalação de fato (`msiexec`), o PATH e o `RemoveFile` (o `wixl` não os compila),
+  o Explorer, o SmartScreen e a atualização entre versões. Tudo isso é o roteiro acima e o `msi-smoke` do CI.
+
 ## Como reportar
 
 1. **Item que passou**: marque `OK` na coluna do seu exemplar desta tabela (copie o arquivo para `docs/WINDOWS-RESULTS-AAAA-MM-DD.md` e preencha `OK` / `FALHOU` / `N/T` ao lado de cada Id).

@@ -9,6 +9,19 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Instalador MSI** `rusty-<versão>-windows-x64.msi`, por usuário (sem administrador, sem UAC), em
+  `%LOCALAPPDATA%\Programs\Rusty`, a mesma pasta do `install.ps1`. Feito com WiX Toolset v3 (`installer/rusty.wxs`,
+  `scripts/build-msi.ps1` no Windows, `scripts/build-msi.sh` com `wixl` no Linux). Features: `Main`, `SettingsTool`,
+  `Prompt`, `Utils`, `PathEnv` (`ADDTOPATH=0` tira do PATH), `ContextMenu` ("Open in Rusty"), `StartMenu` e
+  `DesktopShortcut` (desligada por padrão). Atualiza por `MajorUpgrade` e recusa versão mais antiga. A versão do MSI
+  segue a tabela de `docs/INSTALL.md` (`0.1.0-alpha.k` vira `0.1.0.k`, `beta.k` vira `0.1.0.(100+k)`, `rc.k` vira
+  `0.1.0.(200+k)`, final vira `0.1.0.300`). Ainda não validado num Windows real: ver `docs/WINDOWS-CHECKLIST.md`, seção 12.
+- `scripts/msi-check.py` (e `.ps1`, sem wixl): conferência do `.wxs` (GUIDs, UpgradeCode, fontes no pacote, destinos
+  iguais aos do `install.ps1`, versões) e, com wixl, montagem duas vezes e leitura das tabelas do `.msi`. Roda no gate.
+- `scripts/msi-smoke.ps1` e o job `msi-smoke` do CI: instala o MSI por usuário num Windows, confere arquivos, registro,
+  atalho, PATH e os executáveis, e desinstala. Não bloqueante.
+- O release traz o `.msi` (além do `.zip`, do `rterm.exe` e do `SHA256SUMS.txt`), e o `.zip` passa a ter
+  `docs/MODDING.md`, `docs/MODDING.en.md` e `docs/mods-template/`.
 - `scripts/install.ps1 -Mods`: cria `%APPDATA%\Rusty\mods\`. Copia o exemplo `hello`, desabilitado, quando ele existir em
   `docs/mods-template/hello`.
 

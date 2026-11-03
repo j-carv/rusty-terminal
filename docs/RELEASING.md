@@ -96,20 +96,30 @@ Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<ve
    link para `docs/WINDOWS-CHECKLIST.md`), a nota de licença e a lista de SHA-256.
 5. Roda `gh release create` com `--target` (o commit construído), `--title "Rusty <tag>"`, `--notes-file` e `--prerelease`
    quando for pré-release. No caminho A acrescenta `--verify-tag`, porque a tag já tem de existir; no caminho B não,
-   porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e
-   `SHA256SUMS.txt`.
+   porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`,
+   `rusty-<versão>-windows-x64.msi`, `rterm.exe` e `SHA256SUMS.txt`.
 
 O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
 `rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `scripts/install.ps1`,
 `scripts/uninstall.ps1`, `shell/rusty-init.ps1`, `utils/shell/rusty-unix.ps1`, a documentação e `VERSION.txt`. Para
 instalar: extrair, e depois `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -AddToPath`.
 
+O MSI sai da mesma pasta de pacote (`scripts/build-msi.ps1`, WiX Toolset v3 com `candle` e `light`; o passo
+"WiX Toolset v3" do release instala o WiX pelo Chocolatey se ele não estiver no runner). Ele é a instalação recomendada
+(`docs/INSTALL.md`, "Instalador MSI"). Sua versão de produto é `X.Y.Z.N` (alpha.k → k, beta.k → 100+k, rc.k → 200+k,
+final → 300); o `UpgradeCode` e os GUIDs dos componentes estão em `installer/rusty.wxs` e não mudam entre releases. Quem
+mudar a lista de arquivos do pacote tem de mudar também o `installer/rusty.wxs` (o `msi-check` do gate acusa a diferença).
+
+Para montar o MSI sem o release: `scripts/build-msi.sh <versão>` (Linux, `wixl`, do pacote `wixl` do Ubuntu) ou
+`MSI_TOOL=wix3 scripts/build-msi.sh <versão>` (Git Bash, com o WiX 3 no PATH). Um MSI de Linux é só para conferência:
+o oficial é o do Windows.
+
 ## O que o ci.yml faz
 
 Roda em push e pull request para `main`, `agent` e `claude/rusty-terminal-handoff-5tehp2`.
 
 - **linux** (bloqueante): `cargo fmt --check`, `clippy -D warnings`, testes do núcleo (nativos), `check-deps`,
-  `check-ps1-parity`, `install-check.py` e a pureza de `src/core`.
+  `check-ps1-parity`, `install-check.py`, `msi-check.py` (com `wixl` instalado pelo apt) e a pureza de `src/core`.
 - **windows-build** (bloqueante): build de release `x86_64-pc-windows-gnu`, `build-luau.ps1`, `check-size.ps1` e os
   testes do Windows que não têm ramo de tolerância ao Wine (`resources`, `glyphs_render`, `fallback_render`,
   `mods_host`, `mods_examples`). Três testes de `fallback_render` saem deste passo (`--skip`, com o motivo no `ci.yml` e
@@ -120,6 +130,10 @@ Roda em push e pull request para `main`, `agent` e `claude/rusty-terminal-handof
 - **windows-verify** (**não bloqueante**, `continue-on-error: true`): roda `scripts\verify.ps1` num Windows de verdade
   com o mesmo alvo do release. O log vai como artefato `verify-logs-windows`. Este job é o primeiro sinal de validação
   no Windows real: quando ele estiver verde de forma consistente, tire o `continue-on-error`.
+- **msi-smoke** (**não bloqueante**, `continue-on-error: true`): monta o pacote com o MSI (`package-release.ps1`), instala
+  o `.msi` por usuário com `msiexec /i ... /qn /l*v`, confere arquivos, menu de contexto, atalho, PATH e os executáveis
+  (`scripts\msi-smoke.ps1`), desinstala com `msiexec /x` e confere a remoção. Quando falha, os logs do msiexec vão como
+  artefato `msi-smoke-logs`. Mesma regra do `windows-verify`: tirar o `continue-on-error` só depois de verde seguido.
 
 Um CI verde **não** é validação no Windows: o job `windows-verify` é o que diz isso, e ele não bloqueia nada enquanto
 estiver com `continue-on-error`.
