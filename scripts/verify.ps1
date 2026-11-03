@@ -133,6 +133,12 @@ Invoke-Step 'luau-engine' { & "$PSScriptRoot\test-luau-engine.ps1" }
 # (g) pureza do nucleo
 Invoke-Step 'check-core-purity' { Test-CorePurity }
 
+# AVISO de RAM (check-ram sai com 0 quando so ha aviso): repetido no fim, sem mudar o veredito.
+$ramLog = "$global:RtermLogDir\check-ram.log"
+if (Test-Path -LiteralPath $ramLog) {
+    Get-Content -LiteralPath $ramLog | Where-Object { $_ -match ' -> AVISO$' } | ForEach-Object { Write-Host "AVISO| $_" }
+}
+
 Write-Host ''
 if ($global:RtermFailed.Count -eq 0) { Write-Host 'VERIFY: PASS'; exit 0 }
 Write-Host "VERIFY: FAIL ($($global:RtermFailed -join ' '))"

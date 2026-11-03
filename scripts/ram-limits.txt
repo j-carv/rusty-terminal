@@ -1,18 +1,27 @@
-# Limite de RAM ociosa (working set, em KB) por milestone, lido por check-ram.sh e check-ram.ps1.
-# Formato: <milestone> <limite_kb>. NUNCA aumente um limite para fazer o verify passar (ver CLAUDE.md).
+# Limites de RAM ociosa por milestone (KB), lidos por check-ram.sh, check-ram.ps1 e check-ram-splits.
+# Formato: <milestone> <alvo_ws> [<falha_ws> <alvo_priv> <falha_priv>]
+#   alvo_ws     ALVO do working set. Acima dele: AVISO. Nunca sobe para fazer o verify passar (CLAUDE.md).
+#   falha_ws    Acima dele: FALHA (2x o alvo: 20480 KB = 20 MB).
+#   alvo_priv   ALVO da memoria privada (PagefileUsage), o indicador principal de leveza: acima dele, AVISO.
+#   falha_priv  Acima dele: FALHA (16384 KB = 16 MB).
+# Sem as colunas de falha (M8-splits), a falha e o proprio alvo: acima dele e FALHA, como antes.
+# Veredito: OK (ate o alvo), AVISO (acima do alvo, ate a falha; exit 0, o gate passa e o log mostra o aviso),
+# FALHA (acima da falha; exit 1). Regra aprovada pelo usuario em 2026-11-03 (CLAUDE.md, "Ajuste aprovado").
+# Windows real (check-ram.ps1): valores absolutos. Sob Wine (check-ram.sh): working set liquido da janela
+# vazia contra as duas primeiras colunas; a memoria privada e so informativa la.
 # 1 aba ociosa < 10 MB (PLAN.md, tabela de metas). O limite de 25 MB para 4 abas x 2 splits
 # (M8) e verificado por scripts/check-ram-splits.sh (chave M8-splits, fora do gate).
-M0 10240
-M1 10240
-M2 10240
-M3 10240
-M4 10240
-M5 10240
-M6 10240
-M7 10240
-M8 10240
-M9 10240
-M10 10240
-M11 10240
-# 4 abas x 2 splits (working set liquido sob o Wine; absoluto no Windows real).
+M0 10240 20480 8192 16384
+M1 10240 20480 8192 16384
+M2 10240 20480 8192 16384
+M3 10240 20480 8192 16384
+M4 10240 20480 8192 16384
+M5 10240 20480 8192 16384
+M6 10240 20480 8192 16384
+M7 10240 20480 8192 16384
+M8 10240 20480 8192 16384
+M9 10240 20480 8192 16384
+M10 10240 20480 8192 16384
+M11 10240 20480 8192 16384
+# 4 abas x 2 splits (working set liquido sob o Wine; absoluto no Windows real). Sem colunas de aviso/falha.
 M8-splits 25600

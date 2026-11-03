@@ -13,14 +13,16 @@ function Get-Milestone([string]$Root) {
     return ''
 }
 
-# Limite de RAM em KB para o milestone dado, de scripts/ram-limits.txt ('' se nao houver).
-function Get-RamLimitKb([string]$Root, [string]$Milestone) {
+# Limites de RAM do milestone dado, de scripts/ram-limits.txt: alvo_ws falha_ws alvo_priv falha_priv
+# (so os que a linha tiver, como strings); nada se o milestone nao tiver linha. Quem chama usa @(...) para
+# receber sempre um array (um unico campo sairia desembrulhado). Ver o cabecalho do arquivo.
+function Get-RamLimitFields([string]$Root, [string]$Milestone) {
     foreach ($line in Get-Content "$Root\scripts\ram-limits.txt") {
         if ($line -match '^\s*#') { continue }
         $f = @($line -split '\s+' | Where-Object { $_ })
-        if ($f.Count -ge 2 -and $f[0] -eq $Milestone) { return [string]$f[1] }
+        if ($f.Count -ge 2 -and $f[0] -eq $Milestone) { return @($f[1..($f.Count - 1)]) }
     }
-    return ''
+    return @()
 }
 
 # Pasta de saida do cargo: target\release (alvo padrao do host) ou target\<alvo>\release quando

@@ -37,13 +37,39 @@ e ficam em `data/`. O `build.rs` só lê `data/`; nenhum download em tempo de bu
   piso: um processo com uma janela vazia já dá ~22,7 MB de working set (~8,0 MB private) e o rterm com janela ~27,0 MB (~10,0 MB
   private), ou seja, o absoluto nunca passa de 10 MB sob Wine. Por isso `scripts/check-ram.sh` usa como gate
   `working_set(rterm) - working_set(janela vazia)` (`scripts/ram-baseline/empty_window.rs`, compilado na hora com `rustc`); hoje
-  ~4,3 MB. O limite em `ram-limits.txt` continua 10240 KB e `check-ram.ps1` (Windows real) continua absoluto. Ver `BLOCKED.md`.
+  ~4,3 MB. O alvo em `ram-limits.txt` continua 10 MB e `check-ram.ps1` (Windows real) continua absoluto (ver a seção
+  seguinte para o veredito com aviso e falha). Ver `BLOCKED.md`.
 - `PrivateUsage` é só diagnóstico (isola o que é do nosso processo); mostrada em todo run e gravada em `BENCHMARKS.md`.
 - Se um milestone futuro (por exemplo M3, que carrega user32/gdi32 sob Wine) estourar o limite
   **apenas** por overhead do Wine, o limite em `scripts/ram-limits.txt` não sobe: registrar em
   `BLOCKED.md` com os dois números e esperar decisão humana (a checagem definitiva é o
   `check-ram.ps1` em Windows real).
 - Medição do M0: working set ~7,7 MB, private ~1,8 MB (limite: 10 MB).
+
+### RAM no Windows real (`scripts/check-ram.ps1`)
+Regra aprovada pelo usuário em 2026-11-03 (CLAUDE.md, "Ajuste aprovado"). Os números ficam em `scripts/ram-limits.txt`:
+alvo e falha do working set (colunas 2 e 3) e alvo e falha da memória privada (colunas 4 e 5).
+
+| Métrica (Windows real, absoluta) | Alvo (aviso acima dele) | Falha (acima dela) |
+| --- | --- | --- |
+| Working set (`WorkingSetSize`) | 10240 KB (10 MB) | 20480 KB (20 MB) |
+| Privado (`PagefileUsage`) | 8192 KB (8 MB) | 16384 KB (16 MB) |
+
+- **OK**: até o alvo. **AVISO**: acima do alvo e até a falha; o script sai com 0, o gate passa e o aviso aparece no
+  resumo do `verify.ps1` e como anotação no run do CI. **FALHA**: acima da falha em qualquer das duas métricas; sai com 1.
+- **Por que o working set tem aviso e não falha.** O working set conta também as páginas de DLL do sistema
+  compartilhadas (user32, gdi32 e outras), que o processo usa mas não aloca. Qualquer processo com janela paga esse
+  piso; a medição de 2026-11-03 (CI run 41662689045) deu 16388 KB de working set e 2204 KB de privado, então a
+  diferença entre os dois é quase toda o que é compartilhado, não o que o terminal aloca.
+- **Por que o privado é o indicador de leveza.** É a memória que o processo comete para si (heap, pilhas, buffers do
+  grid, scrollback, back buffer): o que o terminal de fato aloca e o que cresce com abas, painéis e saída. Por isso ele
+  tem alvo mais apertado (8 MB) e a falha (16 MB) é a que barra.
+- O `rterm.exe` com menos de 1 MiB continua sendo um limite duro e independente (`check-size.ps1`).
+- A regressão de +10% contra a última linha `windows` de `BENCHMARKS.md` vira AVISO (não FALHA): é uma
+  referência de uma medição só. Uma subida legítima vira uma linha nova com `scripts\bench.ps1`.
+- Nenhum desses números sobe para fazer o gate passar: um alvo maior exige decisão do usuário (CLAUDE.md).
+- Sob Wine (`check-ram.sh`) o veredito usa o working set líquido da janela vazia, com as mesmas colunas de alvo e falha
+  do working set (aviso acima de 10 MB, falha acima de 20 MB); o privado é só informativo.
 
 ### Subsistema do executável
 Release usa o subsistema GUI (`windows_subsystem = "windows"` quando `not(debug_assertions)`), então
