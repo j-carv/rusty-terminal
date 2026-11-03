@@ -207,3 +207,43 @@ fn unescape_rejects_bad_input() {
     assert!(unescape("\\xZZ").is_err());
     assert!(unescape("end\\").is_err());
 }
+
+/// Os fixtures sao lidos como texto e comparados byte a byte. Um checkout com CRLF (Windows com
+/// core.autocrlf=true, o padrao do runner) quebraria cada `.out`: o `.gitattributes` da raiz forca
+/// `eol=lf`. Este teste diz o arquivo exato quando isso falha.
+#[test]
+fn fixtures_have_lf_line_endings() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for dir in [
+        "tests/golden",
+        "tests/golden_settings",
+        "tests/golden_modal",
+        "data",
+    ] {
+        files.extend(regular_files(&root.join(dir)));
+    }
+    files.push(root.join("config.example.ini"));
+    files.push(root.join("res").join("rterm.manifest"));
+    let with_cr: Vec<String> = files
+        .iter()
+        .filter(|p| fs::read(p).is_ok_and(|bytes| bytes.contains(&b'\r')))
+        .map(|p| p.strip_prefix(root).unwrap_or(p).display().to_string())
+        .collect();
+    assert!(
+        with_cr.is_empty(),
+        "{} fixture(s) com CRLF (o checkout converteu as quebras de linha; ver .gitattributes), ex.: {:?}",
+        with_cr.len(),
+        with_cr.iter().take(10).collect::<Vec<_>>()
+    );
+}
+
+fn regular_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        panic!("{} must exist", dir.display());
+    };
+    entries
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| p.is_file())
+        .collect()
+}
