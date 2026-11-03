@@ -11,6 +11,13 @@
 use super::{default_cursor_sequence, frame, Outcome, State};
 use crate::core::config::{self, Config, ConfigError};
 use crate::platform::pty;
+use crate::sys::user32 as u32api;
+
+/// Whether a change of config needs the cells laid out again: a font (its size sets the cell) or
+/// the padding. Colours, cursor, bindings and the like only repaint.
+fn needs_relayout(old: &Config, new: &Config) -> bool {
+    old.font != new.font || old.window.padding != new.window.padding
+}
 
 impl State {
     /// `WM_CONFIG`: the config directory changed.
@@ -51,9 +58,14 @@ impl State {
     /// Makes `new` the running config.
     pub(super) fn apply_config(&mut self, new: Config) -> Outcome {
         let old = std::mem::replace(&mut self.config, new);
+        let relayout = needs_relayout(&old, &self.config);
         self.mods_config_changed(&old.mods);
         let cfg = &self.config;
-        self.renderer.set_config(cfg);
+        if relayout {
+            self.renderer.set_config(cfg);
+        } else {
+            self.renderer.set_palette_colors(&cfg.colors);
+        }
         frame::apply_dwm(&self.dwm, self.hwnd, &cfg.colors);
         let style = (cfg.cursor != old.cursor).then(|| default_cursor_sequence(cfg));
         let lines =
@@ -77,11 +89,15 @@ impl State {
         if new_icon {
             self.apply_icons();
         }
-        // New cell size, padding or colours: the whole back buffer is laid out and drawn again.
-        self.relayout = true;
-        let (width, height) = self.renderer.surface_size();
-        self.on_size(width, height);
-        self.invalidate_strip();
+        if relayout {
+            // New cell size or padding: the whole back buffer is laid out and drawn again.
+            self.relayout = true;
+            let (width, height) = self.renderer.surface_size();
+            self.on_size(width, height);
+            self.invalidate_strip();
+        } else {
+            self.repaint_all();
+        }
         self.mark_cursor_rows();
         // The body behind the settings panel is drawn again with the new settings.
         self.modal_refresh();
@@ -89,5 +105,15 @@ impl State {
             update: true,
             ..Outcome::handled()
         }
+    }
+
+    /// Draws every pane and the strip again, with the same layout (only colours or the cursor
+    /// changed).
+    fn repaint_all(&mut self) {
+        self.panes_dirty = true;
+        self.for_each_session(|session| session.term.grid.mark_all_dirty());
+        self.invalidate_strip();
+        // SAFETY: valid window handle; a null rectangle is the whole client area.
+        unsafe { u32api::InvalidateRect(self.hwnd, std::ptr::null(), 0) };
     }
 }

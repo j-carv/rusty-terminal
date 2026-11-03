@@ -468,6 +468,13 @@ impl Renderer {
 
     /// Applies a reloaded config: colours, chrome palette, fonts, size and padding. The caller
     /// then lays the grid out again and redraws everything.
+    /// The colours of a new config whose fonts and padding did not change: no font is rebuilt and
+    /// no layout changes, so the change costs a repaint (`set_config` does the rest).
+    pub fn set_palette_colors(&mut self, colors: &Colors) {
+        self.theme = Theme::from_colors(colors);
+        self.palette = crate::platform::theme::chrome_palette(colors);
+    }
+
     pub fn set_config(&mut self, config: &Config) {
         self.theme = Theme::from_colors(&config.colors);
         self.palette = crate::platform::theme::chrome_palette(&config.colors);
