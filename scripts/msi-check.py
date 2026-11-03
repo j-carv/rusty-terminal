@@ -15,7 +15,8 @@ Estatica (sempre):
   - nenhum script de build ou de pacote gera GUID;
   - regras do pacote por usuario que o light cobra como ICE (ICE38: KeyPath HKCU em todo componente; ICE64:
     RemoveFolder em toda pasta de %LOCALAPPDATA%; ICE69: atalho sem [#arquivo]; ICE03: textos de ate 255 caracteres);
-  - build-msi.ps1 grava candle e light em target\msi-smoke, criada antes do WiX.
+  - build-msi.ps1 grava candle e light em target\msi-smoke, criada antes do WiX;
+  - toda propriedade numa Condition esta em <Property> ou e embutida; a LaunchCondition so usa embutidas.
 
 Dinamica (so com wixl, msiinfo e msiextract do msitools; senao SKIP):
   - monta um pacote de mentira (cada arquivo com o proprio nome no conteudo) em target/msi-check com
@@ -79,6 +80,11 @@ VERSION_VECTORS = [
 VERSION_BAD = ["0.1.0-alpha.0", "0.1.0-alpha.100", "1.2", "v0.1.0-alpha.1", "0.1.0-dev.1"]
 UUID_RE = re.compile(r"^\{?[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}?$")
 NS = "{http://schemas.microsoft.com/wix/2006/wi}"
+# Propriedades que o Windows Installer ja traz (podem aparecer numa Condition sem <Property>) e palavras-chave
+# da sintaxe de Condition. Tudo o mais numa Condition tem de ser um <Property> do .wxs (ver condition_checks).
+BUILTIN_PROPS = {"Installed", "WindowsBuild", "VersionNT", "VersionNT64", "Privileged", "MsiNTProductType",
+                 "ServicePackLevel", "Preselected"}
+CONDITION_KEYWORDS = {"OR", "AND", "NOT", "XOR", "IMP", "EQV"}
 
 results = []
 
@@ -231,6 +237,30 @@ def per_user_checks(root):
     check("ICE03: titulos e descricoes de feature e atalho com ate 255 caracteres", not long_text, str(long_text))
 
 
+def condition_props(cond):
+    """Nomes de propriedade numa Condition do Windows Installer (sem as strings entre aspas, sem as palavras-chave)."""
+    bare = re.sub(r'"[^"]*"', "", cond)
+    return {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", bare) if t not in CONDITION_KEYWORDS}
+
+
+def condition_checks(product):
+    """Uma propriedade numa Condition que nao esta em <Property> nem e embutida vale vazio em silencio: pega o erro
+    (uma condicao que nunca fica verdadeira) antes do light. A LaunchCondition so pode usar as embutidas."""
+    defined = {p.get("Id") for p in product.iter(NS + "Property")}
+    used = set()
+    for c in product.iter(NS + "Condition"):
+        used |= condition_props(c.text or "")
+    undefined = sorted(n for n in used if n not in defined and n not in BUILTIN_PROPS)
+    check("Condition: toda propriedade numa Condition esta em <Property> ou e embutida", not undefined, str(undefined))
+    launch = product.findall(NS + "Condition")
+    launch_props = set()
+    for c in launch:
+        launch_props |= condition_props(c.text or "")
+    check("LaunchCondition: existe, com Message, e so usa propriedades embutidas",
+          bool(launch) and all(c.get("Message") for c in launch) and launch_props <= BUILTIN_PROPS,
+          str(sorted(launch_props - BUILTIN_PROPS)))
+
+
 def static_checks(root, text):
     product = root.find(NS + "Product")
     check("wxs: XML valido, com Product", product is not None)
@@ -245,6 +275,7 @@ def static_checks(root, text):
     check("wxs: sem a propriedade ALLUSERS (instalacao por usuario)", 'Id="ALLUSERS"' not in text)
     props = {p.get("Id"): p.get("Value") for p in product.findall(NS + "Property")}
     check("wxs: MSIINSTALLPERUSER=1", props.get("MSIINSTALLPERUSER") == "1")
+    condition_checks(product)
     mu = product.find(NS + "MajorUpgrade")
     check("wxs: MajorUpgrade com DowngradeErrorMessage", mu is not None and bool(mu.get("DowngradeErrorMessage")))
     check("wxs: nenhum Root=\"HKLM\" (tudo em HKCU)", 'Root="HKLM"' not in text)

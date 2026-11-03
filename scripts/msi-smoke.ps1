@@ -69,6 +69,33 @@ function Invoke-Msi([string[]]$Arguments, [string]$Log) {
     return $p.ExitCode
 }
 
+# Quando o msiexec falha, mostra (e grava em $LogDir\msi-failure.txt, que vai no artefato) a acao que falhou: as
+# linhas "Return value 3" com as 20 linhas antes de cada uma, e as linhas "Error NNNN". Limitado para caber no log do CI.
+function Save-MsiFailure([string]$Log, [string]$Label) {
+    if (-not (Test-Path -LiteralPath $Log -PathType Leaf)) {
+        Write-Host "msi-smoke: sem log de $Label ($Log)"
+        return
+    }
+    $lines = @(Get-Content -LiteralPath $Log)
+    $report = New-Object System.Collections.Generic.List[string]
+    $report.Add("msi-smoke: falha em $Label; $($lines.Count) linhas em $Log")
+    $hits = New-Object System.Collections.Generic.List[int]
+    $errs = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match 'Return value 3') { $hits.Add($i) }
+        if ($lines[$i] -match 'Error \d{4}') { $errs.Add($lines[$i]) }
+    }
+    if ($hits.Count -eq 0) { $report.Add('msi-smoke: nenhuma linha "Return value 3" no log') }
+    foreach ($h in @($hits | Select-Object -First 3)) {
+        $report.Add("---- Return value 3 na linha $($h + 1) (com as 20 linhas antes) ----")
+        for ($i = [Math]::Max(0, $h - 20); $i -le [Math]::Min($lines.Count - 1, $h + 3); $i++) { $report.Add($lines[$i]) }
+    }
+    $report.Add("---- linhas 'Error NNNN': $($errs.Count) (as 30 primeiras) ----")
+    foreach ($e in @($errs | Select-Object -First 30)) { $report.Add($e) }
+    $report | Set-Content -LiteralPath "$LogDir\msi-failure.txt" -Encoding UTF8
+    foreach ($r in @($report | Select-Object -First 150)) { Write-Host "        $r" }
+}
+
 if (Test-Path -LiteralPath $dir) {
     Write-Host "msi-smoke: $dir ja existe; desinstale o Rusty antes (este teste precisa de uma maquina limpa)"
     exit 1
@@ -79,6 +106,7 @@ $installLog = "$LogDir\msi-install.log"
 $code = Invoke-Msi @('/i', "`"$msiPath`"", '/qn', '/l*v', "`"$installLog`"") $installLog
 Check 'msiexec /i /qn termina com 0 (ou 3010)' ($code -eq 0 -or $code -eq 3010) "codigo $code (log: $installLog)"
 if ($code -ne 0 -and $code -ne 3010) {
+    Save-MsiFailure $installLog 'msiexec /i'
     Write-Host "msi-smoke: instalacao falhou; ultimas linhas do log:"
     Get-Content -LiteralPath $installLog -Tail 40 | ForEach-Object { Write-Host "        $_" }
     exit 1
@@ -115,6 +143,7 @@ Check 'bin\ls.exe (copia do rusty-utils) roda' ($LASTEXITCODE -eq 0) "$lsOut"
 $uninstallLog = "$LogDir\msi-uninstall.log"
 $code = Invoke-Msi @('/x', "`"$msiPath`"", '/qn', '/l*v', "`"$uninstallLog`"") $uninstallLog
 Check 'msiexec /x /qn termina com 0 (ou 3010)' ($code -eq 0 -or $code -eq 3010) "codigo $code (log: $uninstallLog)"
+if ($code -ne 0 -and $code -ne 3010) { Save-MsiFailure $uninstallLog 'msiexec /x' }
 Check 'desinstalado: rusty_ui.dll (modal de configuracao) removida' (-not (Test-Path -LiteralPath (Join-Path $dir 'rusty_ui.dll')))
 Check 'desinstalado: pasta de instalacao sumiu' (-not (Test-Path -LiteralPath $dir))
 Check 'desinstalado: menu de contexto removido' (@($ctxKeys | Where-Object { Test-RegKey $_ }).Count -eq 0)

@@ -461,6 +461,9 @@
       <ComponentRef Id="C_RustyUnix" />
     </Feature>
     <?if $(var.WixlBuild) = 0 ?>
+    <!-- ADDTOPATH definida (padrao 1, o mesmo efeito de nao existir): a Condition do PathEnv le uma propriedade
+         que esta na tabela, e ADDTOPATH=0 na linha de comando continua valendo (propriedade publica). -->
+    <Property Id="ADDTOPATH" Value="1" />
     <Feature Id="PathEnv" Title="Adicionar ao PATH" Description="Coloca a pasta de instalacao e bin no PATH do usuario. Para nao usar: ADDTOPATH=0 na linha de comando do msiexec." Level="1" AllowAdvertise="no">
       <ComponentRef Id="C_PathInstall" />
       <ComponentRef Id="C_PathBin" />
