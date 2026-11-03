@@ -10,7 +10,7 @@ use super::screen::{Buffer, Rect, Style};
 use rterm::core::chrome::palette::blend;
 use rterm::core::config::{KeyChord, Rgb};
 use rterm::core::settings::chords::chord_caps;
-use rterm::core::settings::schema::{parse_hex, Kind, Setting};
+use rterm::core::settings::schema::{parse_hex, Apply, Kind, Setting};
 
 /// Everything needed to draw one frame.
 pub struct Painter<'a> {
@@ -311,8 +311,18 @@ impl Painter<'_> {
         if selected {
             label = label.bold();
         }
-        self.buf
+        let used = self
+            .buf
             .text(row.x + 4, y, &ellipsize(setting.label, label_w), label);
+        // A setting that takes effect later says when, next to its name.
+        if setting.apply != Apply::Live {
+            let chip = format!("· {}", setting.apply.label());
+            let x = row.x + 4 + used + 2;
+            if x + chip.chars().count() < ctrl_x {
+                self.buf
+                    .text(x, y, &chip, Style::new(ui.muted).italic().on(bg));
+            }
+        }
         let ctrl = Rect::new(ctrl_x, y, ctrl_w, 1);
         self.hits.push(ctrl, Hit::Control(index));
         self.control(index, setting, ctrl, bg);
@@ -534,7 +544,14 @@ impl Painter<'_> {
         let help = "? help";
         let mut x = r.right().saturating_sub(help.chars().count() + 2);
         self.buf.text(x, r.y, help, Style::new(ui.muted));
-        if self.app.store.is_dirty() {
+        if self.app.autosave {
+            // Changes are applied and saved as they are made; F5 goes back to the opening text.
+            let hint = "F5 revert session";
+            x = x.saturating_sub(hint.chars().count() + 3);
+            self.buf.text(x, r.y, hint, Style::new(ui.muted));
+            self.hits
+                .push(Rect::new(x, r.y, hint.chars().count(), 1), Hit::Revert);
+        } else if self.app.store.is_dirty() {
             let text = "● unsaved";
             x = x.saturating_sub(text.chars().count() + 2);
             self.buf.text(x, r.y, text, Style::new(ui.accent));

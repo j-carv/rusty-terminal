@@ -1,13 +1,19 @@
-//! The session a host drives: the settings app, its key decoder and its presenter, behind four
+//! The session a host drives: the settings app, its key decoder and its presenter, behind a few
 //! calls that need no operating system. `rusty_ui.dll` wraps it in the C ABI
 //! (`platform/ui/dll/exports.rs`); the host feeds the VT bytes it gets back to a virtual
 //! terminal and draws that (docs/MODAL-UI.md). The action records are `core::modal`'s.
+//!
+//! The session never writes the file: a committed change is reported as the whole new text
+//! (`ACTION_CHANGED`), and the host parses, applies and saves it.
 
-use super::app::App;
+use super::app::{App, ToastKind};
 use super::decode::Decoder;
 use super::event::Event;
 use super::screen::Presenter;
-use rterm::core::modal::{push_action, ACTION_CLOSE, ACTION_SAVED, ACTION_WAKE, NO_WAKE};
+use rterm::core::modal::{
+    push_action, ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_OK,
+    NOTICE_WARN, NO_WAKE,
+};
 use rterm::core::settings::Store;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -18,24 +24,47 @@ pub struct Host {
     decoder: Decoder,
     presenter: Presenter,
     actions: Vec<u8>,
+    /// The text the host knows: a change is reported when the working text differs from it.
+    reported: String,
     closed: bool,
 }
 
 impl Host {
-    /// A session on `text` (the config file's content) that saves to `path`. `pictures` says
-    /// whether the header logo may be a picture; without it the logo is text (no picture query
-    /// is ever sent to the host).
+    /// A session on `text` (the config file's content). `path` is shown in the header only: the
+    /// host writes the file. `pictures` says whether the header logo may be a picture; without it
+    /// the logo is text (no picture query is ever sent to the host).
     pub fn open(text: &str, path: PathBuf, size: (usize, usize), pictures: bool) -> Host {
         let mut app = App::new(Store::new(text), path, size);
+        app.autosave = true;
         app.graphics_env = Some(pictures);
         app.resolve_logo();
+        let reported = app.store.text();
         Host {
             app,
             decoder: Decoder::new(),
             presenter: Presenter::new(),
             actions: Vec::new(),
+            reported,
             closed: false,
         }
+    }
+
+    /// The host replaces the working text (the file changed, or a revert). Nothing is reported
+    /// for it: the host has this text already.
+    pub fn set_text(&mut self, text: &str) {
+        self.app.set_text(text);
+        self.reported = self.app.store.text();
+        self.presenter.invalidate();
+    }
+
+    /// A message for the user, in a toast. Kinds other than OK and WARN are errors.
+    pub fn notice(&mut self, kind: u32, text: &str) {
+        let kind = match kind {
+            NOTICE_OK => ToastKind::Ok,
+            NOTICE_WARN => ToastKind::Warn,
+            _ => ToastKind::Err,
+        };
+        self.app.toast(kind, text);
     }
 
     /// Key presses and mouse reports as VT bytes, the way a terminal sends them. Each call is one
@@ -74,10 +103,19 @@ impl Host {
         std::mem::take(&mut self.actions)
     }
 
-    /// Moves what the app did since the last call into the action queue.
+    /// Moves what the app did since the last call into the action queue. A change comes first,
+    /// so a flush, a revert or a close that follows it in the same call sees it.
     fn collect(&mut self) {
-        if let Some(text) = self.app.take_written() {
-            push_action(&mut self.actions, ACTION_SAVED, text.as_bytes());
+        let text = self.app.store.text();
+        if text != self.reported {
+            push_action(&mut self.actions, ACTION_CHANGED, text.as_bytes());
+            self.reported = text;
+        }
+        if self.app.take_flush() {
+            push_action(&mut self.actions, ACTION_FLUSH, &[]);
+        }
+        if self.app.take_revert() {
+            push_action(&mut self.actions, ACTION_REVERT, &[]);
         }
         if self.app.quit && !self.closed {
             self.closed = true;
@@ -107,6 +145,11 @@ mod tests {
         )
     }
 
+    fn kinds(host: &mut Host) -> Vec<u8> {
+        let actions = host.take_actions();
+        records(&actions).unwrap().iter().map(|r| r.0).collect()
+    }
+
     #[test]
     fn a_fresh_session_draws_a_frame_and_asks_for_no_wake_up() {
         let mut host = open("");
@@ -118,18 +161,65 @@ mod tests {
     }
 
     #[test]
-    fn esc_on_a_clean_file_asks_to_close_once() {
+    fn esc_closes_at_once_even_with_changes_and_only_once() {
         let mut host = open("");
         host.output();
         host.take_actions();
         host.input(b"\x1b");
-        let actions = host.take_actions();
-        let kinds: Vec<u8> = records(&actions).unwrap().iter().map(|r| r.0).collect();
-        assert!(kinds.contains(&ACTION_CLOSE));
+        assert_eq!(kinds(&mut host), vec![ACTION_CLOSE]);
         host.input(b"\x1b");
         assert!(
             host.take_actions().is_empty(),
             "a closed session stays quiet"
         );
+    }
+
+    #[test]
+    fn a_committed_change_reports_the_whole_new_text_once() {
+        let mut host = open("[cursor]\nblink = false\n");
+        host.output();
+        host.take_actions();
+        host.input(b"4"); // the Cursor category
+        assert!(
+            kinds(&mut host).is_empty(),
+            "moving between categories is not a change"
+        );
+        host.input(b"\x1b[C"); // Right: the next cursor shape
+        let actions = host.take_actions();
+        let got = records(&actions).unwrap();
+        assert_eq!(got.len(), 1, "one change, one record");
+        assert_eq!(got[0].0, ACTION_CHANGED);
+        let text = String::from_utf8(got[0].1.to_vec()).unwrap();
+        assert!(text.contains("blink = false"), "{text}");
+        assert!(text.contains("style"), "{text}");
+        host.output();
+        assert!(
+            !kinds(&mut host).contains(&ACTION_CHANGED),
+            "the same text is not reported again"
+        );
+    }
+
+    #[test]
+    fn set_text_is_not_reported_back() {
+        let mut host = open("");
+        host.output();
+        host.take_actions();
+        host.set_text("[cursor]\nblink = false\n");
+        host.output();
+        assert!(
+            !kinds(&mut host).contains(&ACTION_CHANGED),
+            "the host's own text is not an echo"
+        );
+    }
+
+    #[test]
+    fn ctrl_s_asks_for_a_flush_and_f5_for_a_revert() {
+        let mut host = open("");
+        host.output();
+        host.take_actions();
+        host.input(b"\x13");
+        assert_eq!(kinds(&mut host), vec![ACTION_FLUSH]);
+        host.input(b"\x1b[15~");
+        assert_eq!(kinds(&mut host), vec![ACTION_REVERT]);
     }
 }

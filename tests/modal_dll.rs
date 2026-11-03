@@ -5,7 +5,9 @@
 //! modal_dll` rewrites them: review the diff by hand.
 #![cfg(windows)]
 
-use rterm::core::modal::{records, ACTION_CLOSE, ACTION_SAVED, ACTION_WAKE};
+use rterm::core::modal::{
+    records, ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_ERR,
+};
 use rterm::core::vt::Terminal;
 use rterm::platform::ui::loader::{Module, Session};
 use std::fs;
@@ -18,6 +20,7 @@ const ESC: &[u8] = b"\x1b";
 const DOWN: &[u8] = b"\x1b[B";
 const LEFT: &[u8] = b"\x1b[D";
 const CTRL_S: &[u8] = b"\x13";
+const F5: &[u8] = b"\x1b[15~";
 
 /// The settings DLL of this test program's profile folder (`verify.sh` builds it there).
 fn dll_path() -> PathBuf {
@@ -147,10 +150,11 @@ fn every_frame_asks_for_a_wake_up() {
     assert!(kinds(&screen.pump()).contains(&ACTION_WAKE));
 }
 
-/// The keys of the `4,down,left,ctrl+s` of the settings tests: category 4, the first row's
-/// option to the left (cursor blink off), then save.
+/// Category 4 (Cursor), its first row's option to the left (cursor blink off): a committed
+/// change is reported as the whole new text, and the DLL does not write the file itself. Ctrl+S
+/// asks the host to write now.
 #[test]
-fn ctrl_s_writes_the_file_and_hands_its_text_back() {
+fn a_change_is_reported_as_the_whole_text_and_the_dll_never_writes() {
     let module = module();
     let dir = std::env::temp_dir().join(format!("rusty-modal-dll-save-{}", std::process::id()));
     fs::create_dir_all(&dir).expect("a scratch folder");
@@ -159,14 +163,68 @@ fn ctrl_s_writes_the_file_and_hands_its_text_back() {
     let mut screen = Screen::open(&module, "", &path, 100, 30);
     screen.input(b"4");
     screen.input(DOWN);
-    screen.input(LEFT);
-    let actions = screen.input(CTRL_S);
-    let saved = actions
+    let actions = screen.input(LEFT);
+    let changed = actions
         .iter()
-        .find(|(kind, _)| *kind == ACTION_SAVED)
-        .expect("a save action");
-    let text = String::from_utf8(saved.1.clone()).expect("UTF-8");
+        .find(|(kind, _)| *kind == ACTION_CHANGED)
+        .expect("a change action");
+    let text = String::from_utf8(changed.1.clone()).expect("UTF-8");
     assert!(text.contains("blink = false"), "{text}");
-    assert_eq!(text, fs::read_to_string(&path).expect("the file"));
+    assert_eq!(
+        fs::read_to_string(&path).expect("the file"),
+        "",
+        "not written"
+    );
+    let actions = screen.input(CTRL_S);
+    assert!(kinds(&actions).contains(&ACTION_FLUSH), "{actions:?}");
+    assert_eq!(
+        fs::read_to_string(&path).expect("the file"),
+        "",
+        "still not written"
+    );
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn set_text_replaces_the_file_without_a_change_and_keeps_the_place() {
+    let module = module();
+    let mut screen = Screen::open(&module, "", &scratch_path(), 100, 30);
+    screen.input(b"4");
+    screen.input(DOWN);
+    let rc = screen.session.set_text("[cursor]\nblink = true\n");
+    assert_eq!(rc, 0);
+    let actions = screen.pump();
+    assert!(!kinds(&actions).contains(&ACTION_CHANGED), "{actions:?}");
+    // Still on the Cursor category, on the row that was selected.
+    assert!(
+        screen.snapshot().contains("Cursor"),
+        "{}",
+        screen.snapshot()
+    );
+}
+
+#[test]
+fn an_invalid_text_is_shown_as_a_warning_and_nothing_panics() {
+    let module = module();
+    let mut screen = Screen::open(&module, "", &scratch_path(), 100, 30);
+    assert_eq!(screen.session.set_text("[window]\ncols = nope\n"), 0);
+    screen.pump();
+    assert!(screen.snapshot().contains("Line"), "{}", screen.snapshot());
+    // Still a working session.
+    assert!(!kinds(&screen.input(DOWN)).contains(&ACTION_CLOSE));
+}
+
+#[test]
+fn f5_asks_for_a_revert_and_a_notice_is_drawn() {
+    let module = module();
+    let mut screen = Screen::open(&module, "", &scratch_path(), 100, 30);
+    let actions = screen.input(F5);
+    assert!(kinds(&actions).contains(&ACTION_REVERT), "{actions:?}");
+    assert_eq!(screen.session.notice(NOTICE_ERR, "boom marker"), 0);
+    screen.pump();
+    assert!(
+        screen.snapshot().contains("boom marker"),
+        "{}",
+        screen.snapshot()
+    );
 }

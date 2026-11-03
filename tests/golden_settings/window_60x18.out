@@ -4,8 +4,8 @@ cursor 17,59 pending-wrap
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ▢ Window ›                         ○ ○ ○ ○ ● ○ ○ ○ ○ ○
  ╭─ Window ───────────────────────────────────────── 1/8 ─╮
- │▌   Columns                   ━●────────────  120 cols  │
- │    Rows                      ━●─────────────  30 rows  │
+ │▌   Columns  · on next launch ━●────────────  120 cols  │
+ │    Rows  · on next launch    ━●─────────────  30 rows  │
  │    Padding                   ━●──────────────  8 px    │
  │    Icon                      ‹ Rusted iron ›           │
  │    Settings                  ‹ Panel in the window ›   │
@@ -68,7 +68,9 @@ r3 c1 fg=#e8743b bg=#0f1115
 r3 c2 fg=#e8743b bg=#5f3828
 r3 c3-5 fg=#0f1115 bg=#5f3828
 r3 c6-12 fg=#d7dae0 bg=#5f3828 bold
-r3 c13-31 fg=#0f1115 bg=#5f3828
+r3 c13-14 fg=#0f1115 bg=#5f3828
+r3 c15-30 fg=#8b93a1 bg=#5f3828 italic
+r3 c31 fg=#0f1115 bg=#5f3828
 r3 c32 fg=#e8743b bg=#5f3828
 r3 c33 fg=#e8743b bg=#5f3828 bold
 r3 c34-45 fg=#6f5853 bg=#5f3828
@@ -81,7 +83,9 @@ r4 c0 fg=#16181d bg=#16181d
 r4 c1 fg=#e8743b bg=#0f1115
 r4 c2-5 fg=#0f1115 bg=#0f1115
 r4 c6-9 fg=#d7dae0 bg=#0f1115
-r4 c10-31 fg=#0f1115 bg=#0f1115
+r4 c10-11 fg=#0f1115 bg=#0f1115
+r4 c12-27 fg=#8b93a1 bg=#0f1115 italic
+r4 c28-31 fg=#0f1115 bg=#0f1115
 r4 c32 fg=#e8743b bg=#0f1115
 r4 c33 fg=#e8743b bg=#0f1115 bold
 r4 c34-46 fg=#3b3f46 bg=#0f1115

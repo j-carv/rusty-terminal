@@ -4,7 +4,7 @@ cursor 17,59 pending-wrap
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ↕ Scrolling ›                      ○ ○ ○ ○ ○ ● ○ ○ ○ ○
  ╭─ Scrolling ────────────────────────────────────── 1/1 ─╮
- │▌   History                   ●─────────  10000 lines   │
+ │▌   History  · in new tabs    ●─────────  10000 lines   │
  │                                                        │
  │                                                        │
  │                                                        │
@@ -68,7 +68,9 @@ r3 c1 fg=#e8743b bg=#0f1115
 r3 c2 fg=#e8743b bg=#5f3828
 r3 c3-5 fg=#0f1115 bg=#5f3828
 r3 c6-12 fg=#d7dae0 bg=#5f3828 bold
-r3 c13-31 fg=#0f1115 bg=#5f3828
+r3 c13-14 fg=#0f1115 bg=#5f3828
+r3 c15-27 fg=#8b93a1 bg=#5f3828 italic
+r3 c28-31 fg=#0f1115 bg=#5f3828
 r3 c32 fg=#e8743b bg=#5f3828 bold
 r3 c33-41 fg=#6f5853 bg=#5f3828
 r3 c42-43 fg=#0f1115 bg=#5f3828

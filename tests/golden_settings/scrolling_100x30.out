@@ -10,7 +10,7 @@ cursor 29,99 pending-wrap
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
  ╭──────────────────────╮ ╭─ Scrolling ───────────────────────────────────────────────────── 1/1 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
- │                      │ │▌   History                            ●───────────────  10000 lines   │
+ │                      │ │▌   History  · in new tabs             ●───────────────  10000 lines   │
  │  ▦ ANSI palette      │ │                                                                       │
  │                      │ │                                                                       │
  │  A Font           ◆1 │ │                                                                       │
@@ -287,7 +287,9 @@ r9 c26 fg=#e8743b bg=#0f1115
 r9 c27 fg=#e8743b bg=#5f3828
 r9 c28-30 fg=#0f1115 bg=#5f3828
 r9 c31-37 fg=#d7dae0 bg=#5f3828 bold
-r9 c38-65 fg=#0f1115 bg=#5f3828
+r9 c38-39 fg=#0f1115 bg=#5f3828
+r9 c40-52 fg=#8b93a1 bg=#5f3828 italic
+r9 c53-65 fg=#0f1115 bg=#5f3828
 r9 c66 fg=#e8743b bg=#5f3828 bold
 r9 c67-81 fg=#6f5853 bg=#5f3828
 r9 c82-83 fg=#0f1115 bg=#5f3828

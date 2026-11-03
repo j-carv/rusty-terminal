@@ -14,8 +14,12 @@
 //! | `ru_input(h, bytes, len)` | one key or mouse report as VT bytes (decoded as a terminal's input) |
 //! | `ru_resize(h, cols, rows)` | the size of the virtual screen, in cells |
 //! | `ru_output(h, &ptr, &len)` | the VT bytes that redraw the changes (empty when none) |
-//! | `ru_take_actions(h, &ptr, &len)` | the action records of `ui::host` (save, close, wake-up) |
+//! | `ru_take_actions(h, &ptr, &len)` | the action records of `ui::host` (changed, flush, revert, close, wake-up) |
+//! | `ru_set_text(h, cfg, len)` | replaces the working text (the file changed, or a revert); the cursor stays |
+//! | `ru_notice(h, kind, msg, len)` | a toast for the user (`NOTICE_*` kinds) |
 //! | `ru_close(h)` | frees the session |
+//!
+//! ABI 2 (docs/MODAL-UI.md): the DLL no longer writes the file; `ACTION_CHANGED` carries the text.
 
 use crate::core::modal::FLAG_PICTURES;
 use crate::ui::host::Host;
@@ -23,7 +27,7 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 
 /// The ABI version this DLL speaks; `platform/ui/loader.rs` checks it.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// A session and the buffer its last byte-returning call handed out.
 pub struct Handle {
@@ -183,6 +187,44 @@ pub unsafe extern "C" fn ru_take_actions(
     let bytes = handle.host.take_actions();
     // SAFETY: `out` and `out_len` are valid for writes (guaranteed by the caller).
     unsafe { hand_out(handle, bytes, out, out_len) }
+}
+
+/// Replaces the working text with `cfg` (UTF-8). Nothing is reported back for it.
+///
+/// # Safety
+/// `h` must be a live handle from `ru_open`; `cfg` valid for reads of `cfg_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ru_set_text(h: *mut c_void, cfg: *const u8, cfg_len: usize) -> i32 {
+    if h.is_null() {
+        return -1;
+    }
+    // SAFETY: the caller guarantees `cfg` is valid for `cfg_len` reads during this call.
+    let Some(cfg) = (unsafe { input_bytes(cfg, cfg_len) }) else {
+        return -2;
+    };
+    // SAFETY: `h` came from `ru_open` and is live.
+    let handle = unsafe { &mut *h.cast::<Handle>() };
+    handle.host.set_text(&String::from_utf8_lossy(cfg));
+    0
+}
+
+/// Shows `msg` (UTF-8) as a toast of kind `kind` (`NOTICE_*`).
+///
+/// # Safety
+/// `h` must be a live handle from `ru_open`; `msg` valid for reads of `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ru_notice(h: *mut c_void, kind: u32, msg: *const u8, len: usize) -> i32 {
+    if h.is_null() {
+        return -1;
+    }
+    // SAFETY: the caller guarantees `msg` is valid for `len` reads during this call.
+    let Some(msg) = (unsafe { input_bytes(msg, len) }) else {
+        return -2;
+    };
+    // SAFETY: `h` came from `ru_open` and is live.
+    let handle = unsafe { &mut *h.cast::<Handle>() };
+    handle.host.notice(kind, &String::from_utf8_lossy(msg));
+    0
 }
 
 /// Frees a session. Its buffers go with it.

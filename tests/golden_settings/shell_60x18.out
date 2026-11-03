@@ -4,7 +4,7 @@ cursor 17,59 pending-wrap
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ › Shell ›                          ○ ○ ○ ○ ○ ○ ○ ○ ○ ●
  ╭─ Shell ────────────────────────────────────────── 1/8 ─╮
- │▌   Program                   auto                      │
+ │▌   Program  · in new tabs    auto                      │
  │    Unix commands             ━━●  On                   │
  │    Unix aliases              ━━●  On                   │
  │    Rusty prompt              ●━━  Off                  │
@@ -68,7 +68,9 @@ r3 c1 fg=#e8743b bg=#0f1115
 r3 c2 fg=#e8743b bg=#5f3828
 r3 c3-5 fg=#0f1115 bg=#5f3828
 r3 c6-12 fg=#d7dae0 bg=#5f3828 bold
-r3 c13-31 fg=#0f1115 bg=#5f3828
+r3 c13-14 fg=#0f1115 bg=#5f3828
+r3 c15-27 fg=#8b93a1 bg=#5f3828 italic
+r3 c28-31 fg=#0f1115 bg=#5f3828
 r3 c32-35 fg=#d7dae0 bg=#5f3828
 r3 c36-57 fg=#0f1115 bg=#5f3828
 r3 c58 fg=#e8743b bg=#0f1115

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The ABI version this side speaks; the DLL's `ru_abi_version` must answer the same.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// The file name of the DLL, next to `rterm.exe` or in `%LOCALAPPDATA%\Rusty`.
 pub const DLL_FILE: &str = "rusty_ui.dll";
@@ -24,6 +24,8 @@ type InputFn = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
 type ResizeFn = unsafe extern "C" fn(*mut c_void, u32, u32) -> i32;
 type BytesFn = unsafe extern "C" fn(*mut c_void, *mut *const u8, *mut usize) -> i32;
 type CloseFn = unsafe extern "C" fn(*mut c_void);
+type SetTextFn = unsafe extern "C" fn(*mut c_void, *const u8, usize) -> i32;
+type NoticeFn = unsafe extern "C" fn(*mut c_void, u32, *const u8, usize) -> i32;
 
 /// The functions of a loaded `rusty_ui.dll`.
 struct Functions {
@@ -33,6 +35,8 @@ struct Functions {
     output: BytesFn,
     actions: BytesFn,
     close: CloseFn,
+    set_text: SetTextFn,
+    notice: NoticeFn,
 }
 
 /// A loaded `rusty_ui.dll` with a matching ABI.
@@ -74,6 +78,8 @@ impl Module {
             symbol(handle, c"ru_output"),
             symbol(handle, c"ru_take_actions"),
             symbol(handle, c"ru_close"),
+            symbol(handle, c"ru_set_text"),
+            symbol(handle, c"ru_notice"),
         );
         let (
             Some(abi),
@@ -83,6 +89,8 @@ impl Module {
             Some(output),
             Some(actions),
             Some(close),
+            Some(set_text),
+            Some(notice),
         ) = names
         else {
             unload(handle);
@@ -101,6 +109,8 @@ impl Module {
                     output: std::mem::transmute::<*const c_void, BytesFn>(output),
                     actions: std::mem::transmute::<*const c_void, BytesFn>(actions),
                     close: std::mem::transmute::<*const c_void, CloseFn>(close),
+                    set_text: std::mem::transmute::<*const c_void, SetTextFn>(set_text),
+                    notice: std::mem::transmute::<*const c_void, NoticeFn>(notice),
                 },
             )
         };
@@ -199,6 +209,19 @@ impl Session {
     pub fn resize(&self, cols: u32, rows: u32) -> i32 {
         // SAFETY: `raw` is live (closed only in `drop`).
         unsafe { (self.module.functions.resize)(self.raw, cols, rows) }
+    }
+
+    /// Replaces the session's working text (the file changed, or a revert). Nothing is reported
+    /// back for it.
+    pub fn set_text(&self, text: &str) -> i32 {
+        // SAFETY: `raw` is live (closed only in `drop`); `text` is valid for its length.
+        unsafe { (self.module.functions.set_text)(self.raw, text.as_ptr(), text.len()) }
+    }
+
+    /// Shows `text` to the user as a toast of kind `kind` (`core::modal::NOTICE_*`).
+    pub fn notice(&self, kind: u32, text: &str) -> i32 {
+        // SAFETY: `raw` is live (closed only in `drop`); `text` is valid for its length.
+        unsafe { (self.module.functions.notice)(self.raw, kind, text.as_ptr(), text.len()) }
     }
 
     /// The VT bytes that redraw the session's screen since the last call.

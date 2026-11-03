@@ -10,9 +10,9 @@ cursor 29,99 pending-wrap
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
  ╭──────────────────────╮ ╭─ Window ──────────────────────────────────────────────────────── 1/8 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
- │                      │ │▌   Columns                            ━━●─────────────  120 cols      │
+ │                      │ │▌   Columns  · on next launch          ━━●─────────────  120 cols      │
  │  ▦ ANSI palette      │ │                                                                       │
- │                      │ │    Rows                               ━●──────────────  30 rows       │
+ │                      │ │    Rows  · on next launch             ━●──────────────  30 rows       │
  │  A Font           ◆1 │ │                                                                       │
  │                      │ │    Padding                            ━●──────────────  8 px          │
  │  ▮ Cursor         ◆1 │ │                                                                       │
@@ -287,7 +287,9 @@ r9 c26 fg=#e8743b bg=#0f1115
 r9 c27 fg=#e8743b bg=#5f3828
 r9 c28-30 fg=#0f1115 bg=#5f3828
 r9 c31-37 fg=#d7dae0 bg=#5f3828 bold
-r9 c38-65 fg=#0f1115 bg=#5f3828
+r9 c38-39 fg=#0f1115 bg=#5f3828
+r9 c40-55 fg=#8b93a1 bg=#5f3828 italic
+r9 c56-65 fg=#0f1115 bg=#5f3828
 r9 c66-67 fg=#e8743b bg=#5f3828
 r9 c68 fg=#e8743b bg=#5f3828 bold
 r9 c69-81 fg=#6f5853 bg=#5f3828
@@ -317,7 +319,9 @@ r11 c25 fg=#16181d bg=#16181d
 r11 c26 fg=#e8743b bg=#0f1115
 r11 c27-30 fg=#0f1115 bg=#0f1115
 r11 c31-34 fg=#d7dae0 bg=#0f1115
-r11 c35-65 fg=#0f1115 bg=#0f1115
+r11 c35-36 fg=#0f1115 bg=#0f1115
+r11 c37-52 fg=#8b93a1 bg=#0f1115 italic
+r11 c53-65 fg=#0f1115 bg=#0f1115
 r11 c66 fg=#e8743b bg=#0f1115
 r11 c67 fg=#e8743b bg=#0f1115 bold
 r11 c68-81 fg=#3b3f46 bg=#0f1115

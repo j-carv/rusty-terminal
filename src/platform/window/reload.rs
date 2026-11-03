@@ -22,24 +22,34 @@ impl State {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return Outcome::handled();
         };
+        // The echo of our own write (the modal saves what it applied): nothing to do.
         if self.config_text.as_deref() == Some(text.as_str()) {
+            if self.modal_logging() {
+                eprintln!("rterm: modal echo ignored");
+            }
             return Outcome::handled();
         }
         self.config_text = Some(text.clone());
+        // An edit by someone else while the settings panel is open: the panel shows the file.
+        let panel = if self.modal_open() {
+            self.modal_external(&text)
+        } else {
+            Outcome::handled()
+        };
         let (config, diags) = config::reload(&self.config, &text);
         for d in &diags {
             eprintln!("rterm: {}: {d}", path.display());
         }
         if diags.iter().any(ConfigError::is_error) {
             eprintln!("rterm: config not applied, keeping the previous one");
-            return Outcome::handled();
+            return panel;
         }
         eprintln!("rterm: config reloaded");
         self.apply_config(config)
     }
 
     /// Makes `new` the running config.
-    fn apply_config(&mut self, new: Config) -> Outcome {
+    pub(super) fn apply_config(&mut self, new: Config) -> Outcome {
         let old = std::mem::replace(&mut self.config, new);
         self.mods_config_changed(&old.mods);
         let cfg = &self.config;
@@ -73,6 +83,8 @@ impl State {
         self.on_size(width, height);
         self.invalidate_strip();
         self.mark_cursor_rows();
+        // The body behind the settings panel is drawn again with the new settings.
+        self.modal_refresh();
         Outcome {
             update: true,
             ..Outcome::handled()

@@ -130,6 +130,10 @@ const TIMER_SEARCH: usize = 6;
 const TIMER_FRAME: usize = 7;
 /// One-shot wake-up of the settings modal (its app asked for a frame; see `modal.rs`).
 const TIMER_MODAL: usize = 8;
+/// One-shot: the settings modal applies its newest change on the next frame (`modal.rs`).
+const TIMER_MODAL_APPLY: usize = 9;
+/// One-shot: the settings modal writes the config file once its changes pause (`modal.rs`).
+const TIMER_MODAL_SAVE: usize = 10;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -489,6 +493,11 @@ impl State {
             WM_MEASURE => self.on_measure(),
             WM_DEFERRED => self.on_deferred(),
             WM_CONFIG => self.on_config_changed(),
+            // Closing with changes pending: they are applied and written before the window goes.
+            u32api::WM_CLOSE => {
+                self.modal_flush();
+                Outcome::default()
+            }
             u32api::WM_PAINT => {
                 self.on_paint();
                 Outcome::handled()
@@ -732,6 +741,8 @@ impl State {
             TIMER_REFLOW => self.on_reflow_timer(),
             TIMER_SEARCH => self.on_search_timer(),
             TIMER_MODAL => self.on_modal_timer(),
+            TIMER_MODAL_APPLY => self.on_modal_apply_timer(),
+            TIMER_MODAL_SAVE => self.on_modal_save_timer(),
             TIMER_SCROLLBAR => self.on_scrollbar_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);

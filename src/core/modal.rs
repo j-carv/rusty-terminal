@@ -1,20 +1,31 @@
 //! The contract between `rterm.exe` and `rusty_ui.dll` (docs/MODAL-UI.md), as pure rules: the
-//! action records the DLL queues, and the geometry of the panel the settings modal is drawn in.
-//! The DLL's side is `ui::host`; the window's side is `platform/window/modal.rs`.
+//! action records the DLL queues, the notice kinds the host sends back, and the geometry of the
+//! panel the settings modal is drawn in. The DLL's side is `ui::host`; the window's side is
+//! `platform/window/modal.rs`.
 //!
 //! Actions are records `kind (u8) | length (u32, little endian) | payload`:
 //!
-//! * [`ACTION_SAVED`]: the file was written; the payload is its whole new text.
-//! * [`ACTION_CLOSE`]: the app wants to close (Esc on a clean file, or a choice in the dialog).
+//! * [`ACTION_CHANGED`]: a committed change; the payload is the whole new config text. The host
+//!   parses it, applies it at once, and writes the file after a short pause (the DLL never writes).
+//! * [`ACTION_CLOSE`]: the app wants to close (Esc, or Ctrl+C). Changes are already applied.
 //! * [`ACTION_WAKE`]: the next frame is due in this many milliseconds, or [`NO_WAKE`] for none.
+//! * [`ACTION_FLUSH`]: write the pending text now (Ctrl+S).
+//! * [`ACTION_REVERT`]: restore the text the session was opened with (F5); the host sends it back.
 
 use super::layout::Rect;
 
-pub const ACTION_SAVED: u8 = 1;
+pub const ACTION_CHANGED: u8 = 1;
 pub const ACTION_CLOSE: u8 = 2;
 pub const ACTION_WAKE: u8 = 3;
+pub const ACTION_FLUSH: u8 = 4;
+pub const ACTION_REVERT: u8 = 5;
 /// The payload of [`ACTION_WAKE`] when no wake-up is needed.
 pub const NO_WAKE: u32 = u32::MAX;
+
+/// Kinds of a notice the host sends to the app (`ru_notice`): shown as a toast in that colour.
+pub const NOTICE_OK: u32 = 0;
+pub const NOTICE_WARN: u32 = 1;
+pub const NOTICE_ERR: u32 = 2;
 
 /// `flags` bit of `ru_open`: the host draws pictures, so the header logo may be one.
 pub const FLAG_PICTURES: u32 = 1;
@@ -102,12 +113,12 @@ mod tests {
     #[test]
     fn records_round_trip_and_reject_truncation() {
         let mut out = Vec::new();
-        push_action(&mut out, ACTION_SAVED, b"abc");
+        push_action(&mut out, ACTION_CHANGED, b"abc");
         push_action(&mut out, ACTION_CLOSE, &[]);
         let got = records(&out).unwrap();
         assert_eq!(
             got,
-            vec![(ACTION_SAVED, &b"abc"[..]), (ACTION_CLOSE, &[][..])]
+            vec![(ACTION_CHANGED, &b"abc"[..]), (ACTION_CLOSE, &[][..])]
         );
         // A cut inside a record is malformed; a cut between records keeps the whole ones.
         for cut in 0..out.len() {

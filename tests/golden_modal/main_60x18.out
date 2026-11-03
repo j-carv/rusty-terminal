@@ -18,7 +18,7 @@ cursor 17,59 pending-wrap
  ├────────────────────────────────────────────────────────┤
  │ Color scheme, with live preview.                       │
  ╰────────────────────────────────────────────────────────╯
-                                                    ? help
+                                F5 revert session   ? help
 --- attrs
 r0 c0-1 fg=#16181d bg=#16181d
 r0 c2-7 fg=#e8743b bg=#16181d bold
@@ -169,7 +169,9 @@ r15 c59 fg=#16181d bg=#16181d
 r16 c0 fg=#16181d bg=#16181d
 r16 c1-58 fg=#e8743b bg=#0f1115
 r16 c59 fg=#16181d bg=#16181d
-r17 c0-51 fg=#16181d bg=#16181d
+r17 c0-31 fg=#16181d bg=#16181d
+r17 c32-48 fg=#8b93a1 bg=#16181d
+r17 c49-51 fg=#16181d bg=#16181d
 r17 c52-57 fg=#8b93a1 bg=#16181d
 r17 c58-59 fg=#16181d bg=#16181d
 --- wrapped

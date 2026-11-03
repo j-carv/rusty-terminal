@@ -2,29 +2,38 @@
 //!
 //! `Ctrl+,` (`open_settings`) opens the settings app of `rusty_ui.dll` as a panel over the body
 //! of the window, with the rest of the body darkened. The DLL is loaded on the first opening
-//! (`platform/ui/loader.rs`) and the app runs in it; `rterm.exe` only moves bytes:
+//! (`platform/ui/loader.rs`) and the app runs in it; `rterm.exe` applies what the app reports and
+//! writes the file:
 //!
 //! * keys and clicks become VT bytes (the same bytes a terminal would send) and go to the app;
 //! * the app's VT output is fed to a virtual terminal (`core::vt`) of the panel's size, and the
 //!   panel is drawn from that terminal's grid with the ordinary renderer;
-//! * the app's actions (`core::modal`): a save is written by the app and the config watcher
-//!   reloads it like any other edit; close removes the panel; a wake-up sets a one-shot timer
-//!   (no timer runs while the app is idle).
+//! * every committed change arrives as the whole new config text (`ACTION_CHANGED`). It is parsed
+//!   with the hot reload's parser and applied on the next frame (a drag sends one per step, so
+//!   only the newest is applied); a text with errors is refused with a notice and the window
+//!   keeps its settings. The file is written once the changes pause (`SAVE_MS`), and the
+//!   watcher's echo of that write is ignored (the text written is the text `config_text` holds).
+//! * the body behind the panel is drawn again after each applied change (`modal_refresh`), so
+//!   the window shows the new settings while the panel is open;
+//! * Esc closes the panel after flushing what is pending; F5 (`ACTION_REVERT`) sends back the text
+//!   the panel opened with; Ctrl+S (`ACTION_FLUSH`) writes now.
 //!
-//! While the modal is open the shell gets no input, and the body is not repainted: the backdrop
-//! is a snapshot darkened once (`render/shade.rs`), redrawn when the window changes size or
-//! config. The contract and its rules are in `docs/MODAL-UI.md`.
+//! The file changing while the panel is open (an editor) reloads the panel's view too
+//! (`modal_external`). No timer runs when nothing changes; the contract is in `docs/MODAL-UI.md`.
 
-use super::{kill_timer, set_timer, KeyRoute, Outcome, State, TIMER_MODAL};
+use super::{
+    kill_timer, set_timer, KeyRoute, Outcome, State, TIMER_MODAL, TIMER_MODAL_APPLY,
+    TIMER_MODAL_SAVE,
+};
 use crate::core::chrome::body_rect;
-use crate::core::config::{Action, SettingsUi};
+use crate::core::config::{self, Action, SettingsUi};
 use crate::core::input::{
     encode_mouse, Button, InputModes, Mods, MouseEncoding, MouseEvent, MouseKind, MouseTracking,
 };
 use crate::core::layout::Rect as LayoutRect;
 use crate::core::modal::{
-    panel_cell, panel_contains, panel_layout, records, PanelLayout, ACTION_CLOSE, ACTION_WAKE,
-    NO_WAKE,
+    panel_cell, panel_contains, panel_layout, records, PanelLayout, ACTION_CHANGED, ACTION_CLOSE,
+    ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_ERR, NO_WAKE,
 };
 use crate::core::settings::file;
 use crate::core::vt::Terminal;
@@ -33,9 +42,24 @@ use crate::platform::keylayout::SystemLayout;
 use crate::platform::ui::loader::{Module, Session};
 use crate::sys::user32::{self as u32api, Rect};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Alpha of the black over the body while the modal is open (0 to 255): about 43 % darker.
 pub(super) const SHADE_ALPHA: u8 = 110;
+/// A change is applied once the frame is due: a drag of a slider applies at most this often.
+const APPLY_MS: u32 = 16;
+/// The file is written once the changes have paused this long.
+const SAVE_MS: u32 = 150;
+/// The longest a burst of changes may wait for its write.
+const SAVE_MAX_MS: u128 = 1000;
+
+/// What the app asked for, handled once the borrow of the modal ends.
+enum Step {
+    Changed(String),
+    Flush,
+    Revert,
+    Close,
+}
 
 /// The open modal: the app's session, its virtual screen and where the panel is.
 pub(super) struct ModalState {
@@ -48,6 +72,18 @@ pub(super) struct ModalState {
     held: Option<Button>,
     /// The last cell reported, so motion inside one cell is not sent twice.
     last_mouse: Option<(u32, u32)>,
+    /// The file as the panel opened it: what a revert goes back to.
+    opened: String,
+    /// A change from the app that is not applied yet (the newest one wins).
+    pending: Option<String>,
+    /// Applied, but not written yet.
+    unsaved: Option<String>,
+    /// When the oldest of the unwritten changes was applied.
+    unsaved_since: Option<Instant>,
+    /// `TIMER_MODAL_APPLY` is armed.
+    apply_timer: bool,
+    /// `RTERM_MODAL_LOG=1`: the life of the changes is logged to stderr (tests read it).
+    log: bool,
 }
 
 /// How the app hears the mouse: button-event tracking (drags, no hover) in SGR encoding, the
@@ -74,6 +110,11 @@ impl State {
     /// Whether the modal is on (it takes the keys, the clicks and the paint of the body).
     pub(super) fn modal_open(&self) -> bool {
         self.modal.is_some()
+    }
+
+    /// Whether the modal is open and logging (`RTERM_MODAL_LOG=1`).
+    pub(super) fn modal_logging(&self) -> bool {
+        self.modal.as_ref().is_some_and(|m| m.log)
     }
 
     /// `Ctrl+,`: opens the settings modal. With `settings_ui = window`, or when the DLL cannot be
@@ -114,6 +155,12 @@ impl State {
             backdrop: true,
             held: None,
             last_mouse: None,
+            opened: text,
+            pending: None,
+            unsaved: None,
+            unsaved_since: None,
+            apply_timer: false,
+            log: std::env::var_os("RTERM_MODAL_LOG").is_some(),
         }));
         self.for_each_session(|s| s.term.grid.mark_all_dirty());
         if cfg!(debug_assertions) {
@@ -141,8 +188,10 @@ impl State {
         panel_layout(body, cw.max(0) as u32, ch.max(0) as u32)
     }
 
-    /// Closes the modal: the app's session goes (`ru_close`), and the body is drawn again.
+    /// Closes the modal: what is pending is applied and written first, then the app's session
+    /// goes (`ru_close`), and the body is drawn again.
     fn modal_close(&mut self) -> Outcome {
+        self.modal_flush();
         self.modal = None;
         if cfg!(debug_assertions) {
             eprintln!("rterm: modal closed");
@@ -180,24 +229,36 @@ impl State {
         self.modal_pump();
     }
 
+    /// The body is drawn again behind the panel at the next paint (a change was applied).
+    pub(super) fn modal_refresh(&mut self) {
+        if let Some(modal) = self.modal.as_mut() {
+            modal.backdrop = true;
+            modal.term.grid.mark_all_dirty();
+        }
+    }
+
     /// Hands the app's output to the virtual screen and carries out its actions. Returns the
     /// outcome of the message (the panel is repainted when it changed).
     pub(super) fn modal_pump(&mut self) -> Outcome {
+        let mut steps = Vec::new();
+        let mut wake = NO_WAKE;
         let Some(modal) = self.modal.as_mut() else {
             return Outcome::handled();
         };
         if let Some(bytes) = modal.session.output() {
             modal.term.feed(&bytes);
         }
-        let mut close = false;
-        let mut wake = NO_WAKE;
         match modal.session.actions().as_deref().map(records) {
             Some(Some(list)) => {
                 for (kind, payload) in list {
                     match kind {
-                        ACTION_CLOSE => close = true,
+                        ACTION_CHANGED => {
+                            steps.push(Step::Changed(String::from_utf8_lossy(payload).into_owned()))
+                        }
+                        ACTION_FLUSH => steps.push(Step::Flush),
+                        ACTION_REVERT => steps.push(Step::Revert),
+                        ACTION_CLOSE => steps.push(Step::Close),
                         ACTION_WAKE => wake = le_u32(payload).unwrap_or(NO_WAKE),
-                        // A save is written by the app; the config watcher reloads the file.
                         _ => {}
                     }
                 }
@@ -209,8 +270,18 @@ impl State {
         if wake != NO_WAKE {
             set_timer(self.hwnd, TIMER_MODAL, wake);
         }
-        if close {
-            return self.modal_close();
+        let mut resync = false;
+        for step in steps {
+            match step {
+                Step::Changed(text) => self.modal_changed(text),
+                Step::Flush => self.modal_flush(),
+                Step::Revert => resync |= self.modal_revert(),
+                Step::Close => return self.modal_close(),
+            }
+        }
+        // A revert put new text in the app: its screen is read again (the new text shows).
+        if resync {
+            return self.modal_pump();
         }
         // A new backdrop repaints the whole client area; otherwise only the panel changed.
         let backdrop = self.modal.as_ref().is_some_and(|m| m.backdrop);
@@ -223,6 +294,180 @@ impl State {
             update,
             ..Outcome::handled()
         }
+    }
+
+    /// A change from the app: it is applied on the next frame. A newer change replaces it.
+    fn modal_changed(&mut self, text: String) {
+        let hwnd = self.hwnd;
+        let Some(modal) = self.modal.as_mut() else {
+            return;
+        };
+        if modal.log {
+            eprintln!("rterm: modal change {} bytes", text.len());
+        }
+        modal.pending = Some(text);
+        if !modal.apply_timer {
+            modal.apply_timer = true;
+            set_timer(hwnd, TIMER_MODAL_APPLY, APPLY_MS);
+        }
+    }
+
+    /// F5: the app gets the text the panel opened with, and that text is applied and written
+    /// like any other change. Returns whether the app was given it.
+    fn modal_revert(&mut self) -> bool {
+        let Some(modal) = self.modal.as_mut() else {
+            return false;
+        };
+        let text = modal.opened.clone();
+        modal.session.set_text(&text);
+        if modal.log {
+            eprintln!("rterm: modal revert {} bytes", text.len());
+        }
+        self.modal_changed(text);
+        true
+    }
+
+    /// `TIMER_MODAL_APPLY`: applies the pending change, if one is still waiting.
+    pub(super) fn on_modal_apply_timer(&mut self) -> Outcome {
+        kill_timer(self.hwnd, TIMER_MODAL_APPLY);
+        if let Some(modal) = self.modal.as_mut() {
+            modal.apply_timer = false;
+        }
+        self.modal_apply();
+        self.modal_pump();
+        Outcome {
+            update: true,
+            ..Outcome::handled()
+        }
+    }
+
+    /// Parses the pending text with the hot reload's parser and applies it. A text with errors
+    /// keeps the settings in force, and the app is told why.
+    fn modal_apply(&mut self) {
+        let Some(modal) = self.modal.as_mut() else {
+            return;
+        };
+        let Some(text) = modal.pending.take() else {
+            return;
+        };
+        let (config, diags) = config::reload(&self.config, &text);
+        if let Some(error) = diags.iter().find(|d| d.is_error()) {
+            let message = format!(
+                "Not applied, line {}: {}. The settings in force stay.",
+                error.line, error.message
+            );
+            eprintln!("rterm: settings modal: {message}");
+            self.modal_notice(NOTICE_ERR, &message);
+            return;
+        }
+        let bytes = text.len();
+        if let Some(modal) = self.modal.as_mut() {
+            modal.unsaved_since.get_or_insert_with(Instant::now);
+            modal.unsaved = Some(text);
+        }
+        self.apply_config(config);
+        if self.modal_logging() {
+            eprintln!("rterm: modal applied {bytes} bytes");
+        }
+        self.modal_schedule_save();
+    }
+
+    /// Arms the write: `SAVE_MS` after the last change, but no later than `SAVE_MAX_MS` after the
+    /// first unwritten one.
+    fn modal_schedule_save(&mut self) {
+        let hwnd = self.hwnd;
+        let Some(modal) = self.modal.as_ref() else {
+            return;
+        };
+        let waited = modal
+            .unsaved_since
+            .map_or(0, |since| since.elapsed().as_millis());
+        let left = SAVE_MAX_MS.saturating_sub(waited) as u32;
+        kill_timer(hwnd, TIMER_MODAL_SAVE);
+        set_timer(hwnd, TIMER_MODAL_SAVE, SAVE_MS.min(left.max(1)));
+    }
+
+    /// `TIMER_MODAL_SAVE`: the pause after the changes is over, the file is written.
+    pub(super) fn on_modal_save_timer(&mut self) -> Outcome {
+        kill_timer(self.hwnd, TIMER_MODAL_SAVE);
+        self.modal_write();
+        self.modal_pump();
+        Outcome {
+            update: true,
+            ..Outcome::handled()
+        }
+    }
+
+    /// Writes the applied text to the config file. The text is stamped as `config_text` only
+    /// once it is on disk, so the watcher's echo of this write matches it and is ignored; a
+    /// failed write leaves the stamp alone, so a later edit is still told apart.
+    fn modal_write(&mut self) {
+        let Some(modal) = self.modal.as_mut() else {
+            return;
+        };
+        let Some(text) = modal.unsaved.take() else {
+            return;
+        };
+        modal.unsaved_since = None;
+        let path = self.config_path.clone().unwrap_or_else(file::default_path);
+        match file::save_atomic(&path, &text) {
+            Ok(()) => {
+                if self.modal_logging() {
+                    eprintln!("rterm: modal wrote {} bytes", text.len());
+                }
+                self.config_text = Some(text);
+            }
+            Err(error) => {
+                eprintln!("rterm: settings modal: {error}");
+                self.modal_notice(NOTICE_ERR, &error.to_string());
+            }
+        }
+    }
+
+    /// Applies and writes what the app has not had written yet (Ctrl+S, Esc, closing the window).
+    pub(super) fn modal_flush(&mut self) {
+        let hwnd = self.hwnd;
+        let Some(modal) = self.modal.as_mut() else {
+            return;
+        };
+        if modal.apply_timer {
+            modal.apply_timer = false;
+            kill_timer(hwnd, TIMER_MODAL_APPLY);
+        }
+        if modal.pending.is_some() {
+            self.modal_apply();
+        }
+        if self.modal.as_ref().is_some_and(|m| m.unsaved.is_some()) {
+            kill_timer(hwnd, TIMER_MODAL_SAVE);
+            self.modal_write();
+        }
+    }
+
+    /// The file changed while the panel is open. The file's text is shown in the panel (even
+    /// when it has errors: the panel says so), and what was pending is dropped: the file wins.
+    pub(super) fn modal_external(&mut self, text: &str) -> Outcome {
+        kill_timer(self.hwnd, TIMER_MODAL_APPLY);
+        kill_timer(self.hwnd, TIMER_MODAL_SAVE);
+        let Some(modal) = self.modal.as_mut() else {
+            return Outcome::handled();
+        };
+        modal.pending = None;
+        modal.unsaved = None;
+        modal.unsaved_since = None;
+        modal.apply_timer = false;
+        modal.session.set_text(text);
+        if modal.log {
+            eprintln!("rterm: modal external edit {} bytes", text.len());
+        }
+        self.modal_pump()
+    }
+
+    /// Shows a notice in the panel's toast.
+    fn modal_notice(&mut self, kind: u32, text: &str) {
+        if let Some(modal) = self.modal.as_ref() {
+            modal.session.notice(kind, text);
+        }
+        self.modal_pump();
     }
 
     /// The wake-up of the app (a toast to take down): feeds it an empty input so it redraws.
@@ -325,7 +570,7 @@ impl State {
     }
 
     /// A button in the client area while the modal is open. A press outside the panel is Esc
-    /// (the app closes, or asks about unsaved changes); inside, the cell is reported to the app.
+    /// (the app closes); inside, the cell is reported to the app.
     pub(super) fn modal_button(&mut self, button: Button, down: bool, at: (i32, i32)) -> Outcome {
         let (x, y) = (at.0.max(0) as u32, at.1.max(0) as u32);
         let Some(modal) = self.modal.as_ref() else {

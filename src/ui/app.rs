@@ -65,6 +65,8 @@ pub enum Hit {
     /// A field of the open dialog.
     Field(usize),
     Button(usize),
+    /// The "F5 revert session" hint in the status corner (autosave only).
+    Revert,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -181,8 +183,13 @@ pub struct App {
     pub size: (usize, usize),
     pub quit: bool,
     pub hits: Hits,
-    /// The text of the last successful save, until the host takes it (`take_written`).
-    written: Option<String>,
+    /// Autosave (the settings modal, `ui::host`): the host writes the file, so a save is only a
+    /// request to flush it, Esc closes without asking, and F5 reverts to the opening text.
+    pub autosave: bool,
+    /// Ctrl+S was pressed in autosave mode: the host writes the pending text now.
+    flush: bool,
+    /// F5 was pressed in autosave mode: the host sends back the text the session opened with.
+    revert: bool,
     /// The slider row being dragged with the mouse.
     drag: Option<usize>,
 }
@@ -211,7 +218,9 @@ impl App {
             size,
             quit: false,
             hits: Hits::default(),
-            written: None,
+            autosave: false,
+            flush: false,
+            revert: false,
             drag: None,
         };
         app.resolve_logo();
@@ -416,6 +425,7 @@ impl App {
                 self.save();
             }
             Key::Char('c') if m.ctrl => self.request_quit(),
+            Key::F(5) => self.revert_session(),
             Key::Esc | Key::Char('q') if !m.ctrl => self.request_quit(),
             Key::Char('/') => self.open_search(),
             Key::Char('?') | Key::F(1) => self.mode = Mode::Help,
@@ -556,15 +566,44 @@ impl App {
         }
     }
 
-    // ----- save and quit -------------------------------------------------------------------
-
-    /// The text of the last save, once: the host keeps its copy of the file in step with it.
-    pub fn take_written(&mut self) -> Option<String> {
-        self.written.take()
+    /// Replaces the working text (the host's file changed, or a revert). The cursor, the list
+    /// positions and an open dialog stay where they are.
+    pub fn set_text(&mut self, text: &str) {
+        self.store = Store::new(text);
+        let rows = self.rows().len();
+        self.sel = self.sel.min(rows.saturating_sub(1));
     }
 
-    /// Writes the file. Returns whether it succeeded.
+    /// Whether the host must write the pending text now (Ctrl+S), once.
+    pub fn take_flush(&mut self) -> bool {
+        std::mem::take(&mut self.flush)
+    }
+
+    /// Whether the host must restore the opening text (F5), once.
+    pub fn take_revert(&mut self) -> bool {
+        std::mem::take(&mut self.revert)
+    }
+
+    /// F5 in autosave mode: the session's changes are undone to the opening text.
+    fn revert_session(&mut self) {
+        if self.autosave {
+            self.revert = true;
+            self.toast(
+                ToastKind::Ok,
+                "Reverted to the settings of this session's start",
+            );
+        }
+    }
+
+    // ----- save and quit -------------------------------------------------------------------
+
+    /// Writes the file (standalone), or in autosave mode asks the host to write it now.
     pub fn save(&mut self) -> bool {
+        if self.autosave {
+            self.flush = true;
+            self.toast(ToastKind::Ok, "Saved ✓");
+            return true;
+        }
         if !self.store.is_dirty() {
             self.toast(ToastKind::Ok, "Nothing to save");
             return true;
@@ -572,7 +611,6 @@ impl App {
         let text = self.store.text();
         match file::save_atomic(&self.path, &text) {
             Ok(()) => {
-                self.written = Some(text);
                 self.store.mark_saved();
                 match self.store.first_error() {
                     None => self.toast(ToastKind::Ok, "Saved ✓"),
@@ -600,7 +638,9 @@ impl App {
     }
 
     fn request_quit(&mut self) {
-        if self.store.is_dirty() {
+        // Autosave: every change is already applied and sent to the host, so there is nothing
+        // to ask about.
+        if self.store.is_dirty() && !self.autosave {
             self.mode = Mode::Confirm(0);
         } else {
             self.quit = true;
@@ -957,6 +997,7 @@ impl App {
                 self.select_row(i);
                 self.focus = Focus::Panel;
             }
+            Hit::Revert => self.revert_session(),
             Hit::Control(i) => {
                 self.select_row(i);
                 self.focus = Focus::Panel;

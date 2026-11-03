@@ -10,13 +10,13 @@ cursor 29,99 pending-wrap
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
  ╭──────────────────────╮ ╭─ Shell ───────────────────────────────────────────────────────── 1/8 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
- │                      │ │▌   Program                            auto                            │
+ │                      │ │▌   Program  · in new tabs             auto                            │
  │  ▦ ANSI palette      │ │                                                                       │
- │                      │ │    Unix commands                      ━━●  On                         │
+ │                      │ │    Unix commands  · in new tabs       ━━●  On                         │
  │  A Font           ◆1 │ │                                                                       │
- │                      │ │    Unix aliases                       ━━●  On                         │
+ │                      │ │    Unix aliases  · in new tabs        ━━●  On                         │
  │  ▮ Cursor         ◆1 │ │                                                                       │
- │                      │ │    Rusty prompt                       ●━━  Off                        │
+ │                      │ │    Rusty prompt  · in new tabs        ●━━  Off                        │
  │  ▢ Window            │ │                                                                       │
  │                      │ │    Command marks                      ━━●  On                         │
  │  ↕ Scrolling         │ │                                                                       │
@@ -287,7 +287,9 @@ r9 c26 fg=#e8743b bg=#0f1115
 r9 c27 fg=#e8743b bg=#5f3828
 r9 c28-30 fg=#0f1115 bg=#5f3828
 r9 c31-37 fg=#d7dae0 bg=#5f3828 bold
-r9 c38-65 fg=#0f1115 bg=#5f3828
+r9 c38-39 fg=#0f1115 bg=#5f3828
+r9 c40-52 fg=#8b93a1 bg=#5f3828 italic
+r9 c53-65 fg=#0f1115 bg=#5f3828
 r9 c66-69 fg=#d7dae0 bg=#5f3828
 r9 c70-97 fg=#0f1115 bg=#5f3828
 r9 c98 fg=#e8743b bg=#0f1115
@@ -313,7 +315,9 @@ r11 c25 fg=#16181d bg=#16181d
 r11 c26 fg=#e8743b bg=#0f1115
 r11 c27-30 fg=#0f1115 bg=#0f1115
 r11 c31-43 fg=#d7dae0 bg=#0f1115
-r11 c44-65 fg=#0f1115 bg=#0f1115
+r11 c44-45 fg=#0f1115 bg=#0f1115
+r11 c46-58 fg=#8b93a1 bg=#0f1115 italic
+r11 c59-65 fg=#0f1115 bg=#0f1115
 r11 c66-68 fg=#e8743b bg=#0f1115 bold
 r11 c69-70 fg=#0f1115 bg=#0f1115
 r11 c71-72 fg=#d7dae0 bg=#0f1115
@@ -343,7 +347,9 @@ r13 c25 fg=#16181d bg=#16181d
 r13 c26 fg=#e8743b bg=#0f1115
 r13 c27-30 fg=#0f1115 bg=#0f1115
 r13 c31-42 fg=#d7dae0 bg=#0f1115
-r13 c43-65 fg=#0f1115 bg=#0f1115
+r13 c43-44 fg=#0f1115 bg=#0f1115
+r13 c45-57 fg=#8b93a1 bg=#0f1115 italic
+r13 c58-65 fg=#0f1115 bg=#0f1115
 r13 c66-68 fg=#e8743b bg=#0f1115 bold
 r13 c69-70 fg=#0f1115 bg=#0f1115
 r13 c71-72 fg=#d7dae0 bg=#0f1115
@@ -373,7 +379,9 @@ r15 c25 fg=#16181d bg=#16181d
 r15 c26 fg=#e8743b bg=#0f1115
 r15 c27-30 fg=#0f1115 bg=#0f1115
 r15 c31-42 fg=#d7dae0 bg=#0f1115
-r15 c43-65 fg=#0f1115 bg=#0f1115
+r15 c43-44 fg=#0f1115 bg=#0f1115
+r15 c45-57 fg=#8b93a1 bg=#0f1115 italic
+r15 c58-65 fg=#0f1115 bg=#0f1115
 r15 c66-68 fg=#8b93a1 bg=#0f1115 bold
 r15 c69-70 fg=#0f1115 bg=#0f1115
 r15 c71-73 fg=#8b93a1 bg=#0f1115
