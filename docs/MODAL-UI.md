@@ -257,7 +257,9 @@ Nada disso entra agora, mas o formato das ações e o `kind` foram pensados para
 | --- | --- | --- |
 | `rterm.exe` antes (c283dd2) | 965 120 | limite duro 1 048 576 |
 | `rterm.exe` com o modal (fatia 1) | **974 848** (+9 728) | orçamento do pedido: +25 000 ✔ |
+| `rterm.exe` com a aplicação ao vivo (fatia 2, `824b66e` + merge de `origin/main`) | **983 552** (+8 704 sobre a fatia 1) | orçamento da fatia 2: +12 000 ✔; limite duro 1 048 576 |
 | `rterm.exe` acima de 900 KiB (921 600) | aviso do `check-size` (já era assim antes) | não falha |
+| `rusty_ui.dll` com ABI 2 (fatia 2) | **545 280** (+1 024 sobre a fatia 1) | |
 | `rusty_ui.dll` (release, sem símbolos) | **544 256** | fora da meta de 1 MB; carregada só ao abrir |
 | `rusty_ui.dll`: código (`.text`) / dados (`.rdata`) / unwind | 407 064 / 103 144 / ~21 000 | `.rdata` tem o logo PNG (12 013) e as tabelas de largura |
 | `rusty_mods.dll` (referência) | 342 528 | |
