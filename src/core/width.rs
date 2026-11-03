@@ -49,7 +49,8 @@ fn build_lut() -> Vec<u8> {
     let mut lut = vec![0x55u8; (LUT_END / 4) as usize];
     // Zero width wins over wide, as in `table_width`, so it is applied last.
     for (table, w) in [(&WIDE[..], 2u8), (&ZERO_WIDTH[..], 0u8)] {
-        for &(lo, hi) in table {
+        for &entry in table {
+            let (lo, hi) = unpack(entry);
             for cp in lo..=hi.min(LUT_END - 1) {
                 let shift = (cp & 3) * 2;
                 let byte = &mut lut[(cp >> 2) as usize];
@@ -60,18 +61,16 @@ fn build_lut() -> Vec<u8> {
     lut
 }
 
-fn in_table(table: &[(u32, u32)], cp: u32) -> bool {
-    table
-        .binary_search_by(|&(lo, hi)| {
-            if cp < lo {
-                std::cmp::Ordering::Greater
-            } else if cp > hi {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        })
-        .is_ok()
+/// The inclusive range of a table entry (see `pack` in `build.rs`).
+fn unpack(entry: u32) -> (u32, u32) {
+    let lo = entry >> 11;
+    (lo, lo + (entry & 0x7FF))
+}
+
+/// Whether `cp` lies in one of the sorted, disjoint entries of `table`.
+fn in_table(table: &[u32], cp: u32) -> bool {
+    let at = table.partition_point(|&entry| entry >> 11 <= cp);
+    at > 0 && cp <= unpack(table[at - 1]).1
 }
 
 #[cfg(test)]
@@ -149,7 +148,13 @@ mod tests {
     fn tables_are_sorted_and_disjoint() {
         for t in [&ZERO_WIDTH[..], &WIDE[..]] {
             for (a, b) in t.iter().zip(&t[1..]) {
-                assert!(a.1 + 1 < b.0, "{a:?} {b:?} not merged/sorted");
+                let ((alo, ahi), (blo, _)) = (unpack(*a), unpack(*b));
+                // Ranges are merged, except where build.rs cut a long one into pieces.
+                let cut = ahi - alo == 0x7FF;
+                assert!(
+                    ahi + 1 < blo || (cut && ahi < blo),
+                    "{a:#x} {b:#x} not merged/sorted"
+                );
             }
         }
     }
