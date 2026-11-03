@@ -12,6 +12,10 @@ Emulador de terminal para Windows em Rust. O plano completo está em PLAN.md.
 - O núcleo (src/core/) não chama Win32 e não usa unsafe.
 - Nunca enfraqueça, pule ou apague um teste para fazer o verify passar.
 - Nunca aumente a meta de RAM em check-ram.ps1.
+  - **Ajuste aprovado pelo usuário (2026-11-03):** passar alguns MB das metas numéricas é aceitável; o que importa é continuar leve. No **Windows real**
+    (`check-ram.ps1`, working set absoluto, janela + shell ocioso) a meta continua **10 MB**, mas passa a valer **aviso acima de 10 MB e falha acima de 20 MB**
+    (medido: 16,4 MB working set, 2,2 MB privado em 2026-11-03, CI run 41662689045). A memória **privada** é o indicador principal de leveza e deve ficar
+    pequena (alvo ≤ 8 MB, falha > 16 MB). O limite duro de **1 MiB** do `rterm.exe` não muda. Qualquer outro aumento de meta continua exigindo aprovação.
 - Um commit por tarefa, só com verify.ps1 verde.
 
 ## Pegadinhas conhecidas
