@@ -8,11 +8,12 @@
 # - Tag com -alpha, -beta ou -rc: o release sai marcado como pre-release.
 # - Recusa (antes do build) tag que ja tem release e tag que ja existe apontando para outro commit. Nada e sobrescrito.
 # - Os arquivos sao os de scripts\package-release.ps1 (o mesmo layout do scripts/package-release.sh):
-#   rusty-<versao>-windows-x64.zip, rusty-<versao>-windows-x64.msi (WiX 3, installer/rusty.wxs), rterm.exe e
-#   SHA256SUMS.txt.
+#   rusty-<versao>-windows-x64.zip, rterm.exe e SHA256SUMS.txt, montados primeiro. O MSI (WiX 3,
+#   installer/rusty.wxs) sai num passo proprio com continue-on-error: se ele falhar, o release sai sem o MSI, com a
+#   linha "MSI: not built in this run, see the run log" nas notas, e os logs do WiX vao como artefato msi-build-logs.
 # - As notas vem da secao da versao em CHANGELOG.md, com o status honesto e a lista de SHA-256.
 # - Permissao minima: contents: write, com o GITHUB_TOKEN embutido. So actions/checkout e
-#   actions/upload-artifact (oficiais, pinadas) sao usadas no repositorio; aqui nem o upload.
+#   actions/upload-artifact (oficiais, pinadas) sao usadas no repositorio; aqui o upload so serve aos logs do MSI.
 name: Release
 
 on:
@@ -119,11 +120,19 @@ jobs:
       - name: Alvo x86_64-pc-windows-gnu
         run: rustup target add x86_64-pc-windows-gnu
 
-      - name: WiX Toolset v3 (candle e light do MSI)
-        # scripts\build-msi.ps1 acha o WiX 3 ou instala com o Chocolatey (o windows-latest o tem). Este passo deixa a
-        # instalacao visivel no log e falha com mensagem clara se o Chocolatey falhar.
+      - name: 'Pacote (scripts\package-release.ps1: zip, rterm.exe e SHA256SUMS; sem o MSI)'
+        # O MSI sai no passo seguinte, que pode falhar sem derrubar o release.
+        shell: pwsh
+        run: .\scripts\package-release.ps1 -Version $env:VERSION -SkipMsi
+
+      - name: MSI (scripts\build-msi.ps1, WiX 3; nao bloqueante)
+        # continue-on-error: se o MSI falhar, o release sai sem ele (ver as notas). O WiX 3 (candle e light) e
+        # instalado aqui, com o Chocolatey, se nao estiver no runner; a falha dele tambem so afeta o MSI.
+        id: msi
+        continue-on-error: true
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $have = @(Get-ChildItem -Path 'C:\Program Files (x86)\WiX Toolset v3.*\bin' -Filter candle.exe -ErrorAction SilentlyContinue)
           if ($have.Count -gt 0) {
             Write-Host "WiX v3 ja instalado: $($have[0].FullName)"
@@ -131,10 +140,28 @@ jobs:
             choco install wixtoolset -y --no-progress
             if ($LASTEXITCODE -ne 0) { throw "choco install wixtoolset falhou (codigo $LASTEXITCODE)" }
           }
+          # Logs do candle e do light vao para target\msi-smoke (ver build-msi.ps1, -LogDir).
+          .\scripts\build-msi.ps1 -Version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw "build-msi falhou (codigo $LASTEXITCODE)" }
+          # SHA256SUMS.txt completo (zip, MSI e rterm.exe, a mesma ordem de package-release.ps1).
+          $name = "rusty-$env:VERSION-windows-x64"
+          $sums = @()
+          foreach ($f in @("$name.zip", "$name.msi", 'rterm.exe')) {
+              $h = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist\$f").Hash.ToLowerInvariant()
+              $sums += "$h  $f"
+          }
+          $utf8 = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
+          [IO.File]::WriteAllText('dist\SHA256SUMS.txt', (($sums -join "`n") + "`n"), $utf8)
+          Write-Host "MSI montado: dist\$name.msi"
 
-      - name: Pacote (scripts\package-release.ps1: zip, MSI e SHA256SUMS)
-        shell: pwsh
-        run: .\scripts\package-release.ps1 -Version $env:VERSION
+      - name: Logs do MSI (quando o MSI falha)
+        if: steps.msi.outcome == 'failure'
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: msi-build-logs
+          path: target/msi-smoke/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Notas do release
         shell: bash
@@ -146,7 +173,11 @@ jobs:
             echo
             echo "**Licenca:** o repositorio ainda nao tem licenca; nenhuma permissao de uso, copia ou redistribuicao e concedida."
             echo
-            echo "**Instalador:** \`rusty-${VERSION}-windows-x64.msi\` e o recomendado: por usuario, sem administrador, com desinstalacao pelo Windows. O \`.zip\` traz o \`scripts\\install.ps1\`. O MSI nao e assinado (o SmartScreen pode avisar). Ver docs/INSTALL.md."
+            if [ -f "dist/rusty-${VERSION}-windows-x64.msi" ]; then
+              echo "**Instalador:** \`rusty-${VERSION}-windows-x64.msi\` e o recomendado: por usuario, sem administrador, com desinstalacao pelo Windows. O \`.zip\` traz o \`scripts\\install.ps1\`. O MSI nao e assinado (o SmartScreen pode avisar). Ver docs/INSTALL.md."
+            else
+              echo "MSI: not built in this run, see the run log"
+            fi
             echo
             # A secao ja foi extraida e conferida no passo de versao.
             cat "$RUNNER_TEMP/changelog-section.md"
@@ -169,11 +200,15 @@ jobs:
           # pode nao existir; o gh release create a cria no --target (o commit construido).
           VERIFY=()
           if [ "$GITHUB_EVENT_NAME" = push ]; then VERIFY=(--verify-tag); fi
+          # O MSI so entra se o passo "MSI" montou o arquivo; sem ele o release sai com o zip, o rterm.exe e o SHA256SUMS.
+          ASSETS=("dist/rusty-$VERSION-windows-x64.zip" dist/rterm.exe dist/SHA256SUMS.txt)
+          if [ -f "dist/rusty-$VERSION-windows-x64.msi" ]; then
+            ASSETS+=("dist/rusty-$VERSION-windows-x64.msi")
+          else
+            echo "release: sem MSI nesta execucao (ver o passo MSI e o artefato msi-build-logs)"
+          fi
           gh release create "$TAG" \
-            "dist/rusty-$VERSION-windows-x64.zip" \
-            "dist/rusty-$VERSION-windows-x64.msi" \
-            dist/rterm.exe \
-            dist/SHA256SUMS.txt \
+            "${ASSETS[@]}" \
             --target "$RELEASE_SHA" \
             --title "Rusty $TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \

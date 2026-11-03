@@ -91,13 +91,14 @@ Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<ve
 2. Instala o MinGW-w64 (gcc e g++ de x86_64) pelo `pacman` do MSYS2 que vem no runner (`C:\msys64`) e põe o
    `mingw64\bin` no PATH. O alvo `x86_64-pc-windows-gnu` é adicionado com `rustup target add`.
 3. Roda `scripts\package-release.ps1 -Version <versão>`: confere que o Cargo tem a mesma versão base, compila em release
-   com `-D warnings`, gera `target\mods\rusty-luau.dll` e `rusty_mods.dll` (mods-dll, no mesmo build de release), confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip.
+   com `-D warnings`, gera `target\mods\rusty-luau.dll` e `rusty_mods.dll` (mods-dll, no mesmo build de release), confere o tamanho (`rterm.exe` < 1 MiB) e monta o zip, o `rterm.exe` e o `SHA256SUMS.txt` (com `-SkipMsi`: o MSI não entra aqui).
+3a. Roda o passo **MSI** (`scripts\build-msi.ps1`, com `continue-on-error: true`): instala o WiX 3 se faltar, monta o MSI e acrescenta o hash dele ao `SHA256SUMS.txt`. Se ele falhar, o release sai **sem o MSI** (zip, `rterm.exe` e `SHA256SUMS.txt` saem igual), as notas dizem `MSI: not built in this run, see the run log`, e os logs do candle e do light vão como artefato `msi-build-logs`.
 4. Monta as notas: a seção da versão do CHANGELOG, o status (validado sob Wine; validação em Windows real pendente, com
    link para `docs/WINDOWS-CHECKLIST.md`), a nota de licença e a lista de SHA-256.
 5. Roda `gh release create` com `--target` (o commit construído), `--title "Rusty <tag>"`, `--notes-file` e `--prerelease`
    quando for pré-release. No caminho A acrescenta `--verify-tag`, porque a tag já tem de existir; no caminho B não,
-   porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`,
-   `rusty-<versão>-windows-x64.msi`, `rterm.exe` e `SHA256SUMS.txt`.
+   porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e
+   `SHA256SUMS.txt`, mais `rusty-<versão>-windows-x64.msi` quando o passo MSI montou o arquivo.
 
 O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
 `rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `scripts/install.ps1`,

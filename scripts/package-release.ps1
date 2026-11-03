@@ -1,17 +1,19 @@
 # Monta os artefatos de uma versao no Windows: o mesmo resultado de scripts/package-release.sh (mesmo
 # layout, mesmos nomes, mesmo SHA256SUMS.txt). Usado pelo .github/workflows/release.yml (windows-latest).
 #
-# Uso:  scripts\package-release.ps1 -Version 0.1.0-alpha.1 [-SkipBuild] [-AllowDirty]
+# Uso:  scripts\package-release.ps1 -Version 0.1.0-alpha.1 [-SkipBuild] [-AllowDirty] [-SkipMsi]
 #
 # Saidas em dist\: rusty-<versao>-windows-x64.zip, rusty-<versao>-windows-x64.msi (scripts\build-msi.ps1, WiX 3),
-# rterm.exe (copia avulsa) e SHA256SUMS.txt.
+# rterm.exe (copia avulsa) e SHA256SUMS.txt. Com -SkipMsi o MSI nao e montado e nao entra no SHA256SUMS.txt: o
+# release.yml monta o MSI num passo proprio (continue-on-error) e acrescenta o hash depois.
 # Requisitos: cargo com o alvo x86_64-pc-windows-gnu; um g++ (MinGW-w64) no PATH, que e o que
 # scripts\build-luau.ps1 usa; git. O alvo e o MinGW de proposito: e o mesmo toolchain do build
 # validado sob Wine (ver docs\RELEASING.md). O alvo MSVC fica para a validacao em W-3.9.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [switch]$SkipBuild,
-    [switch]$AllowDirty
+    [switch]$AllowDirty,
+    [switch]$SkipMsi
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -167,11 +169,16 @@ Remove-Item -Recurse -Force -LiteralPath $Dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
 Copy-Item -LiteralPath $zipTmp -Destination "$Dist\$Name.zip"
 Copy-Item -LiteralPath "$rel\rterm.exe" -Destination "$Dist\rterm.exe"
-# O MSI sai da mesma pasta de pacote que o zip (WiX 3: scripts\build-msi.ps1).
-& "$PSScriptRoot\build-msi.ps1" -Version $Version -StageDir $Pkg -OutFile "$Dist\$Name.msi"
-if ($LASTEXITCODE -ne 0) { Fail "MSI falhou (scripts\build-msi.ps1, codigo $LASTEXITCODE)" }
+$sumFiles = @("$Name.zip")
+if (-not $SkipMsi) {
+    # O MSI sai da mesma pasta de pacote que o zip (WiX 3: scripts\build-msi.ps1).
+    & "$PSScriptRoot\build-msi.ps1" -Version $Version -StageDir $Pkg -OutFile "$Dist\$Name.msi"
+    if ($LASTEXITCODE -ne 0) { Fail "MSI falhou (scripts\build-msi.ps1, codigo $LASTEXITCODE)" }
+    $sumFiles += "$Name.msi"
+}
+$sumFiles += 'rterm.exe'
 $sums = @()
-foreach ($f in @("$Name.zip", "$Name.msi", 'rterm.exe')) {
+foreach ($f in $sumFiles) {
     $h = (Get-FileHash -Algorithm SHA256 -LiteralPath "$Dist\$f").Hash.ToLowerInvariant()
     $sums += "$h  $f"
 }
@@ -207,10 +214,12 @@ try {
 }
 
 $zipSize = (Get-Item -LiteralPath "$Dist\$Name.zip").Length
-$msiSize = (Get-Item -LiteralPath "$Dist\$Name.msi").Length
 $exeSize = (Get-Item -LiteralPath "$Dist\rterm.exe").Length
 Write-Host "package-release: $Dist\$Name.zip ($zipSize bytes)"
-Write-Host "package-release: $Dist\$Name.msi ($msiSize bytes)"
+if (-not $SkipMsi) {
+    $msiSize = (Get-Item -LiteralPath "$Dist\$Name.msi").Length
+    Write-Host "package-release: $Dist\$Name.msi ($msiSize bytes)"
+}
 Write-Host "package-release: $Dist\rterm.exe ($exeSize bytes, limite < $ExeLimit)"
 Write-Host 'package-release: SHA256SUMS.txt:'
 Get-Content -LiteralPath "$Dist\SHA256SUMS.txt" | ForEach-Object { Write-Host "        $_" }
