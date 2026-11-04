@@ -66,6 +66,42 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 - **Limite de uso:** se o limite de 5h estiver perto de 90%, parar tudo, atualizar este arquivo e
   entregar um resumo ao usuário para continuar em outra sessão.
 
+## ESTADO ATUAL (leia isto primeiro) — atualizado em 2026-11-04
+
+**Repositório:** `j-carv/rusty-terminal`. Branch de trabalho = integração: `claude/rusty-terminal-handoff-5tehp2`; `main` é avançada por fast-forward/push da integração **depois de gate verde** (`main` = `5cf890f`). Tags de release saem da `main` **por `workflow_dispatch`** (push de tag é bloqueado neste ambiente).
+
+**Releases publicadas (pré-lançamentos, sem licença):**
+- `v0.1.0-alpha.1` (2026-11-03): zip + `rterm.exe`.
+- `v0.1.0-alpha.2` (2026-11-03): **MSI** + zip + `rterm.exe` + `SHA256SUMS.txt` — modal de configurações ao vivo (`Ctrl+,`, `rusty_ui.dll`), host de mods em `rusty_mods.dll`, imagens kitty/sixel, modo de teclado `?9001`, log de falhas. O MSI **instala/atualiza/desinstala num Windows real** (job `msi-smoke` verde no CI em `5cf890f`).
+- Próxima: `v0.1.0-alpha.3` (ver "Fila").
+
+**O que está na `main` e verificado (gate Linux/Wine 18 passos + CI GitHub):** núcleo VT/grid/scrollback/busca/seleção/reflow, janela GDI com abas/splits/chrome próprio, teclado completo (xterm/kitty/win32-input-mode), mouse/clipboard/OSC 52, imagens (kitty graphics + sixel), `rusty-config` (TUI) + **modal em processo** (`rusty_ui.dll`, ABI 2, aplicação ao vivo, host único escritor do arquivo), `rusty-prompt`, `rusty-utils` (42 comandos, agora com `--help`/`--version`), instalador `install.ps1` **e MSI** (`installer/rusty.wxs`, WiX v3; `scripts/build-msi.*`, `msi-check`, `msi-smoke`), host de mods Luau (fase 2a: eventos, ações, store, hot reload; UI dos mods = fase 2b pendente), guia `docs/MODDING*.md`, README pt/en, workflows `ci.yml` e `release.yml`.
+**Tamanhos:** `rterm.exe` ~981 KB (limite duro 1.048.576; aviso > 900 KiB), `rusty_ui.dll` 543 KB, `rusty_mods.dll` 340 KB, `rusty-luau.dll` ~1,3 MB, MSI 2,1 MB (WiX) / 26 MB (wixl, sem compressão).
+**RAM (Windows real, medida pelo CI):** 16,4 MB working set / 2,2 MB privado → AVISO (regra do usuário abaixo), não falha.
+
+**CI do GitHub (run 41726037237 em `5cf890f`):** Linux ✅; Windows build+testes portáveis ✅; MSI (build WiX + instalar/conferir/desinstalar) ✅; `verify.ps1` (não bloqueante, ~35 min) ❌ com diagnóstico no log do job (linhas `DIAG|`, `FAILED TEST|`, `RERUN`). **Falhas reais no Windows e causa provável:**
+1. **Bug de produto no ConPTY (a mais importante):** `pty_conpty`, `pty_headless`, `spawn_cwd` (+ vários de `window`/`stress_window`): a saída do filho NÃO chega pelo pseudoconsole quando o stdio do pai é redirecionado (o filho herda os handles do pai; `marker123` aparece cru no stdout do teste). Hipótese: `CreateProcessW` com `bInheritHandles=TRUE`/handles herdáveis; receita correta = `bInheritHandles=FALSE`, sem `STARTF_USESTDHANDLES`, pipes do PTY não herdáveis. **Em andamento** (agente `a724c10b…`). Era atribuído ao "Wine 9" em BLOCKED.md — provavelmente era bug nosso. No exe gráfico (stdio nulo) o terminal funciona, por isso o usuário vê o shell.
+2. `utils --test windows::applet_is_chosen_by_program_name`: `rename` entre discos (C:/D:) — defeito do teste. **Em andamento** (agente `a2bd3e63…`).
+3. `msi-check.ps1`: 6 checagens chamam `bash` (= WSL no Windows) — reescrever o mapa de versões em PowerShell. **Em andamento** (mesmo agente).
+4. `fallback_render` (3), e 2 testes de pixel exato (`search.rs:394`, `render.rs:1621`): diferenças de fonte/ClearType do Windows real vs Wine. **Em andamento** (mesmo agente; tolerância sem enfraquecer; investigar se lote vs um-a-um revela bug real).
+5. `window`/`stress_window`/`mods_window`: clipboard "Access denied" no runner + teclas que não chegam ao filho (consequência do item 1 e/ou sessão sem desktop interativo). Aguardar a correção do item 1.
+
+**Bug reportado pelo usuário em Windows real (alpha.2):** "ao abrir o rusty-config como modal, quebra o display atrás e o modal fica deslocado no meio da tela". Corrigida a sombra residual ao fechar (`modal_wipe_backdrop`) e a geometria do painel/fundo unificada (`core::modal::panel_in_client`/`backdrop_rect`); **o deslocamento NÃO foi reproduzido** (Wine 96/144/192 DPI ok). **Pedi ao usuário:** print, estado da janela (normal/maximizada/encaixada), escala e nº de monitores. Hipóteses: janela maior que a área útil, moldura DWM/`WM_NCCALCSIZE` maximizada, `WM_DPICHANGED` entre monitores. Roteiro: `docs/WINDOWS-CHECKLIST.md` W-6.14. Entra em `alpha.3` o que já foi corrigido.
+
+**Decisões/regras do usuário vigentes (também em `CLAUDE.md`/seções abaixo):** orquestrador nunca coda, só delega e integra; **subagentes só Haiku 5.5 `high`**; autonomia total; interface bonita e enxuta, produto em inglês, docs em português; Luau para mods (vendorizado, aprovado); **exceção de COM só para `IDropTarget`** (drag & drop com indicador ao vivo); **RAM**: passar alguns MB das metas é aceitável (Windows real: aviso > 10 MB, falha > 20 MB de working set; privado alvo ≤ 8 MB, falha > 16 MB); `rterm.exe` < 1 MiB inegociável; sem dependências Rust; cada commit só com gate verde.
+
+**Fila de trabalho (ordem):**
+1. (em andamento) correção ConPTY + correções de testes no Windows real → rodar o CI e ler os `DIAG|` do `verify.ps1`; iterar até o job ficar verde.
+2. **`v0.1.0-alpha.3`**: seção `## [0.1.0-alpha.3] - <data>` no `CHANGELOG.md`, gate verde, disparar `release.yml` por `workflow_dispatch` (tag `v0.1.0-alpha.3`, ref `main`) com `mcp__github__actions_run_trigger`; conferir assets com `get_release_by_tag`.
+3. Investigar o deslocamento do modal quando o usuário mandar print/estado (ou clamping da janela à área útil por precaução).
+4. Menu de contexto do botão direito (spec abaixo), colar imagem com Ctrl+V (`[paste] images = auto|inline|path|both|passthrough`), drag & drop com `IDropTarget` + animações (spec abaixo).
+5. Mods fase 2b (barra de status, overlays, paleta, timers, `rusty.pane.text`, API de abas), divergências MODS.md×código, decisões P13–P15.
+6. **Licença** (aguarda escolha do usuário), assinatura do MSI (SmartScreen), investigar o flake de `tests/window.rs` (timer da barra de rolagem), passe de tamanho/RAM se necessário.
+
+**Como operar neste ambiente (pegadinhas):** (a) `CHECK_DISPLAY=<número>` (sem `:`) distinto por gate paralelo; no máximo 3–4 gates ao mesmo tempo; o disco enche (`target/` de worktrees 2–5 GB: apagar o `target/` de agentes terminados, nunca o fonte). (b) Push de **branch** funciona; push de **tag** e `git push -f`, `kill` de processos e `stash drop` de outro worktree são negados pelo classificador — não contornar. (c) Artefatos do GitHub **não** são baixáveis (proxy bloqueia o blob); ler **logs de jobs** com `mcp__github__get_job_logs` (o `verify.ps1`/`msi-smoke` já imprimem diagnóstico no log). (d) `actions_run_trigger` dispara `ci.yml`/`release.yml` (ambos têm `workflow_dispatch`). (e) Agentes às vezes terminam sem relatório: mande `SendMessage` pedindo o relatório; avisos "waiting on its own background work" são provisórios. (f) Após limite de uso de 5 h os agentes caem: retomar com `SendMessage`; trabalho não commitado fica no worktree (salvar em branch `wip/*` antes de parar). (g) O Wine **não** reproduz DPI/DWM/ClearType do Windows real: o CI (`windows-latest`) é a fonte de verdade para o que é específico do Windows.
+
+---
+
 ## Estado
 | Milestone | Estado |
 | --- | --- |
@@ -84,9 +120,9 @@ Atualizado pelo orquestrador a cada milestone. Repo no GitHub: `j-carv/rusty-ter
 | M11 | concluído (partes A e B; validar tempos no Windows real) |
 | M10, M12 | parciais (M10a/M10b, M12 A/ícones/robustez) |
 
-**Última atualização:** 2026-11-02 (sessão 3, pausada) — orquestrador.
+**Última atualização:** 2026-11-04 (sessão 3) — orquestrador; ver "ESTADO ATUAL".
 
-### Em voo agora (se a sessão cair, retomar assim)
+### Histórico detalhado da sessão 3 (cronologia misturada; o estado vigente está em "ESTADO ATUAL" acima)
 Sessão 2 (2026-11-01). Mergeado e verificado na branch de integração:
 - M4 itens 2, 3, 5 e 6 (teclado na janela, atalhos/rolagem da viewport, IME imm32 dinâmico, `RTERM_LATENCY_LOG=1`).
 - M4.4: pilha de flags do kitty keyboard protocol por tela (`core/vt/kitty.rs`), ligada no `input_modes` da janela.
