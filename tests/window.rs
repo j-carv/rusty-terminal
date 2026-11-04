@@ -453,6 +453,27 @@ fn clipboard_text() -> Option<String> {
     clipboard::get_text(std::ptr::null_mut()).ok().flatten()
 }
 
+/// Sets the clipboard. OpenClipboard fails with "Access denied" while another process has the
+/// clipboard open (rterm itself, after a copy, or a clipboard manager), and that is brief: retry
+/// with backoff for up to 2 s. If it still fails, the test fails with the reason. It never skips.
+fn set_clipboard(owner: user32::Hwnd, text: &str) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut wait = Duration::from_millis(10);
+    loop {
+        match clipboard::set_text(owner, text) {
+            Ok(()) => return,
+            Err(e) if Instant::now() >= deadline => panic!(
+                "OpenClipboard failed for 2 s ({e}): another process keeps the clipboard open, or \
+                 this session has no clipboard access (a non-interactive runner). The test is not skipped."
+            ),
+            Err(_) => {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(Duration::from_millis(200));
+            }
+        }
+    }
+}
+
 /// A window of ours to own the clipboard while the test sets it (the clipboard needs an owner).
 fn clipboard_owner() -> user32::Hwnd {
     let class = to_wide("STATIC");
@@ -522,7 +543,7 @@ fn sweep_copy(
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
         for y in (6..110).step_by(6) {
-            clipboard::set_text(owner, "").expect("reset the clipboard");
+            set_clipboard(owner, "");
             click_left(hwnd, x, y, clicks);
             right_click(hwnd, x, y);
             let until = Instant::now() + Duration::from_millis(250);
@@ -593,7 +614,7 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
     let mut copied = None;
     'sweep: while Instant::now() < deadline {
         for y in (6..110).step_by(6) {
-            clipboard::set_text(owner, "").expect("reset the clipboard");
+            set_clipboard(owner, "");
             // Press at the first cell of the row, drag across 12 cells, release, copy.
             post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(5, y));
             post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, y));
@@ -647,7 +668,7 @@ fn right_click_pastes_the_clipboard_into_the_child() {
     let mut echoed = None;
     while echoed.is_none() && Instant::now() < deadline {
         // Windows line ends in the clipboard become the Enter the child is waiting for.
-        clipboard::set_text(owner, "PASTED123\r\n").expect("set the clipboard");
+        set_clipboard(owner, "PASTED123\r\n");
         // A click without a drag leaves nothing selected, so the right click pastes.
         click_left(hwnd, 400, 400, 1);
         right_click(hwnd, 400, 400);
@@ -678,7 +699,7 @@ fn osc_52_from_the_program_sets_the_clipboard() {
         return;
     }
     let owner = clipboard_owner();
-    clipboard::set_text(owner, "before").expect("set the clipboard");
+    set_clipboard(owner, "before");
     // The child prints an OSC 52 sequence ("osc52-ok" in base64, ended by BEL) to its console.
     let cmd = repeating("echo \x1b]52;c;b3NjNTItb2s=\x07>CON");
     let (child, hwnd) = start_window("30000", &cmd);
