@@ -7,10 +7,13 @@
 //! `scripts/bench-flood.sh`.
 #![cfg(windows)]
 
-use rterm::sys::{to_wide, user32};
+use rterm::sys::user32;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::Rterm;
 
 const EXE: &str = env!("CARGO_BIN_EXE_rterm");
 const MIB: usize = 8;
@@ -77,6 +80,7 @@ fn a_flood_is_painted_at_a_bounded_rate_and_keeps_the_memory_bounded() {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
 
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -86,10 +90,7 @@ fn a_flood_is_painted_at_a_bounded_rate_and_keeps_the_memory_bounded() {
     }
     // Let the window draw the tail, then close it: the counters are printed on the way out.
     std::thread::sleep(Duration::from_secs(1));
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null title matches any.
-    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    assert!(!hwnd.is_null(), "no window");
+    let hwnd = rsup::window_of(window.id()).expect("the window of this rterm");
     // SAFETY: valid window handle; posting a plain message.
     unsafe { user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0) };
     let out = window.wait_with_output().expect("wait for rterm");

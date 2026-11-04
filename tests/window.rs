@@ -11,17 +11,14 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{set_clipboard, wait_window, Rterm};
+
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const EXE: &str = env!("CARGO_BIN_EXE_rterm");
-
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
-    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!hwnd.is_null()).then_some(hwnd)
-}
 
 #[test]
 fn no_timer_runs_while_unfocused_and_idle() {
@@ -38,16 +35,10 @@ fn no_timer_runs_while_unfocused_and_idle() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     // Let the window settle (it takes focus when shown), then take the focus away.
     std::thread::sleep(Duration::from_millis(700));
     // SAFETY: valid window handle; posting a plain message.
@@ -95,15 +86,9 @@ fn keys_posted_to_the_window_are_handled_without_trouble() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     let post = |msg: u32, wparam: usize, lparam: isize| {
         // SAFETY: valid window handle; posting plain messages.
@@ -165,15 +150,9 @@ fn latency_log_reports_the_echo_of_a_key_when_asked() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     // SAFETY: valid window handle; posting plain messages.
     unsafe {
@@ -228,15 +207,9 @@ fn mode_9001_reports_key_events_and_turning_it_off_restores_the_plain_bytes() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     let feed = |bytes: &[u8]| {
         let data = user32::CopyDataStruct {
@@ -315,22 +288,16 @@ fn mouse_lparam(x: i32, y: i32) -> isize {
 }
 
 /// Starts a window that stays up for `ms` and waits for it to appear and settle.
-fn start_window(ms: &str, cmd: &str) -> (std::process::Child, user32::Hwnd) {
+fn start_window(ms: &str, cmd: &str) -> (Rterm, user32::Hwnd) {
     let child = Command::new(EXE)
         .env_remove("RTERM_LATENCY_LOG")
         .args(["--measure-ram", ms, "--cmd", cmd])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     (child, hwnd)
 }
@@ -522,7 +489,7 @@ fn sweep_copy(
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
         for y in (6..110).step_by(6) {
-            clipboard::set_text(owner, "").expect("reset the clipboard");
+            set_clipboard(owner, "");
             click_left(hwnd, x, y, clicks);
             right_click(hwnd, x, y);
             let until = Instant::now() + Duration::from_millis(250);
@@ -538,7 +505,7 @@ fn sweep_copy(
 }
 
 /// Ends a test that cannot go on: kills the window and fails with what it logged.
-fn give_up(mut child: std::process::Child, what: &str) -> ! {
+fn give_up(mut child: Rterm, what: &str) -> ! {
     let _ = child.kill();
     let out = child.wait_with_output().expect("wait for rterm");
     panic!("{what}; stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -593,7 +560,7 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
     let mut copied = None;
     'sweep: while Instant::now() < deadline {
         for y in (6..110).step_by(6) {
-            clipboard::set_text(owner, "").expect("reset the clipboard");
+            set_clipboard(owner, "");
             // Press at the first cell of the row, drag across 12 cells, release, copy.
             post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(5, y));
             post(hwnd, user32::WM_MOUSEMOVE, 1, mouse_lparam(60, y));
@@ -647,7 +614,7 @@ fn right_click_pastes_the_clipboard_into_the_child() {
     let mut echoed = None;
     while echoed.is_none() && Instant::now() < deadline {
         // Windows line ends in the clipboard become the Enter the child is waiting for.
-        clipboard::set_text(owner, "PASTED123\r\n").expect("set the clipboard");
+        set_clipboard(owner, "PASTED123\r\n");
         // A click without a drag leaves nothing selected, so the right click pastes.
         click_left(hwnd, 400, 400, 1);
         right_click(hwnd, 400, 400);
@@ -678,7 +645,7 @@ fn osc_52_from_the_program_sets_the_clipboard() {
         return;
     }
     let owner = clipboard_owner();
-    clipboard::set_text(owner, "before").expect("set the clipboard");
+    set_clipboard(owner, "before");
     // The child prints an OSC 52 sequence ("osc52-ok" in base64, ended by BEL) to its console.
     let cmd = repeating("echo \x1b]52;c;b3NjNTItb2s=\x07>CON");
     let (child, hwnd) = start_window("30000", &cmd);
@@ -933,7 +900,7 @@ fn start_window_with_config(
     name: &str,
     config_text: &str,
     ms: &str,
-) -> (std::process::Child, user32::Hwnd, std::path::PathBuf) {
+) -> (Rterm, user32::Hwnd, std::path::PathBuf) {
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, config_text).expect("write the config");
     let child = Command::new(EXE)
@@ -944,15 +911,9 @@ fn start_window_with_config(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     (child, hwnd, path)
 }
@@ -1053,15 +1014,9 @@ fn size_and_cwd_options_shape_the_window_and_its_shell() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     let mut client = user32::Rect::default();
     // SAFETY: valid window handle and a live RECT.

@@ -34,26 +34,11 @@ function Fail([string]$Message) {
     throw "build-msi: $Message"
 }
 
-# a.b.c.d do MSI a partir da versao semver (tabela no cabecalho). Lanca erro para formatos fora da tabela.
-function Get-ProductVersion([string]$Ver) {
-    if ($Ver -match '^(\d+\.\d+\.\d+)$') {
-        return "$($Matches[1]).300"
-    }
-    if ($Ver -match '^(\d+\.\d+\.\d+)-(alpha|beta|rc)\.(\d+)$') {
-        $base = $Matches[1]
-        $kind = $Matches[2]
-        $k = [int]$Matches[3]
-        if ($k -lt 1 -or $k -gt 99) { Fail "numero de pre-release fora de 1..99 em $Ver" }
-        if ($kind -eq 'alpha') { $n = $k }
-        elseif ($kind -eq 'beta') { $n = 100 + $k }
-        else { $n = 200 + $k }
-        return "$base.$n"
-    }
-    Fail "versao invalida: $Ver (formato X.Y.Z ou X.Y.Z-alpha.N / -beta.N / -rc.N)"
-}
+# Get-MsiProductVersion (a.b.c.d a partir da versao semver): tabela unica em scripts\msi-version.ps1, a mesma de build-msi.sh.
+. "$PSScriptRoot\msi-version.ps1"
 
 if ($ProductVersionOnly) {
-    Write-Output (Get-ProductVersion $Version)
+    Write-Output (Get-MsiProductVersion $Version)
     exit 0
 }
 
@@ -64,7 +49,7 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $LogDir = (Resolve-Path -LiteralPath $LogDir).ProviderPath
 if (-not $StageDir) { $StageDir = "$root\target\release-stage\$Name" }
 if (-not $OutFile) { $OutFile = "$root\dist\$Name.msi" }
-$pv = Get-ProductVersion $Version
+$pv = Get-MsiProductVersion $Version
 $wxs = "$root\installer\rusty.wxs"
 if (-not (Test-Path -LiteralPath $StageDir -PathType Container)) { Fail "falta a pasta do pacote: $StageDir (rode scripts\package-release.ps1 antes)" }
 if (-not (Test-Path -LiteralPath $wxs -PathType Leaf)) { Fail "falta $wxs" }

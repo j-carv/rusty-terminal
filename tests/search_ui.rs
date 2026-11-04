@@ -10,12 +10,15 @@
 #![cfg(windows)]
 
 use rterm::core::chrome::{body_rect, search_layout, ChromeMetrics, SearchLayout};
-use rterm::sys::{to_wide, user32};
+use rterm::sys::user32;
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -90,7 +93,7 @@ fn parse(line: &str) -> Option<Line> {
 
 /// A running window and its stderr log.
 struct Window {
-    child: Child,
+    child: Rterm,
     hwnd: user32::Hwnd,
     log: Receiver<String>,
     seen: Vec<String>,
@@ -114,6 +117,7 @@ impl Window {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
+            .map(Rterm::new)
             .expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();
@@ -124,14 +128,7 @@ impl Window {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let hwnd = loop {
-            if let Some(h) = find_window() {
-                break h;
-            }
-            assert!(Instant::now() < deadline, "the window never appeared");
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let hwnd = wait_window(&child, 20);
         let window = Window {
             child,
             hwnd,
@@ -294,13 +291,6 @@ impl Window {
         }
         assert!(!armed, "the search timer was left armed: {timer:?}");
     }
-}
-
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated class name; a null title matches any window of the class.
-    let h = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!h.is_null()).then_some(h)
 }
 
 /// 120 lines; "needle" on seven of them (one in capitals), the last two on screen.

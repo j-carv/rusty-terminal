@@ -12,11 +12,14 @@
 use rterm::sys::{kernel32, to_wide, user32};
 use std::ffi::c_void;
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::ptr::null_mut;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::Rterm;
 
 /// The tests find their window by process, but they still run one at a time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -40,7 +43,7 @@ extern "system" {
 
 /// A running window, its stderr log and its config file. Dropping it kills the child.
 struct Window {
-    child: Child,
+    child: Rterm,
     hwnd: user32::Hwnd,
     log: Receiver<String>,
     config: std::path::PathBuf,
@@ -68,6 +71,7 @@ impl Window {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
+            .map(Rterm::new)
             .expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();

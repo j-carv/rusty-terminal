@@ -8,12 +8,15 @@
 //! mingw when it was built) the tests say so and pass.
 #![cfg(windows)]
 
-use rterm::sys::{to_wide, user32};
+use rterm::sys::user32;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -101,7 +104,7 @@ fn no_display() -> bool {
 
 /// Starts rterm: the config, the sandbox's folders, the request log on, and `ms` milliseconds
 /// of life (`--measure-ram` closes it). `tabs` are opened in the background at start.
-fn start(sb: &Sandbox, config: &Path, ms: u64, tabs: &[&str]) -> Child {
+fn start(sb: &Sandbox, config: &Path, ms: u64, tabs: &[&str]) -> Rterm {
     let mut command = Command::new(EXE);
     command
         .env_remove("RTERM_LATENCY_LOG")
@@ -119,26 +122,13 @@ fn start(sb: &Sandbox, config: &Path, ms: u64, tabs: &[&str]) -> Child {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm")
 }
 
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
-    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!hwnd.is_null()).then_some(hwnd)
-}
-
 /// Waits for the window of the child to appear, then lets the start-up settle.
-fn wait_for_window() -> user32::Hwnd {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+fn wait_for_window(child: &Rterm) -> user32::Hwnd {
+    let hwnd = wait_window(child, 15);
     std::thread::sleep(Duration::from_millis(800));
     hwnd
 }
@@ -156,7 +146,7 @@ fn feed_active_tab(hwnd: user32::Hwnd, bytes: &[u8]) {
     unsafe { user32::SendMessageW(hwnd, user32::WM_COPYDATA, 0, &data as *const _ as isize) };
 }
 
-fn stderr_of(child: Child) -> String {
+fn stderr_of(child: Rterm) -> String {
     let out = child.wait_with_output().expect("wait for rterm");
     assert!(out.status.success(), "status: {:?}", out.status);
     String::from_utf8_lossy(&out.stderr).into_owned()
@@ -223,7 +213,7 @@ end)
     }
     let config = sb.config("probe, denied");
     let child = start(&sb, &config, 4000, &["ping.exe -n 61 127.0.0.1"]);
-    let hwnd = wait_for_window();
+    let hwnd = wait_for_window(&child);
     feed_active_tab(hwnd, b"\x1b]0;hello title\x07");
     let stderr = stderr_of(child);
 
@@ -282,7 +272,7 @@ fn editing_a_mod_reloads_it_while_the_window_runs() {
     }
     let config = sb.config("greeter");
     let child = start(&sb, &config, 6000, &[]);
-    wait_for_window();
+    wait_for_window(&child);
     fs::write(
         sb.mods_dir().join("greeter").join("init.luau"),
         "rusty.on('startup', function() rusty.notify('second') end)\n",

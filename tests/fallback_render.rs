@@ -63,6 +63,49 @@ fn bg() -> [u8; 3] {
     [c.r, c.g, c.b]
 }
 
+fn fg() -> [u8; 3] {
+    let c = Config::default().colors.foreground;
+    [c.r, c.g, c.b]
+}
+
+/// Sum of the channel differences between two colours (an L1 distance).
+fn dist(a: [u8; 3], b: [u8; 3]) -> i32 {
+    (0..3).map(|i| (a[i] as i32 - b[i] as i32).abs()).sum()
+}
+
+/// Whether some pixel of `cells` is at least halfway from `far` to `near`. Antialiasing on the real
+/// fonts of Windows (ClearType, Segoe UI Symbol) rarely leaves a stroke pixel exactly `near`: a glyph
+/// drawn in `near` over `far` shows as pixels close to it, and nothing else in the cell does.
+fn nearer(cells: &[[u8; 3]], near: [u8; 3], far: [u8; 3]) -> bool {
+    let span = dist(near, far);
+    cells.iter().any(|&p| 2 * dist(p, near) <= span)
+}
+
+/// Whether two boxes hold the same glyph in the same place (see `Shot::strong`): same bounding box,
+/// and at most a tenth of the strong pixels differ. A glyph drawn a pixel off moves the box or most
+/// of its strokes; the fringe that a clip edge or ClearType changes moves only faint pixels.
+fn same_glyph(a: &[(i32, i32)], b: &[(i32, i32)]) -> Result<(), String> {
+    let bbox = |v: &[(i32, i32)]| {
+        v.iter().fold(
+            None,
+            |acc: Option<(i32, i32, i32, i32)>, &(x, y)| match acc {
+                None => Some((x, y, x, y)),
+                Some((x0, y0, x1, y1)) => Some((x0.min(x), y0.min(y), x1.max(x), y1.max(y))),
+            },
+        )
+    };
+    if bbox(a) != bbox(b) {
+        return Err(format!("box {:?} against {:?}", bbox(a), bbox(b)));
+    }
+    let differ =
+        a.iter().filter(|p| !b.contains(p)).count() + b.iter().filter(|p| !a.contains(p)).count();
+    let total = a.len().max(b.len()).max(1);
+    if differ * 10 > total {
+        return Err(format!("{differ} of {total} strong pixels differ"));
+    }
+    Ok(())
+}
+
 struct Shot {
     px: Vec<u8>,
     w: i32,
@@ -94,6 +137,26 @@ impl Shot {
             .iter()
             .filter(|p| **p != bg())
             .count()
+    }
+
+    /// Offsets, inside the box of `n` cells at `(row, col)`, of the strongly inked pixels: those more
+    /// than halfway from the background to the default foreground. That is the glyph itself; the faint
+    /// antialiasing fringe (ClearType colour fringes, a clip edge) is left out.
+    fn strong(&self, row: i32, col: i32, n: i32) -> Vec<(i32, i32)> {
+        let (x0, y0) = (
+            self.origin.0 + col * self.cell.0,
+            self.origin.1 + row * self.cell.1,
+        );
+        let (bg, fg) = (bg(), fg());
+        let mut out = Vec::new();
+        for dy in 0..self.cell.1 {
+            for dx in 0..n * self.cell.0 {
+                if 2 * dist(self.at(x0 + dx, y0 + dy), bg) > dist(bg, fg) {
+                    out.push((dx, dy));
+                }
+            }
+        }
+        out
     }
 
     /// Width and height of the ink in the box of `n` cells starting at `(row, col)`.
@@ -159,17 +222,23 @@ fn missing_glyphs_come_from_the_fallback_list_not_the_primary_box() {
         eprintln!("fallback_render: no usable font combination installed, skipping");
         return;
     };
-    // U+FFFF is in no font: the primary font's box, the reference "tofu".
+    // U+FFFF is in no font: the primary font's box, the reference "tofu". U+0378 and U+0379 are
+    // unassigned, so no font has them either. The "no list" case uses only those: the built-in chain
+    // is part of the product, and on Windows it draws U+276F and U+2713 (Segoe UI Symbol) even
+    // without a list.
     let text = "\u{FFFF} \u{276F} \u{2713} \u{4E2D}\u{6587} ";
+    let unassigned = "\u{FFFF} \u{378} \u{379} \u{378} ";
     let list = format!("{}, {}", f.symbols, f.cjk);
     for dpi in DPIS {
-        let plain = render(&config(&f.primary, ""), dpi, text, None, "plain");
+        let plain = render(&config(&f.primary, ""), dpi, unassigned, None, "plain");
         let with = render(&config(&f.primary, &list), dpi, text, None, "chain");
         let tofu = plain.cells(0, 0, 1);
+        let tofu_glyph = plain.strong(0, 0, 1);
         assert!(plain.ink(0, 0, 1) > 0, "dpi {dpi}: the box has ink");
         // Without a fallback list every missing character is the same box ...
         for col in [2, 4, 6] {
-            assert_eq!(plain.cells(0, col, 1), tofu, "dpi {dpi}: col {col}");
+            same_glyph(&plain.strong(0, col, 1), &tofu_glyph)
+                .unwrap_or_else(|e| panic!("dpi {dpi}: col {col}: {e}"));
         }
         // ... with it the symbols and the first half of each wide character are real glyphs.
         for col in [2, 4, 6, 7] {
@@ -181,7 +250,8 @@ fn missing_glyphs_come_from_the_fallback_list_not_the_primary_box() {
             assert!(with.ink(0, col, 1) > 0, "dpi {dpi}: col {col} is blank");
         }
         // The box of the unassigned character itself stays the primary's.
-        assert_eq!(with.cells(0, 0, 1), tofu);
+        same_glyph(&with.strong(0, 0, 1), &tofu_glyph)
+            .unwrap_or_else(|e| panic!("dpi {dpi}: col 0: {e}"));
         assert_eq!(plain.cells(0, 6, 4).len(), with.cells(0, 6, 4).len());
     }
 }
@@ -233,11 +303,20 @@ fn a_batch_of_cells_draws_like_the_cells_one_by_one() {
         ("    \u{2605}", 4, 1),
     ] {
         let alone = render(&cfg, 96, text, None, "single");
-        assert_eq!(
-            together.cells(0, col, n),
-            alone.cells(0, col, n),
-            "column {col}"
-        );
+        // The same glyph in the same place. Only the glyph's strokes are compared: the batch clips to
+        // the whole run and a single cell to its own box, so the faint fringe at a cell edge may
+        // differ on Windows, but a glyph drawn at another x does not.
+        same_glyph(&together.strong(0, col, n), &alone.strong(0, col, n))
+            .unwrap_or_else(|e| panic!("column {col}: {e}"));
+        // Diagnostic for a run on Windows (`--nocapture`): how many pixels differ at all.
+        let (a, b) = (together.cells(0, col, n), alone.cells(0, col, n));
+        let exact = a.iter().zip(&b).filter(|(p, q)| p != q).count();
+        if exact > 0 {
+            eprintln!(
+                "column {col}: {exact} of {} pixels differ (strokes compared)",
+                a.len()
+            );
+        }
     }
 }
 
@@ -289,7 +368,7 @@ fn style_inverse_and_the_block_cursor_apply_to_fallback_glyphs() {
     let (cw, ch) = inv.cell;
     assert_eq!(inv.at(inv.origin.0, inv.origin.1 + ch - 1), default_fg);
     assert!(
-        inv.cells(0, 0, 1).iter().any(|p| *p == bg()),
+        nearer(&inv.cells(0, 0, 1), bg(), default_fg),
         "inverse glyph is drawn in the background colour"
     );
     // A filled block cursor: cursor colour behind, the glyph in the cell's background colour.
@@ -311,7 +390,7 @@ fn style_inverse_and_the_block_cursor_apply_to_fallback_glyphs() {
         cursor_color
     );
     assert!(
-        cur.cells(0, 2, 2).iter().any(|p| *p == bg()),
+        nearer(&cur.cells(0, 2, 2), bg(), cursor_color),
         "glyph shows in the background colour"
     );
 }

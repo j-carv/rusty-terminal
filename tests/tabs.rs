@@ -10,12 +10,15 @@
 
 use rterm::core::chrome::{layout_strip, ChromeMetrics, StripLayout, TabView};
 use rterm::platform::session::{dropped_count, Session};
-use rterm::sys::{to_wide, user32};
+use rterm::sys::user32;
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -34,7 +37,7 @@ fn have_display() -> bool {
 
 /// A running window and its stderr log.
 struct Window {
-    child: Child,
+    child: Rterm,
     hwnd: user32::Hwnd,
     log: Receiver<String>,
     seen: Vec<String>,
@@ -63,6 +66,7 @@ impl Window {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
+            .map(Rterm::new)
             .expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();
@@ -73,14 +77,7 @@ impl Window {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let hwnd = loop {
-            if let Some(h) = find_window() {
-                break h;
-            }
-            assert!(Instant::now() < deadline, "the window never appeared");
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let hwnd = wait_window(&child, 20);
         let mut window = Window {
             child,
             hwnd,
@@ -191,13 +188,6 @@ impl Drop for Window {
 enum Button {
     Left,
     Middle,
-}
-
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
-    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!hwnd.is_null()).then_some(hwnd)
 }
 
 /// `lParam` of a mouse message: client x in the low word, y in the high word (signed).

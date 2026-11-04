@@ -20,10 +20,13 @@ use rterm::core::modal::panel_in_client;
 use rterm::sys::gdi32::{self, Colorref};
 use rterm::sys::{is_wine, kernel32, to_wide, user32};
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::Rterm;
 
 /// The tests find their window by process, but they still run one at a time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -61,7 +64,7 @@ struct Geometry {
 
 /// A running window and its stderr log. Dropping it kills the child, pass or fail.
 struct Window {
-    child: Child,
+    child: Rterm,
     hwnd: user32::Hwnd,
     log: Receiver<String>,
 }
@@ -86,6 +89,7 @@ impl Window {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
+            .map(Rterm::new)
             .expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();

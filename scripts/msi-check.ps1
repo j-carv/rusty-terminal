@@ -2,12 +2,14 @@
 # wixl nem msiinfo (so o que da para ver no .wxs e nos scripts). Roda no verify.ps1 quando nao ha Python.
 #   - GUIDs de componente bem formados e unicos, e diferentes do UpgradeCode; UpgradeCode igual ao de docs\INSTALL.md
 #   - toda Source do installer\rusty.wxs esta no layout do pacote (a lista de scripts\package-release.ps1)
-#   - a versao do MSI pela tabela de scripts\build-msi.ps1 (vetores de teste)
+#   - a versao do MSI pela tabela de scripts\msi-version.ps1 (vetores de teste), e por build-msi.ps1 -ProductVersionOnly
 #   - nenhum script de build ou de pacote gera GUID
+# Nenhuma checagem chama bash, wsl ou sh: a versao do MSI e calculada aqui, em PowerShell (ver msi-version.ps1).
 # Saida: uma linha por checagem; codigo 0 se tudo passar, 1 se alguma falhar.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $script:Failed = 0
+. "$PSScriptRoot\msi-version.ps1"
 
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) {
@@ -56,24 +58,36 @@ foreach ($dll in @('rusty-luau.dll', 'rusty_mods.dll', 'rusty_ui.dll')) {
     Check "DLLs: $dll na feature Main" ($cid -ne '' -and $main.Contains("<ComponentRef Id=""$cid"" />")) "componente: '$cid'"
 }
 
-# Versao do MSI: a tabela de build-msi.ps1 (o mesmo vetor que msi-check.py confere no build-msi.sh).
+# Versao do MSI: a tabela de scripts\msi-version.ps1 (mesmos vetores de msi-check.py e de build-msi.sh).
 $vectors = @(
     @('0.1.0-alpha.1', '0.1.0.1'), @('0.1.0-alpha.2', '0.1.0.2'), @('0.1.0-alpha.99', '0.1.0.99'),
     @('0.1.0-beta.1', '0.1.0.101'), @('0.1.0-rc.1', '0.1.0.201'), @('0.1.0', '0.1.0.300')
 )
+$badVersions = @('0.1.0-alpha.0', '0.1.0-alpha.100', '1.2', 'v0.1.0-alpha.1', '0.1.0-dev.1')
+foreach ($v in $vectors) {
+    $got = ''
+    try { $got = [string](Get-MsiProductVersion $v[0]) } catch { $got = $_.Exception.Message }
+    Check "versao MSI: $($v[0]) -> $($v[1])" ($got -eq $v[1]) $got
+}
+foreach ($bad in $badVersions) {
+    $refused = $false
+    try { [void](Get-MsiProductVersion $bad) } catch { $refused = $true }
+    Check "versao MSI: $bad e recusada" $refused
+}
+# O mesmo vetor pelo build-msi.ps1 (o caminho que o CI usa): tem de dar o mesmo resultado que a funcao.
 foreach ($v in $vectors) {
     $got = [string](& "$PSScriptRoot\build-msi.ps1" -Version $v[0] -ProductVersionOnly)
-    Check "versao MSI: $($v[0]) -> $($v[1])" ($got.Trim() -eq $v[1]) $got
+    Check "build-msi.ps1: $($v[0]) -> $($v[1])" ($got.Trim() -eq $v[1]) $got
 }
-foreach ($bad in @('0.1.0-alpha.0', '0.1.0-alpha.100', '1.2', 'v0.1.0-alpha.1')) {
-    $refused = $false
+$refusedByBuild = 0
+foreach ($bad in $badVersions) {
     try {
         [void](& "$PSScriptRoot\build-msi.ps1" -Version $bad -ProductVersionOnly)
     } catch {
-        $refused = $true
+        $refusedByBuild++
     }
-    Check "versao MSI: $bad e recusada" $refused
 }
+Check 'build-msi.ps1: versoes fora da tabela sao recusadas' ($refusedByBuild -eq $badVersions.Count) "$refusedByBuild de $($badVersions.Count)"
 
 # Nenhum script de build ou de pacote gera GUID.
 foreach ($f in @('build-msi.ps1', 'package-release.ps1', 'build-msi.sh', 'package-release.sh')) {
