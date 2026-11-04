@@ -1635,7 +1635,24 @@ mod mark_tests {
             rgb(px[i + 2], px[i + 1], px[i])
         };
         let accent = rgb(0xE8, 0x74, 0x3B);
-        assert_eq!((at(1), at(2)), (accent, accent));
+        // On a failure, the spacer's last column (top to bottom) and bottom row (left to right) show
+        // whether the miss is one edge column of the run (GDI's rectangle) or the whole cell.
+        let px_at = |x: u32, y: u32| {
+            let i = ((y * w as u32 + x) * 4) as usize;
+            rgb(px[i + 2], px[i + 1], px[i])
+        };
+        let (ox, oy) = r.origin(0, 2);
+        let edge: Vec<Colorref> = (0..ch as u32)
+            .map(|dy| px_at(ox as u32 + cw as u32 - 1, oy as u32 + dy))
+            .collect();
+        let bottom: Vec<Colorref> = (0..cw as u32)
+            .map(|dx| px_at(ox as u32 + dx, oy as u32 + ch as u32 - 1))
+            .collect();
+        assert_eq!(
+            (at(1), at(2)),
+            (accent, accent),
+            "spacer last column {edge:?}, bottom row {bottom:?}"
+        );
         assert_eq!((at(0), at(3)), (cfg_bg(), cfg_bg()));
     }
 }

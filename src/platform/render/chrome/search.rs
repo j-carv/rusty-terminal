@@ -379,7 +379,13 @@ mod tests {
         let mut r = renderer();
         let l = search_layout(pane(), r.metrics()).unwrap();
         let p = *r.palette();
-        let y = l.input.y + l.input.h / 2;
+        let mid = l.input.y + l.input.h / 2;
+        // The selection rectangle spans the text height, and its last row is under the baseline of
+        // "hello" (no descenders): no glyph ink reaches it. The middle row crosses the strokes of
+        // the "ll", where ClearType fringes on a real Windows font leave no pixel exactly `selection`.
+        let text_h = r.search_text_h();
+        let top = l.input.y as i32 + (l.input.h as i32 - text_h) / 2;
+        let y = (top + text_h - 1) as u32;
         let x2 = l.input.x as i32 + r.search_text_x("hello", 2);
         let x4 = l.input.x as i32 + r.search_text_x("hello", 4);
         r.paint_search(&SearchView {
@@ -387,7 +393,7 @@ mod tests {
             focused: false,
             ..view(&l, "hello")
         });
-        // Inside the selected span, between glyph strokes, the selection colour shows.
+        // Inside the selected span the selection colour shows.
         let picked = (x2..x4)
             .filter(|&x| pixel(&r, x as u32, y) == p.selection)
             .count();
@@ -396,7 +402,7 @@ mod tests {
         // The caret is a vertical bar at the end of the text.
         r.paint_search(&view(&l, "hello"));
         let end = l.input.x as i32 + r.search_text_x("hello", 5);
-        assert_eq!(pixel(&r, end as u32, y), p.foreground);
+        assert_eq!(pixel(&r, end as u32, mid), p.foreground);
     }
 
     #[test]
