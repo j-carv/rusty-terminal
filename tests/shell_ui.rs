@@ -13,10 +13,13 @@ use rterm::core::chrome::ChromeMetrics;
 use rterm::platform::clipboard;
 use rterm::sys::{to_wide, user32};
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{set_clipboard, wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -38,13 +41,6 @@ fn have_display() -> bool {
         return false;
     }
     true
-}
-
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated class name; a null title matches any window of the class.
-    let h = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!h.is_null()).then_some(h)
 }
 
 /// A window of ours to own the clipboard while the test sets it (the clipboard needs an owner).
@@ -75,7 +71,7 @@ fn clipboard_owner() -> user32::Hwnd {
 
 /// A running window and its stderr log.
 struct Window {
-    child: Child,
+    child: Rterm,
     hwnd: user32::Hwnd,
     log: Receiver<String>,
     seen: Vec<String>,
@@ -113,6 +109,7 @@ impl Window {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
+            .map(Rterm::new)
             .expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();
@@ -123,14 +120,7 @@ impl Window {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let hwnd = loop {
-            if let Some(h) = find_window() {
-                break h;
-            }
-            assert!(Instant::now() < deadline, "the window never appeared");
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let hwnd = wait_window(&child, 20);
         std::thread::sleep(Duration::from_millis(settle_ms));
         Window {
             child,
@@ -313,7 +303,7 @@ fn copy_last_output_puts_its_text_on_the_clipboard() {
     w.feed(0, &osc_session(&[0, 1, 0]));
     w.drain();
     let owner = clipboard_owner();
-    clipboard::set_text(owner, "before").expect("set the clipboard");
+    set_clipboard(owner, "before");
     w.key(F4);
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut text = None;

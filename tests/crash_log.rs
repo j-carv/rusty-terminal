@@ -7,6 +7,9 @@
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::Rterm;
 
 const EXE: &str = env!("CARGO_BIN_EXE_rterm");
 
@@ -37,6 +40,7 @@ fn run_until_panic(local: &PathBuf, extra: &[&str]) -> (Option<i32>, String) {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
     let started = Instant::now();
     let status = loop {

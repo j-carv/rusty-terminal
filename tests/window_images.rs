@@ -6,11 +6,14 @@
 #[path = "support/png.rs"]
 mod png;
 
-use rterm::sys::{gdi32, to_wide, user32};
+use rterm::sys::{gdi32, user32};
 use std::ffi::c_void;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -20,13 +23,6 @@ const WM_COPYDATA: u32 = 0x004A;
 const BI_RGB: u32 = 0;
 const DIB_RGB_COLORS: u32 = 0;
 const SRCCOPY: u32 = 0x00CC_0020;
-
-fn find_window() -> Option<user32::Hwnd> {
-    let class = to_wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
-    let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!hwnd.is_null()).then_some(hwnd)
-}
 
 #[repr(C)]
 struct InfoHeader {
@@ -156,15 +152,9 @@ fn images_fed_to_the_window_are_drawn_on_screen() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
+        .map(Rterm::new)
         .expect("spawn rterm");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let hwnd = loop {
-        if let Some(h) = find_window() {
-            break h;
-        }
-        assert!(Instant::now() < deadline, "the window never appeared");
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    let hwnd = wait_window(&child, 15);
     std::thread::sleep(Duration::from_millis(700));
     feed_active_tab(hwnd, &png::image_feed());
     // The pane repaints on the next paint message; give the window time to show it.

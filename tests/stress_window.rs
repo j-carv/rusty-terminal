@@ -31,6 +31,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+#[path = "support/rterm.rs"]
+mod rsup;
+use rsup::{wait_window, Rterm};
 
 /// The tests find "the" window by class name, so they must not run at the same time.
 static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -99,7 +102,6 @@ mod ffi {
 
     #[link(name = "user32")]
     extern "system" {
-        pub fn FindWindowW(class: *const u16, title: *const u16) -> Hwnd;
         pub fn PostMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> i32;
         pub fn SendMessageW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
         pub fn SendMessageTimeoutW(
@@ -390,7 +392,7 @@ impl Spec {
 }
 
 struct Rig {
-    child: Child,
+    child: Rterm,
     hwnd: isize,
     log: Receiver<String>,
     seen: Vec<String>,
@@ -432,7 +434,7 @@ impl Rig {
             .args(&spec.args)
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().expect("spawn rterm");
+        let mut child = cmd.spawn().map(Rterm::new).expect("spawn rterm");
         let stderr = child.stderr.take().expect("piped stderr");
         let (tx, log) = mpsc::channel();
         std::thread::spawn(move || {
@@ -442,14 +444,7 @@ impl Rig {
                 }
             }
         });
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let hwnd = loop {
-            if let Some(h) = find_window() {
-                break h;
-            }
-            assert!(Instant::now() < deadline, "the window never appeared");
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let hwnd = wait_window(&child, 30) as isize;
         let mut rig = Rig {
             child,
             hwnd,
@@ -639,13 +634,6 @@ fn child_cmd(dir: &Path, name: &str, mode: &str) -> String {
             .expect("copy the test executable");
     }
     format!("\"{}\" __stress_child stress:{mode}", exe.display())
-}
-
-fn find_window() -> Option<isize> {
-    let class = wide("rtermWindow");
-    // SAFETY: NUL-terminated UTF-16 class name; a null window name matches any title.
-    let hwnd = unsafe { ffi::FindWindowW(class.as_ptr(), std::ptr::null()) };
-    (!hwnd.is_null()).then_some(hwnd as isize)
 }
 
 fn feed_to(hwnd: isize, tab: usize, bytes: &[u8]) {
