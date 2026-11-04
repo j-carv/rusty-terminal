@@ -25,6 +25,8 @@ pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
 pub const CREATE_UNICODE_ENVIRONMENT: u32 = 0x0000_0400;
 pub const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
 pub const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
+/// `STARTUPINFO.dwFlags`: use the `hStd*` fields (NULL means none; the console fills them in).
+pub const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
 
 pub const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
 /// `JobObjectExtendedLimitInformation` information class.

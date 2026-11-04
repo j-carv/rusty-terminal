@@ -1,15 +1,21 @@
 //! ConPTY integration tests (Windows only; under Wine via the cargo runner).
 //!
-//! Wine 9 limitation (see BLOCKED.md): a child started on a pseudo console keeps the parent's
-//! standard handles instead of getting console handles, so plain stdout/stdin of the child do
-//! not go through the PTY. The tests detect Wine (`sys::is_wine`) and, only there, make the
-//! child talk to the console explicitly (`>CON`, `<CON`), which still exercises the whole
-//! pipeline: pipes, conhost, the reader thread, the notifier, resize and shutdown. On real
-//! Windows the tests use the plain commands.
+//! The child is created with NULL standard handles (`STARTF_USESTDHANDLES`, see
+//! `src/platform/pty.rs`, "Standard handles"), so on real Windows its stdout and stdin are the
+//! pseudo console and the plain commands below go through the PTY. Before that fix the child
+//! took the standard handles of the test process, which CI redirects, and the text never reached
+//! the PTY (CI run 41726037237).
+//!
+//! Wine 9 limitation (see BLOCKED.md): it does not attach a child with NULL standard handles to
+//! the pseudo console either (the child writes to a null handle), so the tests still detect Wine
+//! (`sys::is_wine`) and, only there, make the child talk to the console explicitly (`>CON`,
+//! `<CON`). That still exercises the whole pipeline: pipes, conhost, the reader thread, the
+//! notifier, resize and shutdown. On real Windows the tests use the plain commands.
 #![cfg(windows)]
 
 use rterm::platform::pty::Pty;
 use rterm::sys;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
@@ -171,5 +177,61 @@ fn drop_with_unread_output_does_not_hang() {
         start.elapsed() < Duration::from_secs(4),
         "drop took {:?}",
         start.elapsed()
+    );
+}
+
+/// Runs only in the child process started by `child_output_stays_on_the_pty_and_off_our_stdout`
+/// (`--exact stdio_isolation_helper`, with `RUSTY_STDIO_CAPTURE` naming a file). It spawns a plain
+/// `cmd.exe /c echo marker123` (no `>CON`, so the Wine branch is not taken) and writes what the
+/// PTY returned to that file. Its own stdout is a pipe owned by the regression test.
+#[test]
+fn stdio_isolation_helper() {
+    let Some(path) = std::env::var_os("RUSTY_STDIO_CAPTURE") else {
+        return;
+    };
+    let pty = Pty::spawn("cmd.exe /c echo marker123", 80, 25).expect("spawn");
+    let text = if sys::is_wine() {
+        // Wine never routes this echo to the PTY, so only wait for the child to finish: any
+        // leak into our stdout has happened by then.
+        pty.wait_exit(TIMEOUT);
+        String::new()
+    } else {
+        read_until(&pty, "marker123").1
+    };
+    std::fs::write(path, text).expect("write the capture");
+}
+
+/// Regression test for the standard-handle inheritance bug (CI run 41726037237): the child of a
+/// PTY must write to the pseudo console, never to the standard output of the process that
+/// spawned it. The test runs this binary again as `stdio_isolation_helper`, with its stdout piped
+/// (the state of the test harness and of CI), and checks two things: the marker arrives through
+/// the PTY, and the helper's raw stdout does not contain it. Before the fix, Wine also printed the
+/// marker on the raw stdout, so the second check fails there without any Windows machine.
+#[test]
+fn child_output_stays_on_the_pty_and_off_our_stdout() {
+    let capture = std::env::temp_dir().join(format!("rterm-stdio-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&capture);
+    let out = Command::new(std::env::current_exe().expect("this test binary's path"))
+        .args(["--exact", "stdio_isolation_helper", "--test-threads=1"])
+        .env("RUSTY_STDIO_CAPTURE", &capture)
+        .stdin(Stdio::null())
+        .output()
+        .expect("run the helper");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let captured = std::fs::read_to_string(&capture).unwrap_or_default();
+    let _ = std::fs::remove_file(&capture);
+    assert!(out.status.success(), "helper failed: {stderr}");
+    assert!(
+        !stdout.contains("marker123"),
+        "the child wrote to our redirected stdout: {stdout:?}"
+    );
+    if sys::is_wine() {
+        eprintln!("NOTE: Wine detected; the PTY side of this check is skipped (see module docs)");
+        return;
+    }
+    assert!(
+        captured.contains("marker123"),
+        "marker123 not in the PTY output: {captured:?}"
     );
 }
