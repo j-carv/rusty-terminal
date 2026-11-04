@@ -21,6 +21,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 EXE="${EXE:-$ROOT/target/x86_64-pc-windows-gnu/release/rterm.exe}"
 # Argumentos do rterm.exe; milestones com janela trocam isto (RAM_ARGS) sem tocar no resto.
 RAM_ARGS="${RAM_ARGS:---measure-ram 2000}"
+# Sob Wine o cmd.exe ocioso sai no EOF do stdin: desde STARTF_USESTDHANDLES (src/platform/pty.rs; BLOCKED.md [M1])
+# o filho nao herda o stdin do Wine e a janela fecha antes da medicao. Por isso o cenario padrao mede um processo
+# que espera sem ler o stdin (ping -n 61, ~o mesmo working set: cmd 30836 KB / privado 12028 KB; ping 30644 / 11996,
+# medidos em 2026-11-04). Os limites e a regressao de 10% continuam os do cenario "--measure-ram 2000".
+RAM_CHILD=""
+if [ "$RAM_ARGS" = "--measure-ram 2000" ]; then RAM_CHILD="ping.exe -n 61 127.0.0.1"; fi
 
 ms=$(current_milestone)
 read -r ALVO_WS FALHA_WS _ _ <<<"$(ram_limit_fields "$ms")" || true
@@ -35,8 +41,10 @@ trap '[ -n "${XVFB_PID:-}" ] && kill "$XVFB_PID" 2>/dev/null || true' EXIT
 # parse "working_set_kb=N private_kb=M" de uma saida
 field() { sed -n "s/.*$1=\([0-9]*\).*/\1/p" <<<"$2"; }
 
+extra=()
+[ -z "$RAM_CHILD" ] || extra=(--cmd "$RAM_CHILD")
 # shellcheck disable=SC2086
-out=$(wine_with_open_stdin "$EXE" $RAM_ARGS | tr -d '\r' | grep working_set_kb= | tail -n1) \
+out=$(wine_with_open_stdin "$EXE" $RAM_ARGS "${extra[@]}" | tr -d '\r' | grep working_set_kb= | tail -n1) \
   || { echo "check-ram: nao foi possivel obter a medicao" >&2; exit 1; }
 ws=$(field working_set_kb "$out")
 priv=$(field private_kb "$out")

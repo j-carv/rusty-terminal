@@ -26,6 +26,17 @@
 //! [`Pty::write_input`] calls fail. Closing the pseudo console in `Drop` breaks the pipe, which
 //! frees a writer stuck on a child that never read; the wait for it is bounded
 //! ([`WRITER_JOIN_TIMEOUT`]) and a writer that does not come back is left behind with its handle.
+//!
+//! # Standard handles
+//!
+//! The child is created with `bInheritHandles = FALSE` and `STARTF_USESTDHANDLES` with NULL
+//! `hStd*`. Without that flag the child takes this process's standard handles, and then its
+//! output never reaches the pseudo console whenever we are started with redirected stdio (the
+//! test harness, CI, `rterm --headless` under a pipe): the text goes to the redirected stdout
+//! instead. The NULL handles are what a GUI-subsystem `rterm.exe` (no standard handles) already
+//! passes, and that case is the one that works, so the child is always set up that way.
+//! The pipe ends handed to `CreatePseudoConsole` are non-inheritable (`CreatePipe` with no
+//! attributes), and each one is closed here right after the child is created.
 
 use crate::core::chan::{self as mpsc, Receiver, RecvTimeoutError};
 use crate::sys::kernel32::{self as k32, Coord, Handle, Hpcon};
@@ -296,6 +307,11 @@ fn spawn_in_list(
     // SAFETY: all-zero is valid for these plain structs (null pointers, zero integers).
     let mut si: k32::StartupInfoExW = unsafe { std::mem::zeroed() };
     si.startup_info.cb = size_of::<k32::StartupInfoExW>() as u32;
+    // STARTF_USESTDHANDLES with all three handles NULL: the child gets NO standard handles from
+    // us, and conhost fills them with the pseudo console. Without this flag the child takes the
+    // standard handles of THIS process (we are a redirected child in tests and CI), so its
+    // output bypasses the pseudo console (see the module docs, "Standard handles").
+    si.startup_info.flags = k32::STARTF_USESTDHANDLES;
     si.attribute_list = list;
     // SAFETY: as above.
     let mut pi: k32::ProcessInformation = unsafe { std::mem::zeroed() };
@@ -304,8 +320,9 @@ fn spawn_in_list(
     // attribute list outlives the call; `pi` is a live out-structure; `cwd`, when given,
     // is a NUL-terminated UTF-16 path that outlives the call; `env`, when given, is a UTF-16
     // environment block (name=value strings, each NUL-terminated, the block ended by one more
-    // NUL) that outlives the call, flagged by CREATE_UNICODE_ENVIRONMENT. No handles are
-    // inherited. Suspended so the job assignment happens before the child runs.
+    // NUL) that outlives the call, flagged by CREATE_UNICODE_ENVIRONMENT. No handle is
+    // inherited (bInheritHandles FALSE) and the std handles are NULL (STARTF_USESTDHANDLES,
+    // see the module docs). Suspended so the job assignment happens before the child runs.
     let ok = unsafe {
         k32::CreateProcessW(
             null(),
