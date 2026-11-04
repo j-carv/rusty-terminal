@@ -135,9 +135,10 @@ fn applet_is_chosen_by_program_name() {
     let exe = d.0.join("cat.exe");
     fs::copy(BIN, &exe).unwrap();
     assert_eq!(run_raw(&exe, "hello.txt", &d.0, &[]).out, "hi\n");
-    // Upper-case name, and a hard link.
+    // Upper-case name, and a hard link. The link is made from the copy above, not from BIN: the temp dir
+    // and the build dir can be on different drives (CI: C: and D:), and a hard link cannot cross them.
     let link = d.0.join("WC.EXE");
-    fs::hard_link(BIN, &link).unwrap();
+    fs::hard_link(&exe, &link).unwrap();
     assert_eq!(
         run_raw(&link, "-l hello.txt", &d.0, &[]).out,
         "1 hello.txt\n"
