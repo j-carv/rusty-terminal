@@ -36,6 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WXS = os.path.join(ROOT, "installer", "rusty.wxs")
 BUILD_SH = os.path.join(ROOT, "scripts", "build-msi.sh")
 BUILD_PS = os.path.join(ROOT, "scripts", "build-msi.ps1")
+VERSION_PS = os.path.join(ROOT, "scripts", "msi-version.ps1")
 PKG_SH = os.path.join(ROOT, "scripts", "package-release.sh")
 PKG_PS = os.path.join(ROOT, "scripts", "package-release.ps1")
 INSTALL_PS = os.path.join(ROOT, "scripts", "install.ps1")
@@ -104,6 +105,18 @@ def skip(name, why):
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def product_version_run(ver):
+    """Roda o conversor da versao do MSI (a.b.c.d) e devolve o CompletedProcess. Linux: build-msi.sh. Windows:
+    build-msi.ps1 -ProductVersionOnly (que usa scripts/msi-version.ps1): bash, no Windows, e o launcher do WSL, que
+    sem distribuicao falha com texto em UTF-16 em vez de rodar o script."""
+    if os.name == "nt":
+        cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", BUILD_PS,
+               "-Version", ver, "-ProductVersionOnly"]
+    else:
+        cmd = ["bash", BUILD_SH, "--product-version", ver]
+    return subprocess.run(cmd, capture_output=True, text=True)
 
 
 def applet_names():
@@ -391,20 +404,20 @@ def static_checks(root, text):
     check("atalho: 'Rusty.lnk' (Name Rusty) no Menu Iniciar, como install.ps1",
           any(s.get("Name") == "Rusty" and s.get("Id") == "Sc_StartMenu" for s in shortcuts))
 
-    # Versao do MSI: tabela (pelo build-msi.sh) e constantes iguais nos dois scripts.
+    # Versao do MSI: tabela (pelo build-msi.sh no Linux; no Windows, pelo build-msi.ps1) e constantes iguais nos scripts.
     for ver, want_pv in VERSION_VECTORS:
-        out = subprocess.run(["bash", BUILD_SH, "--product-version", ver], capture_output=True, text=True)
+        out = product_version_run(ver)
         check(f"versao MSI: {ver} -> {want_pv}", out.returncode == 0 and out.stdout.strip() == want_pv,
               out.stderr.strip() or out.stdout.strip())
     for ver in VERSION_BAD:
-        out = subprocess.run(["bash", BUILD_SH, "--product-version", ver], capture_output=True, text=True)
+        out = product_version_run(ver)
         check(f"versao MSI: {ver} e recusada", out.returncode != 0)
     pvs = [tuple(int(x) for x in pv.split(".")) for _, pv in VERSION_VECTORS]
     check("versao MSI: a tabela cresce de alpha a final", pvs == sorted(pvs) and len(set(pvs)) == len(pvs))
-    sh_b, ps_b = read(BUILD_SH), read(BUILD_PS)
-    check("versao MSI: .sh e .ps1 com a mesma tabela (100+k, 200+k, .300)",
+    sh_b, ps_b, ver_ps = read(BUILD_SH), read(BUILD_PS), read(VERSION_PS)
+    check("versao MSI: .sh e msi-version.ps1 com a mesma tabela (100+k, 200+k, .300)",
           "100 + k" in sh_b and "200 + k" in sh_b and ".300" in sh_b
-          and "100 + $k" in ps_b and "200 + $k" in ps_b and '.300"' in ps_b)
+          and "100 + $k" in ver_ps and "200 + $k" in ver_ps and '.300"' in ver_ps)
 
     # build-msi.ps1: a saida do candle e do light vai para target\msi-smoke, e a pasta existe antes do WiX rodar
     # (o CI envia essa pasta como artefato quando o MSI falha).
