@@ -239,16 +239,24 @@ são do mesmo código fonte, então não divergem num build só. (4) Não testad
 ### Janelas sob Wine (Xvfb)
 - Programas com janela precisam de `$DISPLAY`: `scripts/lib.sh` tem `ensure_display` (sobe Xvfb se preciso) e `check-ram.sh`,
   `bench.sh` e `screenshot.sh` o usam. `--headless` e `--screenshot` não criam janela e funcionam sem display (GDI em memória).
-- Wine 9 repassa ao filho do pseudo console os handles padrão do pai (ver `BLOCKED.md`): sem um stdin aberto o `cmd.exe` lê EOF e sai,
-  e a janela fecha junto. Os scripts rodam o `.exe` com stdin ligado a um FIFO que nunca fecha (`wine_with_open_stdin`).
+- **Handles padrão do filho do pseudo console (2026-11-04).** O código não deixa mais o filho herdar os std handles do
+  processo que o criou: `CreateProcessW` usa `STARTF_USESTDHANDLES` com `hStd*` NULL (`src/platform/pty.rs`, seção
+  "Standard handles"). Antes disso, o filho usava os handles do pai, e isso era um bug nosso que aparecia no Windows
+  real quando o processo tinha saída redirecionada (CI, testes). Sob Wine 9 o vazamento também sumiu, mas o Wine não
+  anexa o filho aos handles NULL: a saída do `cmd` não chega ao PTY (ver `BLOCKED.md`, [M1]). Por isso os testes
+  mantêm `>CON`/`<CON` só sob Wine. Sem um stdin aberto o `cmd.exe` lê EOF e sai, e a janela fecha junto; os scripts
+  rodam o `.exe` com stdin ligado a um FIFO que nunca fecha (`wine_with_open_stdin`).
 - O `conhost` do Wine 9 trata sequências de escape como texto comum ao quebrar linhas: uma linha escrita pelo filho com mais
   bytes que colunas (contando os bytes de escape) é quebrada no meio da sequência. Os arquivos de demonstração em
   `scripts/demo/` respeitam esse limite (ver os comentários de `scripts/demo/gen.sh` e `shots.sh`). Mesmo assim o conhost do Wine
   reemite o próprio buffer e, se recebe um arquivo inteiro de uma vez (`type`), o resultado varia entre execuções: as demos
   escrevem no `CONOUT$` linha por linha com uma pausa (`scripts/demo/play.rs`).
-- **Capturas de tela (`scripts/demo/shots.sh` → `docs/screenshots/m3-*.png`).** O filho de um pseudo console só escreve no
-  terminal se receber os handles do console: `cmd.exe /k "..." <CON >CON 2>CON` (`dir.cmd`) ou `CONOUT$` direto (`play.rs`).
-  Isso existe só nas demos, nunca no código do terminal. Entrada digitada chega ao `cmd` (testado postando `WM_CHAR` na janela),
+- **Capturas de tela (`scripts/demo/shots.sh` → `docs/screenshots/m3-*.png`).** Sob Wine, o filho de um pseudo console só
+  escreve no terminal se receber os handles do console: `cmd.exe /k "..." <CON >CON 2>CON` (`dir.cmd`) ou `CONOUT$` direto
+  (`play.rs`). Isso existe só nas demos, nunca no código do terminal. No Windows real, desde 2026-11-04 o filho recebe
+  handles NULL e o conhost os preenche, então esse redirecionamento provavelmente não é mais necessário lá. Não foi
+  removido (sem Windows para provar, e as demos rodam sob Wine); se uma demo rodar limpa num Windows real, dá para
+  tirar o `<CON >CON 2>CON` dela. Entrada digitada chega ao `cmd` (testado postando `WM_CHAR` na janela),
   mas o conhost do Wine decodifica mal UTF-8 vindo do pipe de entrada (texto não ASCII digitado sai errado). Obs. do M4.7: com o
   injetor `SendInput` (`scripts/demo/keyinject.rs`) `é`, `ç` e `ã` chegaram certos ao programa de console; o problema acima não se
   reproduziu. Limitações de entrada do Wine 9 encontradas no M4.7 (ESC/teclas sem caractere somem no `ReadFile`, Ctrl+C mata o

@@ -13,9 +13,35 @@ Modelo:
 - Hipótese:
 ```
 
-## [M1] ConPTY sob Wine 9: stdio do filho e ResizePseudoConsole (limitacoes do Wine, nao bloqueiam)
-- Data: 2026-11-01
-- O que foi tentado: `Pty::spawn("cmd.exe ...")` com `CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`
+## [M1] ConPTY: stdio do filho. No Windows real era BUG NOSSO (corrigido em 2026-11-04); o Wine 9 ainda nao anexa handles padrao nulos
+- Data: 2026-11-01 (diagnostico e correcao: 2026-11-04)
+- **Atualizacao (2026-11-04), causa no Windows real:** a CI de Windows real (run `41726037237`, job `126230932643`,
+  linhas `DIAG|`) mostrou o mesmo sintoma descrito abaixo: `marker123` impresso RAW no stdout do processo de teste e
+  a grade vazia (`pty_headless`), e saida do PTY so com `?9001h ?1004h` (`pty_conpty`, `spawn_cwd`). Isso **nao** e
+  so Wine: o filho herdava os handles padrao do PAI. A `CreateProcessW` de `src/platform/pty.rs` ja tinha
+  `bInheritHandles = FALSE`, mas **sem `STARTF_USESTDHANDLES`**; sem essa flag o filho usa os std handles do processo
+  que o criou (um pipe, quando o teste ou a CI redireciona a saida), e a saida do `cmd` nunca chega ao pseudo console.
+  Confirmado sob Wine 9 (sem tolerancia): `cmd /c echo marker123` sem a flag vai para o stdout do pai; com
+  `STARTF_USESTDHANDLES` e `hStd*` NULL o vazamento some.
+  **Correcao (`src/platform/pty.rs`, `spawn_in_list`):** `STARTUPINFOEXW.dwFlags = STARTF_USESTDHANDLES` com `hStdInput`,
+  `hStdOutput` e `hStdError` NULL, `bInheritHandles = FALSE`, atributo `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`. O filho
+  nao recebe nenhum std handle de quem o criou, e o conhost preenche os tres com o pseudo console, o mesmo caminho que
+  ja funciona quando o `rterm.exe` (subsistema GUI, sem std handles) cria o shell. Os pontos de `CreatePipe` do lado do
+  PTY continuam nao herdaveis e sao fechados depois de criar o filho. Para o Wine nada muda na conclusao abaixo: ele
+  continua sem anexar o filho aos handles NULL (a saida some em vez de ir para o stdout do pai).
+  **Teste de regressao:** `tests/pty_conpty.rs::child_output_stays_on_the_pty_and_off_our_stdout` roda o proprio
+  binario com stdout em pipe e confere que o marcador nao aparece no stdout bruto; sob Wine checa isso, e no Windows
+  real tambem confere que o marcador chega pelo PTY. Sem a correcao ele falha sob Wine (verificado).
+  **Consequencia sob Wine (2026-11-04):** com handles NULL o `cmd.exe` ocioso sai no EOF do stdin, a janela de
+  `--measure-ram` fecha antes de medir e `check-ram.sh` falhava. O gate agora mede um filho que espera sem ler o stdin
+  (`ping.exe -n 61 127.0.0.1`, mesma ordem de memoria: cmd 30836/12028 KB, ping 30644/11996 KB). Outros scripts que medem
+  `cmd.exe` ocioso sob Wine (`scripts/bench.sh`, `bench-idle.sh`, `bench-startup.sh`, `check-ram-splits.sh`) continuam
+  com o cenario antigo e precisam da mesma troca antes de uma nova linha em `BENCHMARKS.md` (nao estao no gate).
+  **Status:** so a proxima CI em Windows real confirma o efeito no PTY (`cmd_c_echo_marker`, `interactive_input_roundtrip`,
+  `notifier_called_after_chunks`, `no_handle_leak_over_spawn_drop_cycles`, `spawn_cwd` x2, `pty_headless` x2).
+  Se o marcador continuar ausente no Windows real, a hipotese (NULL + `STARTF_USESTDHANDLES` faz o conhost preencher
+  os handles) esta errada: nesse caso ver `docs/WINDOWS-CHECKLIST.md`, secao "Diagnostico e correcao do ConPTY".
+- O que foi tentado (historico, Wine 9, antes de 2026-11-04): `Pty::spawn("cmd.exe ...")` com `CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`
   sob Wine 9.0. Variantes testadas para o stdio do filho: padrao (sem `STARTF_USESTDHANDLES`),
   `bInheritHandles=TRUE`, `STARTF_USESTDHANDLES` com handles NULL e com `INVALID_HANDLE_VALUE`, e
   zerar os std handles do pai durante o `CreateProcessW`.
@@ -24,9 +50,9 @@ Modelo:
      `WriteConsoleW(0000000000000000, ...)` quando o pai tem handles nulos; com stdout redirecionado,
      o banner do `cmd` sai no stdout do pai). Logo `cmd /c echo marker123` nao passa pelo PTY sob Wine.
      Escrever explicitamente no console (`echo marker123 >CON`) funciona de ponta a ponta (conhost do Wine
-     -> pipe de saida -> thread de leitura), e entrada pelo pipe chega ao conhost. No Windows real o
-     filho recebe os handles do console, entao o codigo de producao segue o fluxo documentado da
-     Microsoft, sem desvios para Wine.
+     -> pipe de saida -> thread de leitura), e entrada pelo pipe chega ao conhost. (Premissa desfeita em
+     2026-11-04: no Windows real o filho tambem herdava os handles do pai, por falta de `STARTF_USESTDHANDLES`;
+     ver a atualizacao no topo.)
   2. `ResizePseudoConsole` devolve `E_NOTIMPL` (0x80004001) no Wine 9 (stub).
 - Hipotese: lacunas do conhost/kernelbase do Wine 9 (stdio de filho de pseudo console herdado do pai;
   resize nao implementado). Os testes (`tests/pty_conpty.rs`, `tests/pty_headless.rs`) detectam Wine
@@ -298,6 +324,9 @@ Modelo:
   o pseudo console do Windows real (o M1 deixou de ser so Wine): nesse caso e BUG DE PRODUTO em `src/platform/pty.rs`. Hoje
   `spawn_in_list` zera o `STARTUPINFOEXW` e nao passa `STARTF_USESTDHANDLES`, entao em tese o filho deveria ir para o pseudo console;
   investigar com um teste que escreve `echo marker` e le o pipe de saida do `Pty` (tests/pty_headless.rs), sem o wrapper do PowerShell.
+  - Status (2026-11-04): era exatamente isso. Sem `STARTF_USESTDHANDLES` o filho herda os std handles do processo
+    que o criou (ver [M1], topo). Corrigido em `spawn_in_list`; o teste de regressao esta em `tests/pty_conpty.rs`.
+    O `Invoke-Rterm` com stdin aberto continua valendo (e o pipe de saida nao e mais vazado para o `check-ram`).
 
 ## [CI real] `cargo test` parou no primeiro binario com falha: a maior parte da suite nunca rodou no Windows real
 - Data: 2026-11-02

@@ -114,6 +114,43 @@ O job `windows-verify` agora define `VERIFY_RERUN_FAILED=1`. Com isso, no log do
 
 Procure por `DIAG|`, `FAILED TEST|` e `RERUN` no log do job. O veredito do passo não muda com a repetição.
 
+## Diagnóstico e correção do ConPTY (2026-11-04)
+
+**Evidência (CI run `41726037237`, `windows-latest`, job `verify.ps1` `126230932643`, linhas `DIAG|`):**
+
+- `pty_conpty`: 4 de 7 falharam, todas com `"marker123" not found in PTY output: "\u{1b}[?9001h\u{1b}[?1004h"` (ou
+  o título `Administrator: ...cmd.exe` e o cursor, que mostram que o conhost e o `cmd` estavam vivos, mas o texto do
+  filho não chegava ao pipe de saída). Pelas mensagens, são `cmd_c_echo_marker`, `interactive_input_roundtrip`,
+  `notifier_called_after_chunks` e `no_handle_leak_over_spawn_drop_cycles` (os que esperam `marker123`).
+- `spawn_cwd`: 2 de 2 falharam, da mesma forma (`rterm-cwd-... not in the PTY output`).
+- `pty_headless`: 2 falharam. O stdout do `rterm --headless` trazia `marker123` **cru** (o `cmd` escreveu no stdout
+  herdado do processo de teste) e a grade ficou vazia.
+
+**Causa:** nosso `CreateProcessW` (`src/platform/pty.rs`) não passava `STARTF_USESTDHANDLES`, então o filho herdava os
+std handles do processo que o criou. Com saída redirecionada (CI, testes), o texto ia para o pipe do pai e não para o
+pseudo console. Sob Wine 9 o mesmo vazamento aparece e foi confirmado (sem tolerância, `marker123` não aparece no
+stdout do pai depois da correção; ver `BLOCKED.md`, [M1]).
+
+**Correção:** `STARTUPINFOEXW.dwFlags = STARTF_USESTDHANDLES` com `hStd*` NULL, `bInheritHandles = FALSE`, atributo
+`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`. O teste de regressão `pty_conpty::child_output_stays_on_the_pty_and_off_our_stdout`
+falha sem a correção e passa com ela (verificado sob Wine).
+
+**Esperado no próximo run de Windows real (ainda não confirmado):**
+
+| Teste | Antes (run `41726037237`) | Esperado depois da correção |
+| --- | --- | --- |
+| `pty_conpty::cmd_c_echo_marker` | falhou | passa |
+| `pty_conpty::interactive_input_roundtrip` | falhou | passa |
+| `pty_conpty::notifier_called_after_chunks` | falhou | passa |
+| `pty_conpty::no_handle_leak_over_spawn_drop_cycles` | falhou | passa |
+| `pty_conpty::child_output_stays_on_the_pty_and_off_our_stdout` (novo) | não existia | passa |
+| `pty_conpty::{resize_succeeds, child_dies_when_pty_is_dropped, drop_with_unread_output_does_not_hang}` | passaram | continuam passando |
+| `spawn_cwd` (2 testes) | falharam | passam |
+| `pty_headless` (`headless_dumps_child_output_and_exits_zero`, `headless_snapshot_reflects_escape_sequences`) | falharam | passam |
+
+Se algum continuar falhando com o marcador ausente, a hipótese (NULL + `STARTF_USESTDHANDLES` faz o conhost preencher
+os handles) está errada. Nesse caso, não mexer nos testes: ver os `DIAG|` do run novo e `BLOCKED.md`, [M1].
+
 ## 0. Preparar o terminal de testes
 
 Abra o **Windows PowerShell 5.1** (não o Rusty) na raiz do repositório.
