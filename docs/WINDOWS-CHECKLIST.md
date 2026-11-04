@@ -114,6 +114,39 @@ O job `windows-verify` agora define `VERIFY_RERUN_FAILED=1`. Com isso, no log do
 
 Procure por `DIAG|`, `FAILED TEST|` e `RERUN` no log do job. O veredito do passo não muda com a repetição.
 
+## Resultados do terceiro CI em Windows real (run `41726037237`, job `126230932643`)
+
+Log do job (`DIAG|`, `FAILED TEST|`, `RERUN`); o artefato não foi baixado. Detalhes e análises: `BLOCKED.md`, entradas
+"[CI real 3]". As correções desta rodada foram feitas no container, sem Windows: só o próximo run confirma.
+
+| Item | Situação | O que mudou |
+| --- | --- | --- |
+| `utils --test windows`: `applet_is_chosen_by_program_name` | **corrigido** (a validar) | `fs::hard_link` entre C: e D: (a linha 140 é o hard link, não rename). O link agora sai da cópia na pasta temporária |
+| `msi-check` (o `.py`, chamado pelo `verify.ps1` com Python): 6 checagens de versão | **corrigido** (a validar) | `bash build-msi.sh` no Windows é o WSL. Versão do MSI pelo `build-msi.ps1` no Windows; tabela única em `scripts\msi-version.ps1` |
+| `msi-check.ps1` (sem Python) | **corrigido** (a validar) | já não chamava bash no main; agora usa `msi-version.ps1`. Nenhuma checagem chama bash, wsl ou sh |
+| `fallback_render`: `column 0` (lote x um a um) | **ajustado** (a validar) | comparação dos traços (caixa e até 10 % de diferença), não de pixel; sem bug de posição no código |
+| `fallback_render`: `dpi 96: col 2` (sem lista) | **ajustado** (a validar) | premissa de fonte: a cadeia embutida desenha ❯ e ✓ no Windows; o caso "sem lista" usa U+0378/U+0379 |
+| `fallback_render`: `inverse glyph is drawn in the background colour` | **ajustado** (a validar) | pixel mais perto do fundo que do texto, na metade do caminho; não cobertura total |
+| `search`: `a_selection_and_the_caret_follow_the_text` (`picked = 0`) | **ajustado** (a validar) | conta na linha de baixo da seleção (abaixo da linha de base) |
+| `render`: `a_wide_character_under_a_match_is_tinted_whole` | **aberto, não relaxado** | mesmo retângulo de preenchimento; suspeita de GDI na borda direita. A asserção agora imprime a última coluna e a linha de baixo do espaçador |
+| `tests/window.rs`: `reset the clipboard` (`Access denied`) | **retry de 2 s** (a validar) | `OpenClipboard` tenta de novo com backoff; se falhar, o teste falha com a causa (não pula) |
+| `tests/window.rs`: esperas por log (`SetTimer id=1 ms=530`) | **aberto (análise)** | o `SetTimer` prova que a janela ganhou foco. Causas prováveis: a saída do filho (ConPTY, outro agente) e a janela errada (`FindWindowW` pega a primeira janela da classe, inclusive de filho órfão de um teste que falhou) |
+| `mods_window` (`:245`, notificação de título) | **aberto (análise)** | mesma hipótese da janela errada: `WM_COPYDATA` pode ir para outro processo |
+
+### Como medir no próximo run (sem nova rodada de análise)
+
+- `cargo test -p rterm --lib a_wide_character_under_a_match_is_tinted_whole -- --nocapture`: a mensagem da falha traz a
+  última coluna e a linha de baixo do espaçador.
+- `cargo test --test fallback_render -- --nocapture`: `column N: K of M pixels differ` quando o lote e o isolado
+  diferem em pixel (diagnóstico; o teste passa se os traços batem).
+- Em `tests/window.rs`, comparar o PID da janela achada por `find_window` com o do filho (hipótese de janela errada).
+
+### O que ainda falta provar no Windows real
+
+- Clipboard e entrada da janela: depende da saída do filho chegar ao grid (ConPTY, `src/platform/pty.rs`, outro agente).
+- Instalador: rodar `.\verify.ps1` com Python e sem Python, e ver `msi-check: N PASS, 0 FAIL` e as checagens de versão
+  sem `bash` no log. O `msi-version.ps1` ainda não rodou em um PowerShell de verdade.
+
 ## 0. Preparar o terminal de testes
 
 Abra o **Windows PowerShell 5.1** (não o Rusty) na raiz do repositório.

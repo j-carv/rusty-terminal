@@ -338,3 +338,123 @@ Modelo:
   voltar, anexar captura da tela inteira, a escala, o tamanho da janela e se ela estava maximizada ou fora da tela.
   Se for (a), a correção é limitar a janela à área de trabalho na criação e no `WM_DPICHANGED`; não foi feita aqui
   porque não há prova de que seja a causa.
+
+## [CI real 3] Terceiro CI em Windows real (run `41726037237`, job `126230932643`): o que mudou e o que segue aberto
+- Data: 2026-11-04. Log: `DIAG|` / `FAILED TEST|` / `RERUN` do job (o artefato não foi baixado; só o log do job).
+- Status por item (detalhe nas seções abaixo):
+  1. `utils --test windows` (`applet_is_chosen_by_program_name`): **corrigido** (teste; asserção igual).
+  2. Instalador (`msi-check`): **corrigido** (o script que falhava era `msi-check.py`, chamado pelo `verify.ps1`
+     quando há Python; `msi-check.ps1` já não chamava `bash` no main). Versão do MSI nativa no Windows.
+  3. `fallback_render` (3 testes) e os 2 testes de pixel exato de `src/`: **corrigidos** o que era premissa de
+     teste (fonte, ClearType, cadeia embutida); **um** caso (`a_wide_character_under_a_match_is_tinted_whole`) segue
+     aberto e NÃO foi relaxado. Batch x one-by-one: sem bug de deslocamento no código (ver abaixo).
+  4. `tests/window.rs` clipboard: **retry com backoff** (2 s) e falha com mensagem clara. A causa do `SetTimer` como
+     "último log" **não** é foco: ver a análise abaixo.
+  5. `mods_window` (`tests/mods_window.rs:245`): **só análise**.
+  6. Registro: `docs/WINDOWS-CHECKLIST.md` (terceiro CI), `PROGRESS.md`.
+
+### [CI real 3] 1. `applet_is_chosen_by_program_name`: não era rename; era `fs::hard_link` entre unidades
+- O erro está em `utils/tests/windows.rs:140:31`: é `fs::hard_link(BIN, &link).unwrap()` (o pedido falava de rename; a
+  linha 140 é o hard link). `BIN` fica na pasta de build (D:) e a pasta temporária na do sistema (C:): hard link não
+  cruza unidades (`ERROR_NOT_SAME_DEVICE`, 17).
+- Correção: o hard link sai da cópia `cat.exe` que o próprio teste já cria na pasta temporária (`fs::hard_link(&exe, &link)`).
+  A asserção (`WC.EXE` -> applet `wc`) não mudou. Sob Wine: `utils --test windows` 17 passam.
+
+### [CI real 3] 2. `msi-check`: onde estava o `bash`
+- O log `64 PASS, 6 FAIL, 1 SKIP` tem o formato de `scripts/msi-check.py` (não do `.ps1`). `verify.ps1` roda o `.py`
+  quando há Python (no runner há). As 6 checagens de versão chamavam `bash scripts/build-msi.sh --product-version`;
+  no Windows `bash` é o launcher do WSL, sem distribuição, e falha. O `.ps1` do main já chamava `build-msi.ps1` nativo.
+  (O registro do CI anterior chamou essa linha de "msi-check (PowerShell)": o nome estava errado.)
+- Correção: `scripts/msi-version.ps1` (nova): a função `Get-MsiProductVersion`, a tabela única do lado PowerShell.
+  `build-msi.ps1` faz dot-source dela (mesma tabela, mesma mensagem de erro). `msi-check.ps1` checa os vetores e as
+  versões recusadas pela função e, de novo, pelo `build-msi.ps1 -ProductVersionOnly`; nenhuma checagem chama bash, wsl ou sh.
+  `msi-check.py`: no Linux o caminho é o mesmo (`bash build-msi.sh --product-version`); no Windows (`os.name == "nt"`)
+  roda `powershell -File build-msi.ps1 -Version <v> -ProductVersionOnly`. A checagem "tabela igual nos dois scripts"
+  lê `msi-version.ps1` (a tabela saiu do `build-msi.ps1`).
+- Verificado: `python3 -I scripts/msi-check.py` (Linux, com wixl) 95 PASS; `scripts/check-ps1-parity.sh` ok (290).
+  NÃO verificado: nenhum PowerShell neste container (`pwsh` ausente). Os `.ps1` novos só foram lintados pelo
+  check-ps1-parity. Confirmar no próximo run do `windows-verify`.
+
+### [CI real 3] 3. `fallback_render` e os pixels exatos: o que era premissa e o que segue aberto
+- **`missing_glyphs_come_from_the_fallback_list_not_the_primary_box` (`:172`, `dpi 96: col 2`)**: premissa de fonte.
+  Sem lista, `Fallback::choose` usa a cadeia EMBUTIDA do produto (`core/fallback.rs`, `builtin_chain`), que no Windows
+  tem Segoe UI Symbol: ela desenha U+276F e U+2713 mesmo sem lista. Isso é comportamento de produto, não bug. O caso
+  "sem lista" agora usa U+0378/U+0379 (não atribuídos: nenhuma fonte tem). O caso "com lista" não mudou.
+- **`a_batch_of_cells_draws_like_the_cells_one_by_one` (`:236`, `column 0`)**: leitura do código, sem bug de posição:
+  em `paint_fallback`, a origem do glifo `k` é `x + col_k*cw + offset_k` tanto no lote quanto sozinho (o `dx` do
+  glifo anterior recebe `offset_k+1 - offset_k`, e `col_k+1 - col_k == cells_k`; conferido à mão para dois glifos e
+  para um par substituto). O `ETO_CLIPPED` usa o retângulo do lote, que é mais largo que o da célula sozinha: a
+  franja de ClearType na borda da célula pode diferir, e o glifo não. A comparação agora é dos traços (pixels mais da
+  metade do caminho do fundo até o texto): mesma caixa (bounding box) e até 10 % dos traços diferentes. Um deslocamento de
+  1 px muda a caixa. Se o Windows ainda falhar aqui, a diferença é de posição: é BUG REAL; o teste imprime, com
+  `--nocapture`, quantos pixels diferem no total.
+- **`style_inverse_and_the_block_cursor_apply_to_fallback_glyphs` (`:291`)**: `any(p == bg)` exigia um pixel com
+  cobertura total, que um traço fino de ClearType pode não ter. Agora: algum pixel mais perto do fundo do que do
+  texto na metade do caminho (`nearer`). O mesmo no cursor de bloco. Ainda não alcançado no Windows: a asserção de
+  borda `4*cw-1` do cursor (linha ~316), que vem depois.
+- **`search::...a_selection_and_the_caret_follow_the_text` (`search.rs:394`, `picked == 0`)**: aplicada a proposta
+  deste bloco: a contagem agora é na linha de baixo do retângulo de seleção (`top + text_h - 1`, abaixo da linha de
+  base de "hello", sem descendentes; nenhum traço chega lá). O intervalo `x2..x4` e `picked > 2` não mudaram. O caret
+  continua na linha do meio.
+- **`mark_tests::a_wide_character_under_a_match_is_tinted_whole` (`render.rs:1621`)**: NÃO relaxado. Leitura do código:
+  o run `[col1, col3)` é preenchido por `fill` (ETO_OPAQUE) e por `paint_fallback` (ETO_OPAQUE|ETO_CLIPPED) no MESMO
+  retângulo. O pixel `(3cw-1, ch-1)` (canto que o teste lê) e o `(2cw-1, ch-1)` (que passa no Windows) estão nesse
+  retângulo. Logo, a evidência (só a última coluna do run fica com o fundo) aponta para o GDI: ETO_OPAQUE não pinta a
+  coluna da borda direita, ou algo a sobrepõe. Se for isso, é **BUG REAL DE PRODUTO**: uma faixa de 1 px com a cor de
+  fundo na borda direita de cada run destacado (seleção e marca). Não é fonte nem AA, e afrouxar o teste esconderia o
+  defeito. A mensagem da asserção agora imprime a última coluna do espaçador (de cima para baixo) e a linha de baixo
+  (da esquerda para a direita): é a medição que faltava. Próximo passo: `cargo test -p rterm --lib
+  a_wide_character_under_a_match_is_tinted_whole -- --nocapture` no Windows real; se a coluna `3cw-1` é a única com o
+  fundo, o defeito é esse; se a faixa é a célula inteira, é outro caminho (ver a análise acima).
+
+### [CI real 3] 4. `tests/window.rs`: clipboard e "último log" `SetTimer id=1 ms=530`
+- **Clipboard (`:525`, `reset the clipboard`, `Access denied`)**: `OpenClipboard` devolve `ERROR_ACCESS_DENIED` quando
+  outro processo tem o clipboard aberto. Os testes da janela já são serializados pelo `ONE_WINDOW_AT_A_TIME` (os 17
+  testes que abrem janela pegam o lock; conferido em `tests/window.rs`), então não é concorrência dentro do binário.
+  Quem segura é outro processo: o próprio `rterm` (um clique direito copia e abre o clipboard) ou um gerenciador. Por
+  isso `set_clipboard` (novo) tenta de novo com backoff (10 ms dobrando, até 200 ms) por até 2 s; se ainda falhar, o
+  teste falha com "OpenClipboard failed for 2 s ... The test is not skipped". Os 4 `set_text` do arquivo passam por ele.
+  `tests/shell_ui.rs:316` tem o mesmo padrão (`expect`), fora do escopo desta rodada.
+- **O `SetTimer id=1 ms=530` NÃO prova que a janela não tem foco.** Esse log sai em `update_blink_timer`, que só arma o
+  timer de piscada com `self.focused` (`WM_SETFOCUS`, `src/platform/window.rs`). A linha no stderr prova que a janela
+  RECEBEU foco no runner. O que o stderr de um build de depuração traz são só `SetTimer`/`KillTimer` (e `rterm: input`
+  e `latency` só com `RTERM_INPUT_LOG`/`RTERM_LATENCY_LOG`). Então "último log = SetTimer" quer dizer só que nada mais
+  foi logado, não que a entrada não chegou.
+- Quais esperas faltam, e o que cada uma depende:
+  - Os testes de clipboard (duplo/triplo clique, arrastar, colar, OSC 52) esperam um texto que o CHILD escreve
+    (`echo MARKERWORD>CON`) e que o `rterm` põe no grid antes de o clique selecionar. Se a saída do filho não chega ao
+    grid, nenhum clique copia. Isso é o bug de herança de handles do ConPTY (BLOCKED "[M1]" e o trabalho do outro agente
+    em `src/platform/pty.rs`): a causa provável, não o foco.
+  - Os de entrada (`mode_9001...`, `latency_log...`) esperam linhas `rterm: input` que saem quando a tecla vira bytes
+    para o PTY. Mensagens postadas com `PostMessageW` vão para o `WndProc` sem precisar de foco; então, pelo código, a
+    entrada não depende do foco. Não dá para separar, sem log no WndProc, entrada que não chega de entrada que não gera
+    bytes (WM_KEYDOWN sem WM_CHAR, e `TranslateMessage` usa o estado do teclado da thread do runner).
+- **Hipótese que segue (não confirmada, sem correção aplicada): janela errada.** `find_window()` usa `FindWindowW` com
+  a classe `rtermWindow` e nome nulo: devolve a PRIMEIRA janela da classe no desktop, de qualquer processo. Um teste que
+  falha por `expect` (ex.: o do clipboard, `:525`) sai SEM matar o filho (`Child` não tem `Drop` que mate; só
+  `give_up` mata), e o `rterm` do filho segue vivo até o fim do `--measure-ram` (40 s nos testes de clipboard). Os
+  testes seguintes podem então postar mensagens na janela desse filho órfão, e o filho do próprio teste nunca recebe
+  nada. Isso explica "espera linhas que não chegam" sem ter de culpar o foco. Teste que separa: no `find_window`,
+  logar `GetWindowThreadProcessId` da janela achada e comparar com `child.id()`; e ver se a janela de cada teste bate com
+  o PID do filho. Correção provável (NÃO aplicada, sem a medição): achar a janela pelo PID do filho e matar o filho num
+  `Drop` de guarda.
+- Próximo passo: em Windows real, medir o PID da janela achada por `find_window` contra o do filho, e a cor da
+  primeira célula do grid depois do `echo` (para o item do ConPTY).
+
+### [CI real 3] 5. `mods_window::enabled_mods_see_events_make_requests_and_a_denied_request_is_refused` (`:245`): só análise
+- A linha 245 é a asserção da notificação `rterm: mods: probe: notify probe: title hello title`. As asserções antes dela
+  (`engine loaded`, `enabled probe, denied`, e `send_text pane=` ao menos duas vezes) PASSARAM no runner. Então o
+  engine carrega e os pedidos de `pane_opened` são executados, no mesmo processo do teste.
+- A notificação vem de outro caminho: o teste manda `\x1b]0;hello title\x07` com `WM_COPYDATA` (`feed_active_tab`, que
+  exige `RTERM_FEED=1`), o `after_output` põe o `title_changed`, `mods_title` dispara o evento, e o mod chama
+  `rusty.notify`. Esse caminho depende de a mensagem `WM_COPYDATA` chegar à janela DESTE processo.
+- Hipótese forte, consistente com o log: `wait_for_window()` usa o mesmo `find_window()` (primeira janela da classe, de
+  qualquer processo, ver item 4). Se a janela achada é de outro processo, os `send_text` (que vêm de `pane_opened`, sem
+  feed) saem deste processo, mas o `WM_COPYDATA` vai para o outro. Mesmo mecanismo do item 4. Teste que separa: logar o
+  PID da janela de `wait_for_window` contra `child.id()`.
+- Nenhum código alterado. Mesma correção sugerida no item 4 (achar a janela pelo PID do filho).
+
+### [CI real 3] O que não foi possível medir neste container
+- Nenhum Windows, nenhum PowerShell (`pwsh`), nenhum log do artefato. Tudo acima é leitura de código, mais o Wine 9
+  (Xvfb). Sob Wine: `fallback_render` 7 passam; `utils --test windows` 17 passam; `platform::render` (lib) 33 passam;
+  `window` e `mods_window` compilam (não rodados aqui: exigem o display e os processos de janela).

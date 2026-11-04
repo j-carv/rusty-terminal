@@ -1313,3 +1313,21 @@ que não foi reproduzido em `BLOCKED.md` ("[UI.2] Modal ... no Windows real").
 - **Limite do Wine.** `ShowWindow(SW_MAXIMIZE)` sob Xvfb sem gerenciador não redimensiona a janela X; a maximização real
   só se confere no Windows real (W-6.14).
 - **Tamanho.** `rterm.exe` (release, x86_64-pc-windows-gnu) inalterado em bytes (984 576 antes e depois): alinhamento de 512 B.
+
+## Terceiro CI em Windows real (run `41726037237`, 2026-11-04)
+
+Registro completo: `docs/WINDOWS-CHECKLIST.md` ("Resultados do terceiro CI") e `BLOCKED.md` ("[CI real 3]").
+
+- **Corrigido (a validar no próximo run).** `utils/tests/windows.rs`: hard link entre unidades (o teste linkava de D:
+  para C:). `scripts/msi-check.py` (o que falhava no runner): versão do MSI no Windows pelo `build-msi.ps1`, não pelo
+  `bash` (WSL). Tabela única da versão em `scripts/msi-version.ps1`, usada por `build-msi.ps1` e `msi-check.ps1`.
+- **Premissas de teste ajustadas, sem relaxar a intenção.** `tests/fallback_render.rs`: a comparação de glifo é dos
+  traços (caixa e até 10 % de diferença), o "sem lista" usa caracteres não atribuídos (a cadeia embutida é do produto),
+  e a cor de "glifo no fundo" é "pixel mais perto do fundo". `search.rs`: a seleção é contada na linha de baixo.
+  Sob Wine: 7 + 33 (lib `platform::render`) + 17 (`utils --test windows`) passam.
+- **Retry.** `tests/window.rs`: `set_clipboard` tenta `OpenClipboard` com backoff por 2 s e então falha com a causa.
+- **Aberto, não relaxado.** `mark_tests::a_wide_character_under_a_match_is_tinted_whole`: suspeita de o GDI não pintar a
+  borda direita de um `ETO_OPAQUE` (defeito de produto, 1 px por run destacado). A falha agora imprime a medição.
+- **Análise.** As esperas de log de `tests/window.rs` e `tests/mods_window.rs:245` apontam para `find_window()` (primeira
+  janela da classe `rtermWindow`, de qualquer processo; filho órfão de teste que falhou) e para a saída do filho (ConPTY).
+  Nada corrigido: falta a medição do PID da janela (BLOCKED "[CI real 3]", itens 4 e 5).
