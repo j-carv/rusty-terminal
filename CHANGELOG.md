@@ -56,6 +56,12 @@ cada entrada fica na seção do release que a publica.
 
 ### Corrigido
 
+- **Prompt do Rusty repetindo sozinho sem parar** (relato do usuário, Windows real): o `rusty-init.ps1` passava o
+  status do último comando como terceiro argumento do `ReadLine` do PSReadLine. Em versões do PSReadLine sem essa
+  assinatura, o PowerShell convertia o booleano num `CancellationToken` já cancelado, a leitura voltava na hora com
+  uma linha vazia e o prompt era impresso de novo, para sempre. Agora a assinatura com o status é procurada pelos
+  tipos e, se não existir, a leitura usa a de dois argumentos.
+
 - Abrir e fechar as configurações (`Ctrl+,`) deixava o texto do terminal desenhado fora do lugar, deslocado para baixo e
   para a direita (relato do usuário, Windows real). O modal apontava o renderizador para o seu painel e, numa janela de
   um painel só, nada o devolvia ao painel do shell. É o "deslocado" que não tinha sido reproduzido na alpha.2: o teste

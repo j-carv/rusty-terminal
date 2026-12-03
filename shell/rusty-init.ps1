@@ -44,6 +44,7 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
         Z             = ($env:RUSTY_NO_Z -ne '1')
         Debug         = ($env:RUSTY_PROMPT_DEBUG -eq '1')
         Failed        = $false
+        ReadLineStatus = $false
         ShellDir      = $__rustyShellDir
         CanTransient  = $false
     }
@@ -167,13 +168,19 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
     # ---- OSC 133;C: written when Enter is pressed, before the command output ---------------------
 
     if (($env:RUSTY_NO_MARKS -ne '1') -and ($env:RUSTY_NO_PSREADLINE -ne '1') -and ('Microsoft.PowerShell.PSConsoleReadLine' -as [type])) {
+        # ReadLine takes the status of the last command only from PSReadLine 2.2 on. Asking for that overload by
+        # its types matters: PSReadLine 2.1 has ReadLine(runspace, engine, CancellationToken) instead, and
+        # PowerShell turns a boolean third argument into CancellationToken(canceled = $true), a read that
+        # returns at once with an empty line, so the prompt would repeat forever on its own.
+        $withStatus = [type[]]@([System.Management.Automation.Runspaces.Runspace], [System.Management.Automation.EngineIntrinsics], [System.Nullable[bool]])
+        $global:__RustyState.ReadLineStatus = ($null -ne [Microsoft.PowerShell.PSConsoleReadLine].GetMethod('ReadLine', $withStatus))
         function global:PSConsoleHostReadLine {
             $lastOk = $?
             Set-StrictMode -Version 2.0
             $line = $null
-            try {
-                $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext, $lastOk)
-            } catch [System.Management.Automation.MethodException] {
+            if ($global:__RustyState.ReadLineStatus) {
+                $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext, [System.Nullable[bool]]$lastOk)
+            } else {
                 $line = [Microsoft.PowerShell.PSConsoleReadLine]::ReadLine($Host.Runspace, $ExecutionContext)
             }
             [Console]::Write((__Rusty_Osc '133;C'))

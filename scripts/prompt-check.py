@@ -167,6 +167,12 @@ def check_config_integration(text):
         problems.append("the function rconfig is missing")
     elif "rusty-config" not in code:
         problems.append("rconfig does not run rusty-config")
+    # A boolean third argument to ReadLine becomes CancellationToken(canceled = true) on PSReadLine 2.1: the
+    # read returns at once and the prompt repeats forever. The status overload is asked for by its types.
+    if re.search(r"ReadLine\([^()]*,\s*\$lastOk\s*\)", code):
+        problems.append("ReadLine gets a bare $lastOk: PSReadLine 2.1 reads it as a cancelled token (cast it to [Nullable[bool]] behind a GetMethod check)")
+    if "GetMethod('ReadLine'" not in code:
+        problems.append("the ReadLine overload with the last status is not looked up by its parameter types")
     handler = re.search(r"Set-PSReadLineKeyHandler\s+-Chord\s+Enter\b.*?AcceptLine\(\)", code, flags=re.S)
     if not handler:
         problems.append("the PSReadLine Enter handler is missing")
