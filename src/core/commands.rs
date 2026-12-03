@@ -60,9 +60,15 @@ pub struct Row {
     pub command: Command,
 }
 
-/// The rows for a place with these tabs (their titles; `active` is the one in front) and
-/// profiles. The other tabs come first, then the profiles, then the actions.
-pub fn rows(tabs: &[String], active: usize, profiles: &[String], keys: &KeyMap) -> Vec<Row> {
+/// The rows for a place with these tabs (their titles; `active` is the one in front), the
+/// profiles of the "+" menu and the `extras` found besides them (shells, `ssh` hosts). The
+/// other tabs come first, then what can be opened, then the actions.
+pub fn rows(
+    tabs: &[String],
+    active: usize,
+    (profiles, extras): (&[String], &[String]),
+    keys: &KeyMap,
+) -> Vec<Row> {
     let mut out = Vec::new();
     for (i, title) in tabs.iter().enumerate().filter(|(i, _)| *i != active) {
         let n = (i + 1).min(255) as u8;
@@ -80,6 +86,14 @@ pub fn rows(tabs: &[String], active: usize, profiles: &[String], keys: &KeyMap) 
             text: name.clone(),
             key: numbered_key(n, Action::NewTabProfile(n), keys),
             command: Command::Profile(n),
+        });
+    }
+    for (i, name) in extras.iter().enumerate() {
+        out.push(Row {
+            group: GROUP_PROFILE,
+            text: name.clone(),
+            key: String::new(),
+            command: Command::Launch(i),
         });
     }
     for name in ACTIONS {
@@ -158,26 +172,34 @@ mod tests {
     #[test]
     fn the_other_tabs_come_first_then_the_profiles_then_the_actions() {
         let keys = Config::default().keys;
-        let list = rows(&names(&["a", "b", "c"]), 1, &names(&["pwsh"]), &keys);
-        let head: Vec<(&str, &str)> = list[..4].iter().map(|r| (r.group, &r.text[..])).collect();
+        let list = rows(
+            &names(&["a", "b", "c"]),
+            1,
+            (&names(&["pwsh"]), &names(&["ssh vps"])),
+            &keys,
+        );
+        let head: Vec<(&str, &str)> = list[..5].iter().map(|r| (r.group, &r.text[..])).collect();
         assert_eq!(
             head,
             [
                 (GROUP_TAB, "a"),
                 (GROUP_TAB, "c"),
                 (GROUP_PROFILE, "pwsh"),
+                (GROUP_PROFILE, "ssh vps"),
                 (GROUP_ACTION, "new_tab")
             ]
         );
         assert_eq!(list[1].command, Command::SelectTab(2));
         assert_eq!(list[2].command, Command::Profile(1));
-        assert_eq!(list.len(), 3 + ACTIONS.len());
+        assert_eq!(list[3].command, Command::Launch(0));
+        assert_eq!(list[3].key, "", "only the numbered profiles have a key");
+        assert_eq!(list.len(), 4 + ACTIONS.len());
     }
 
     #[test]
     fn a_row_carries_the_key_bound_to_it() {
         let keys = Config::default().keys;
-        let list = rows(&[], 0, &[], &keys);
+        let list = rows(&[], 0, (&[], &[]), &keys);
         let key = |name: &str| list.iter().find(|r| r.text == name).unwrap().key.clone();
         assert_eq!(key("copy"), "Ctrl+Shift+C");
         assert_eq!(key("close_tab"), "", "not bound by default");
@@ -186,7 +208,7 @@ mod tests {
     #[test]
     fn the_text_goes_and_comes_back_with_tabs_and_line_ends_made_spaces() {
         let keys = Config::default().keys;
-        let list = rows(&names(&["x", "odd\ttitle\n"]), 0, &[], &keys);
+        let list = rows(&names(&["x", "odd\ttitle\n"]), 0, (&[], &[]), &keys);
         let (light, back) = decode(&encode(&list, true));
         assert!(light);
         assert_eq!(back.len(), list.len());

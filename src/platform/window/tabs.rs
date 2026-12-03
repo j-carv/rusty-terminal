@@ -24,7 +24,7 @@
 use super::scrollbar::ScrollbarState;
 use super::{default_cursor_sequence, frame, Outcome, State, FEED_BUDGET, FEED_SLICE, WM_PTY};
 use crate::core::chrome::{scroll_to_reveal, Hit, StripLayout, TabView};
-use crate::core::config::Config;
+use crate::core::config::{Colors, Config};
 use crate::core::input;
 use crate::core::mods::events::{Event, PaneRef};
 use crate::core::selection::Selection;
@@ -72,6 +72,9 @@ pub(super) struct TabInfo {
     pub icon: Option<String>,
     /// How the tab's first pane started: a split starts its new pane the same way.
     pub launch: Launch,
+    /// The colours the tab wears while it is in front (its profile's `theme`); `None` is the
+    /// window's.
+    pub colors: Option<Colors>,
 }
 
 impl TabInfo {
@@ -83,6 +86,7 @@ impl TabInfo {
             failed: false,
             icon,
             launch,
+            colors: None,
         }
     }
 }
@@ -420,10 +424,42 @@ impl State {
         let Some(entry) = usize::from(n).checked_sub(1).and_then(|i| entries.get(i)) else {
             return;
         };
+        self.open_entry_tab(&entry.clone());
+    }
+
+    /// A new tab that starts `entry` (a profile, or one of the palette's extra entries) and
+    /// wears its colours.
+    pub(super) fn open_entry_tab(&mut self, entry: &Entry) {
         let spec = self.plan_tab(Some(entry));
         if let Err(e) = self.open_tab(&spec, true) {
             eprintln!("rterm: cannot open a tab: {e}");
+            return;
         }
+        let key = self.tabs.active().map(|t| t.id());
+        if let Some(info) = key.and_then(|k| self.info.get_mut(&k)) {
+            info.colors = entry.colors.clone();
+        }
+        self.apply_tab_theme();
+    }
+
+    /// Dresses the window in the active tab's colours, or back in the config's when the tab
+    /// has none of its own. Nothing happens while no tab ever had its own.
+    pub(super) fn apply_tab_theme(&mut self) {
+        let key = self.tabs.active().map(|t| t.id());
+        let own = key
+            .and_then(|k| self.info.get(&k))
+            .and_then(|info| info.colors.clone());
+        if own.is_none() && !self.tab_themed {
+            return;
+        }
+        self.tab_themed = own.is_some();
+        let colors = own.unwrap_or_else(|| self.config.colors.clone());
+        if cfg!(debug_assertions) {
+            eprintln!("rterm: tab theme: {}", colors.theme);
+        }
+        self.renderer.set_palette_colors(&colors);
+        frame::apply_dwm(&self.dwm, self.hwnd, &colors);
+        self.repaint_all();
     }
 
     // ----- switching -----
@@ -479,6 +515,7 @@ impl State {
         self.force_paint = false;
         self.session.term.grid.title_changed = false;
         self.enter_pane_view(true);
+        self.apply_tab_theme();
         self.reveal_active_tab();
         self.apply_window_title();
         self.invalidate_strip();

@@ -51,7 +51,11 @@ impl Window {
         let config = std::env::temp_dir().join(format!("rterm-tabs-{}.conf", std::process::id()));
         std::fs::write(
             &config,
-            format!("[shell]\nprogram = \"{LONG}\"\n[profile.Waiter]\ncommand = \"{LONG}\"\n"),
+            format!(
+                "[shell]\nprogram = \"{LONG}\"\n[profile.Waiter]\ncommand = \"{LONG}\"\n\
+                 [profile.Classic]\ncommand = \"{LONG}\"\ntheme = campbell\n\
+                 [keys]\nf6 = new_tab_profile_2\n"
+            ),
         )
         .expect("write the config");
         let mut cmd = Command::new(EXE);
@@ -321,6 +325,49 @@ fn a_right_click_on_a_tab_opens_its_themed_menu_and_close_other_tabs_leaves_it_a
     }
     w.expect("menu command CloseOtherTabs(1)");
     w.expect("tab closed: count=1 active=0");
+    let status = w.close_and_wait();
+    assert!(status.success(), "status: {status:?}");
+}
+
+/// A profile with a `theme` dresses the window in it while its tab is in front, and the
+/// window's own colours come back with the other tabs.
+#[test]
+fn a_tab_of_a_profile_with_a_theme_wears_it_only_while_it_is_in_front() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    const VK_F6: usize = 0x75;
+    let mut w = Window::start(LONG, &[]);
+    let body = |w: &Window| {
+        std::thread::sleep(Duration::from_millis(400));
+        // SAFETY: valid window handle; the DC is released at once and only read.
+        unsafe {
+            let dc = user32::GetDC(w.hwnd);
+            let px = rterm::sys::gdi32::GetPixel(dc, w.client_width() - 40, 300);
+            user32::ReleaseDC(w.hwnd, dc);
+            (px & 0xFF, px >> 8 & 0xFF, px >> 16 & 0xFF)
+        }
+    };
+    assert_eq!(
+        body(&w),
+        (0x16, 0x18, 0x1D),
+        "the default theme's background"
+    );
+    // SAFETY: valid window handle; posting plain key messages.
+    unsafe {
+        user32::PostMessageW(w.hwnd, user32::WM_KEYDOWN, VK_F6, 1);
+        user32::PostMessageW(w.hwnd, user32::WM_KEYUP, VK_F6, 1 | 3 << 30);
+    }
+    w.expect("tab opened: count=2 active=1");
+    w.expect("rterm: tab theme: campbell");
+    assert_eq!(body(&w), (0x0C, 0x0C, 0x0C), "campbell's background");
+    let strip = w.strip(2, 1);
+    w.click(Button::Left, centre(strip.tabs[0].rect));
+    w.expect("rterm: tab theme: rusty-dark");
+    assert_eq!(body(&w), (0x16, 0x18, 0x1D));
     let status = w.close_and_wait();
     assert!(status.success(), "status: {status:?}");
 }

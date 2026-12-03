@@ -198,6 +198,12 @@ impl State {
                 self.open_profile_tab(n);
                 updated
             }
+            Command::Launch(index) => {
+                if let Some(entry) = self.launchers.get(index).cloned() {
+                    self.open_entry_tab(&entry);
+                }
+                updated
+            }
             Command::SelectTab(index) => {
                 self.switch_to(index);
                 updated

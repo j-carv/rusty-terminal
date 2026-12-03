@@ -98,6 +98,9 @@ impl State {
         } else {
             self.repaint_all();
         }
+        // A tab with a theme of its own keeps it over the new config's colours.
+        self.tab_themed |= self.config.profiles.iter().any(|p| p.colors.is_some());
+        self.apply_tab_theme();
         self.mark_cursor_rows();
         // The body behind the settings panel is drawn again with the new settings.
         self.modal_refresh();
@@ -109,7 +112,7 @@ impl State {
 
     /// Draws every pane and the strip again, with the same layout (only colours or the cursor
     /// changed).
-    fn repaint_all(&mut self) {
+    pub(super) fn repaint_all(&mut self) {
         self.panes_dirty = true;
         self.for_each_session(|session| session.term.grid.mark_all_dirty());
         self.invalidate_strip();

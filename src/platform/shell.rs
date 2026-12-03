@@ -13,7 +13,7 @@
 //! Everything here is a pure function of its inputs (the environment and the file system are
 //! passed in as closures), so the rules are tested without a shell installed.
 
-use crate::core::config::{Profile, Shell};
+use crate::core::config::{Colors, Profile, Shell};
 use crate::platform::spawn::quote_arg;
 use std::path::{Path, PathBuf};
 
@@ -165,6 +165,8 @@ pub struct Entry {
     pub title: Option<String>,
     /// `rusted`, `forged` or the path of an `.ico`.
     pub icon: Option<String>,
+    /// The colours its tabs wear (the profile's `theme`); `None` is the window's.
+    pub colors: Option<Colors>,
 }
 
 /// The entries of the "+" menu, which `new_tab_profile_N` numbers from 1: the configured
@@ -179,6 +181,7 @@ pub fn menu_entries(profiles: &[Profile], found: &[Detected]) -> Vec<Entry> {
                 cwd: None,
                 title: Some(d.name.to_string()),
                 icon: None,
+                colors: None,
             })
             .collect();
     }
@@ -190,8 +193,75 @@ pub fn menu_entries(profiles: &[Profile], found: &[Detected]) -> Vec<Entry> {
             cwd: p.cwd.clone(),
             title: p.title.clone(),
             icon: p.icon.clone(),
+            colors: p.colors.clone(),
         })
         .collect()
+}
+
+/// The hosts named in an OpenSSH client config (`Host a b` lines), without the patterns
+/// (`*`, `?`, `!`), each once, in file order.
+pub fn ssh_hosts(config: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in config.lines() {
+        let mut words = line.split(|c: char| c.is_whitespace() || c == '=');
+        let keyword = words.find(|w| !w.is_empty()).unwrap_or("");
+        if !keyword.eq_ignore_ascii_case("host") {
+            continue;
+        }
+        for host in words.filter(|w| !w.is_empty()) {
+            let plain = !host.contains(['*', '?', '!']) && !host.starts_with('#');
+            if plain && !out.iter().any(|h| h == host) {
+                out.push(host.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// What the command palette offers to open besides the "+" menu's entries: the shells found
+/// that `entries` does not already start (they are hidden there once profiles exist), and one
+/// `ssh` entry per host of `ssh_config`.
+pub fn extra_entries(entries: &[Entry], found: &[Detected], ssh_config: &str) -> Vec<Entry> {
+    let plain = |name: String, command: String| Entry {
+        title: Some(name.clone()),
+        name,
+        command,
+        cwd: None,
+        icon: None,
+        colors: None,
+    };
+    let shells = found
+        .iter()
+        .map(|d| plain(d.name.to_string(), quote_arg(&d.program)))
+        .filter(|e| !entries.iter().any(|have| have.command == e.command));
+    let hosts = ssh_hosts(ssh_config)
+        .into_iter()
+        .map(|h| plain(format!("ssh {h}"), format!("ssh.exe {}", quote_arg(&h))));
+    shells.chain(hosts).collect()
+}
+
+/// [`extra_entries`] for this computer and user.
+pub fn extras_for(entries: &[Entry]) -> Vec<Entry> {
+    let found = installed_shells(&|name| env_var(name), &|p| p.is_file());
+    let config = env_var("USERPROFILE")
+        .map(|home| PathBuf::from(home).join(".ssh").join("config"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let mut extra = extra_entries(entries, &found, &config);
+    // The Linux subsystem, when it is installed and no entry starts it already.
+    let wsl = env_var("SystemRoot").map(|root| PathBuf::from(root).join("System32\\wsl.exe"));
+    let listed = |e: &Entry| e.command.to_ascii_lowercase().contains("wsl");
+    if wsl.is_some_and(|p| p.is_file()) && !entries.iter().any(listed) {
+        extra.push(Entry {
+            name: "WSL".into(),
+            command: "wsl.exe".into(),
+            cwd: None,
+            title: Some("WSL".into()),
+            icon: None,
+            colors: None,
+        });
+    }
+    extra
 }
 
 /// [`menu_entries`] for this computer.
@@ -527,11 +597,54 @@ mod tests {
             cwd: Some(r"C:\work".into()),
             icon: Some("forged".into()),
             title: None,
+            theme: None,
+            colors: None,
         };
         let entries = menu_entries(&[profile], &found);
         assert_eq!(entries.len(), 1, "profiles replace the detected shells");
         assert_eq!(entries[0].cwd.as_deref(), Some(r"C:\work"));
         assert_eq!(entries[0].icon.as_deref(), Some("forged"));
+    }
+
+    #[test]
+    fn ssh_hosts_are_the_plain_names_of_the_host_lines_each_once() {
+        let config = "# mine\nHost vps  staging\n  HostName 10.0.0.1\nhost=db\nHost *\n  User me\nHost *.corp !bad vps\nHostName not-a-host\n";
+        assert_eq!(ssh_hosts(config), ["vps", "staging", "db"]);
+        assert!(ssh_hosts("").is_empty());
+    }
+
+    #[test]
+    fn the_palette_also_offers_the_shells_the_profiles_hide_and_the_ssh_hosts() {
+        let found = vec![
+            Detected {
+                name: "PowerShell",
+                program: "pwsh.exe".into(),
+            },
+            Detected {
+                name: "Command Prompt",
+                program: "cmd.exe".into(),
+            },
+        ];
+        // Without profiles the "+" menu is the shells found: only the hosts are extra.
+        let menu = menu_entries(&[], &found);
+        let extra = extra_entries(&menu, &found, "Host my vps\n");
+        let names: Vec<&str> = extra.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["ssh my", "ssh vps"]);
+        assert_eq!(extra[1].command, "ssh.exe vps");
+        // With a profile that starts cmd.exe, the other shell found comes back.
+        let profile = Profile {
+            name: "Work".into(),
+            command: "cmd.exe".into(),
+            cwd: None,
+            icon: None,
+            title: None,
+            theme: None,
+            colors: None,
+        };
+        let menu = menu_entries(&[profile], &found);
+        let extra = extra_entries(&menu, &found, "");
+        let names: Vec<&str> = extra.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["PowerShell"]);
     }
 
     #[test]

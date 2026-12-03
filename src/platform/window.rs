@@ -324,6 +324,10 @@ struct State {
     links: links::LinkState,
     /// The context menu being shown, or the last one shown (see `popup.rs`).
     menu: popup::Shown,
+    /// The extra entries the command palette last offered (`Command::Launch` picks one).
+    launchers: Vec<crate::platform::shell::Entry>,
+    /// The window wears a tab's own colours, or did (see `tabs.rs::apply_tab_theme`).
+    tab_themed: bool,
     /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
@@ -1735,6 +1739,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         hand: load_system_cursor(IDC_HAND),
         links,
         menu: popup::Shown::default(),
+        launchers: Vec::new(),
+        tab_themed: false,
         config_path: options.config_path.clone(),
         config_text: options.config_text.clone(),
         watcher: None,

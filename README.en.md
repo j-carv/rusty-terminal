@@ -374,7 +374,7 @@ Defaults from `src/core/config.rs`. All of them can be changed in the `[keys]` s
 | `Ctrl+Shift+F` | search in the pane |
 | `Ctrl+Plus` / `Ctrl+Minus` / `Ctrl+0` | larger / smaller / reset font |
 | `Ctrl+,` | open `rusty-config` |
-| `Ctrl+Shift+P` | command palette: every command, tab and profile by name, with its key beside it |
+| `Ctrl+Shift+P` | command palette: every command, tab and profile by name, with its key beside it; also opens detected shells, WSL and the hosts of `~/.ssh/config` |
 | `Shift+PageUp` / `Shift+PageDown` | scroll one page |
 | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | top / bottom of history |
 | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | previous / next prompt (OSC 133) |

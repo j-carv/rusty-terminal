@@ -28,6 +28,9 @@ pub enum Command {
     Profile(u8),
     /// Go to the tab at this place of the strip.
     SelectTab(usize),
+    /// Open a tab with this one of the extra entries the command palette found (a shell the
+    /// profiles hide, an `ssh` host).
+    Launch(usize),
 }
 
 /// One line of a menu.

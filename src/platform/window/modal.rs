@@ -42,6 +42,7 @@ use crate::core::settings::file;
 use crate::core::vt::Terminal;
 use crate::platform::keyboard::{self, KeyEvent, KeyResult};
 use crate::platform::keylayout::SystemLayout;
+use crate::platform::shell;
 use crate::platform::ui::loader::{Module, Session};
 use crate::sys::user32::{self as u32api, Rect};
 use std::rc::Rc;
@@ -152,9 +153,13 @@ impl State {
         }
         let count = self.tabs.len();
         let titles: Vec<String> = (0..count).map(|i| self.tab_title_at(i)).collect();
-        let profiles: Vec<String> = self.profile_entries().into_iter().map(|e| e.name).collect();
+        let entries = self.profile_entries();
+        self.launchers = shell::extras_for(&entries);
+        let names = |list: &[shell::Entry]| list.iter().map(|e| e.name.clone()).collect();
+        let (profiles, extras): (Vec<String>, Vec<String>) =
+            (names(&entries), names(&self.launchers));
         let active = self.tabs.active_index().unwrap_or(0);
-        let rows = commands::rows(&titles, active, &profiles, &self.config.keys);
+        let rows = commands::rows(&titles, active, (&profiles, &extras), &self.config.keys);
         let light = luminance(self.renderer.palette().background) > 0.4;
         let text = commands::encode(&rows, light);
         let run = rows.into_iter().map(|r| r.command).collect();

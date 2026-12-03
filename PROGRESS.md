@@ -1369,3 +1369,13 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   roda `run_command`, o mesmo dos menus). Entrada "Command palette" no menu do painel. Testes: `core::commands` (4),
   `ui::commands` (6), `ui::host` (2), `core::modal` (1) e `tests/modal_window.rs` (abre, Esc, digita "new tab", Enter:
   a aba abre). Goldens de atalhos do rusty-config regenerados (linha nova). A validar no Windows real: W-6.8d.
+
+- **Perfis: tema próprio e entradas automáticas na paleta.** `Profile.theme` + `Profile.colors` (resolvido no fim do
+  parse por `theme_colors`: `[themes.X]` do arquivo ou embutido; desconhecido = aviso). `TabInfo.colors` e
+  `tabs.rs::apply_tab_theme` (chamado em `enter_tab`, depois de abrir a aba e no fim de `apply_config`): troca
+  `set_palette_colors` + DWM + repinta; não faz nada enquanto nenhuma aba teve tema. `shell::ssh_hosts`,
+  `extra_entries`/`extras_for` (shells escondidos pelos perfis, WSL, `ssh <host>`) viram linhas `open` da paleta
+  (`Command::Launch`, `State::launchers`). O "+" e `new_tab_profile_N` não mudaram (perfis continuam substituindo os
+  shells detectados ali). Testes: config (1), shell (2), commands, `tests/tabs.rs` (pixel do fundo: campbell na aba do
+  perfil, rusty-dark de volta). Falta: tela para criar/editar perfis no rusty-config (hoje é no arquivo), distros do
+  WSL uma a uma, Git Bash, cor só da aba. A validar no Windows real: W-6.8e.

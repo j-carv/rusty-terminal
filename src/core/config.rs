@@ -372,6 +372,11 @@ pub struct Profile {
     pub icon: Option<String>,
     /// Title of the tab until the program sets one (the name when absent).
     pub title: Option<String>,
+    /// Name of the theme its tabs wear instead of `[colors] theme`.
+    pub theme: Option<String>,
+    /// The colours of `theme`, once the whole file is read (`None` without one, or when no
+    /// theme has that name).
+    pub colors: Option<Colors>,
 }
 
 /// Name of a key, independent of the keyboard layout. The platform layer maps virtual keys onto it.
@@ -860,6 +865,8 @@ impl Parser {
                     cwd: None,
                     icon: None,
                     title: None,
+                    theme: None,
+                    colors: None,
                 };
                 self.profiles.push((new, n));
             }
@@ -970,7 +977,14 @@ impl Parser {
             },
         }
         self.colors.apply_to(&mut self.cfg.colors);
-        for (profile, line) in std::mem::take(&mut self.profiles) {
+        for (mut profile, line) in std::mem::take(&mut self.profiles) {
+            if let Some(name) = profile.theme.clone() {
+                profile.colors = self.theme_colors(&name);
+                if profile.colors.is_none() {
+                    let message = format!("profile `{}`: unknown theme `{name}`", profile.name);
+                    self.warning(line, message);
+                }
+            }
             if profile.command.trim().is_empty() {
                 let message = format!("profile `{}` has no `command`, ignored", profile.name);
                 self.warning(line, message);
@@ -979,6 +993,22 @@ impl Parser {
             }
         }
         (self.cfg, self.diags)
+    }
+
+    /// The colours of the theme called `name`: a `[themes.<name>]` of the file (over the default
+    /// colours), else a built-in one.
+    fn theme_colors(&self, name: &str) -> Option<Colors> {
+        match self.themes.iter().find(|(n, _)| n == name) {
+            Some((_, overrides)) => {
+                let mut colors = Colors {
+                    theme: name.to_string(),
+                    ..Colors::default()
+                };
+                overrides.apply_to(&mut colors);
+                Some(colors)
+            }
+            None => builtin_theme(name),
+        }
     }
 
     fn error(&mut self, line: usize, message: impl Into<String>) {
@@ -1490,13 +1520,14 @@ fn shell_integration_key(si: &mut ShellIntegration, key: &str, v: &Value) -> Res
     Ok(())
 }
 
-/// `[profile.<name>]` keys: `command`, `cwd`, `icon`, `title`.
+/// `[profile.<name>]` keys: `command`, `cwd`, `icon`, `title`, `theme`.
 fn profile_key(profile: &mut Profile, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
         "command" => profile.command = want_text(v)?,
         "cwd" => profile.cwd = Some(want_text(v)?),
         "icon" => profile.icon = Some(want_text(v)?),
         "title" => profile.title = Some(want_text(v)?),
+        "theme" => profile.theme = Some(want_text(v)?),
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1856,6 +1887,27 @@ title = "PS 7"
         assert_eq!(first.icon.as_deref(), Some("forged"));
         assert_eq!(first.title.as_deref(), Some("PS 7"));
         assert_eq!(cfg.profiles[1].cwd, None);
+    }
+
+    #[test]
+    fn a_profile_theme_is_a_builtin_or_one_of_the_file_and_an_unknown_one_warns() {
+        let (cfg, diags) = parse_report(
+            "[themes.night]\nbackground = #010203\n\n[profile.a]\ncommand = cmd\ntheme = night\n\n\
+             [profile.b]\ncommand = cmd\ntheme = campbell\n\n[profile.c]\ncommand = cmd\ntheme = nope\n\n\
+             [profile.d]\ncommand = cmd\n",
+        );
+        let colors = |i: usize| cfg.profiles[i].colors.as_ref();
+        assert_eq!(colors(0).unwrap().background, Rgb::new(1, 2, 3));
+        assert_eq!(colors(0).unwrap().theme, "night");
+        assert_eq!(colors(1), builtin_theme("campbell").as_ref());
+        assert_eq!(colors(2), None);
+        assert_eq!(colors(3), None);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert!(diags[0]
+            .message
+            .contains("profile `c`: unknown theme `nope`"));
+        // The window's own theme is untouched.
+        assert_eq!(cfg.colors, Colors::default());
     }
 
     #[test]

@@ -9,6 +9,12 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Perfis com tema próprio e perfis automáticos na paleta.** `[profile.<nome>] theme = "<tema>"` (embutido ou um
+  `[themes.<nome>]` do arquivo): a janela inteira (texto, faixa, moldura) veste o tema enquanto a aba daquele perfil
+  está na frente e volta ao tema do config nas outras; serve para marcar um servidor de produção. A paleta de comandos
+  (`Ctrl+Shift+P`) lista todos os perfis e, além deles, os shells encontrados que os perfis escondem do "+", o WSL
+  (se instalado) e um `ssh <host>` para cada `Host` do `~/.ssh/config`.
+
 - **Paleta de comandos** (`Ctrl+Shift+P`, ação `command_palette`; também no menu do botão direito): um campo de busca
   sobre a lista de tudo o que dá para executar, sem decorar nada. Mostra as outras abas (`tab`), os perfis (`open`) e
   as ações, cada linha com o atalho configurado à direita; digitar filtra por aproximação, `↑↓` escolhe, Enter executa,
