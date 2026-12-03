@@ -120,6 +120,8 @@ pub struct JobObjectExtendedLimitInformation {
 
 #[link(name = "kernel32")]
 extern "system" {
+    /// The language of the user's interface (a `LANGID`).
+    pub fn GetUserDefaultUILanguage() -> u16;
     pub fn GetLastError() -> u32;
     pub fn GlobalAlloc(flags: u32, bytes: usize) -> Handle;
     pub fn GlobalLock(mem: Handle) -> *mut c_void;

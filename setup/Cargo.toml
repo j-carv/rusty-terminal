@@ -1,0 +1,17 @@
+[package]
+name = "rusty-setup"
+version = "0.1.0"
+edition = "2021"
+description = "Instalador do Rusty (rusty-setup.exe): janela propria que leva o .msi dentro e o executa"
+publish = false
+build = "build.rs"
+
+# Win32 e GDI escritos a mao, como o terminal: os bindings sao os de src/sys e a janela fica em
+# src/platform/setup, incluidos por #[path]. Sem dependencias.
+[[bin]]
+name = "rusty-setup"
+path = "src/main.rs"
+
+[dependencies]
+
+[build-dependencies]

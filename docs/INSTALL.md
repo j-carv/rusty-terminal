@@ -10,6 +10,27 @@ Há dois instaladores, e ambos colocam o programa no mesmo lugar (`%LOCALAPPDATA
 - **`scripts\install.ps1`** (dentro do `.zip`, ou no repositório): o caminho sem Windows Installer, para quem prefere
   PowerShell ou está desenvolvendo a partir do código.
 
+## Instalador com janela (`rusty-setup.exe`)
+
+`rusty-<versão>-windows-x64-setup.exe` é o caminho mais simples: um único arquivo, com a cara do Rusty, que leva o
+MSI dentro. A tela tem quatro escolhas (atalho no Menu Iniciar, atalho na Área de Trabalho, "Open in Rusty" no
+Explorer, adicionar ao PATH) e um botão. Ao instalar, ele grava o MSI numa pasta temporária, roda
+`msiexec /i <msi> /qn /norestart` com as features escolhidas e apaga o arquivo. Tudo o que vale para o MSI vale aqui:
+instalação por usuário em `%LOCALAPPDATA%\Programs\Rusty`, sem administrador, atualização por cima da versão
+anterior e desinstalação em Configurações → Aplicativos.
+
+- Teclado: `Tab`/`Shift+Tab` andam pelos controles, `Espaço` marca, `Enter` instala, `Esc` fecha. A janela se arrasta
+  por qualquer ponto vazio.
+- Idioma: português quando o Windows está em português, inglês nos outros.
+- `rusty-setup.exe /quiet` instala com as escolhas padrão e sem janela; o código de saída é o do `msiexec`.
+- Não é assinado: o SmartScreen pode avisar, como com o MSI.
+
+É um programa Win32/GDI escrito à mão como o terminal (crate `setup/`, janela em `src/platform/setup/`), sem
+dependências. Para montar: `scripts/build-setup.sh <versão>` (ou `scripts\build-setup.ps1 -Version <versão>`) depois
+do `package-release`; o MSI entra pelo `build.rs` (variável `RUSTY_SETUP_MSI`). Um `cargo build` comum gera o
+instalador vazio, que só avisa que não tem pacote. O MSI montado no Linux com o `wixl` não tem a feature do PATH (ver
+abaixo); o instalador oficial sai do CI, com o MSI do WiX 3.
+
 ## Instalador MSI (recomendado)
 
 O MSI é gerado a partir de `installer/rusty.wxs` (WiX Toolset v3) pelo `scripts/build-msi.ps1` no Windows e pelo

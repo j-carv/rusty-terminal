@@ -169,6 +169,13 @@ pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 pub const CW_USEDEFAULT: i32 = i32::MIN;
 pub const SW_SHOW: i32 = 5;
+pub const WS_POPUP: u32 = 0x8000_0000;
+pub const WS_SYSMENU: u32 = 0x0008_0000;
+pub const WS_MINIMIZEBOX: u32 = 0x0002_0000;
+pub const SM_CXSCREEN: i32 = 0;
+pub const SM_CYSCREEN: i32 = 1;
+/// `MAKEINTRESOURCE(32512)`: the standard arrow.
+pub const IDC_ARROW: *const u16 = 32512 as *const u16;
 pub const SW_RESTORE: i32 = 9;
 pub const SW_SHOWNOACTIVATE: i32 = 4;
 pub const CS_HREDRAW: u32 = 0x0002;
@@ -381,6 +388,7 @@ extern "system" {
     pub fn SetTimer(hwnd: Hwnd, id: usize, elapse_ms: u32, func: *const c_void) -> usize;
     pub fn KillTimer(hwnd: Hwnd, id: usize) -> Bool;
     pub fn LoadCursorW(instance: Hinstance, name: *const u16) -> Hcursor;
+    pub fn LoadIconW(instance: Hinstance, name: *const u16) -> Handle;
     pub fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> Bool;
     pub fn GetDC(hwnd: Hwnd) -> Hdc;
     pub fn ReleaseDC(hwnd: Hwnd, dc: Hdc) -> i32;

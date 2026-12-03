@@ -10,7 +10,7 @@ $approved = @($rows | Select-Object -Skip 2 | ForEach-Object { ($_ -split '\|')[
 # Entradas de dependencia em cada Cargo.toml do workspace: chaves dentro de [*dependencies] e
 # tabelas no formato [dependencies.nome].
 $found = @()
-foreach ($manifest in @("$root\Cargo.toml", "$root\utils\Cargo.toml", "$root\mods-dll\Cargo.toml", "$root\ui-dll\Cargo.toml")) {
+foreach ($manifest in @("$root\Cargo.toml", "$root\utils\Cargo.toml", "$root\mods-dll\Cargo.toml", "$root\ui-dll\Cargo.toml", "$root\setup\Cargo.toml")) {
     if (-not (Test-Path $manifest)) { continue }
     $inSection = $false
     foreach ($line in Get-Content $manifest) {

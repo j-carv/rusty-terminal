@@ -99,6 +99,8 @@ Antes de disparar, confira no commit o gate verde (passo 1) e a seção `## [<ve
    quando for pré-release. No caminho A acrescenta `--verify-tag`, porque a tag já tem de existir; no caminho B não,
    porque a tag pode não existir ainda. Os arquivos publicados são `rusty-<versão>-windows-x64.zip`, `rterm.exe` e
    `SHA256SUMS.txt`, mais `rusty-<versão>-windows-x64.msi` quando o passo MSI montou o arquivo.
+   O mesmo passo monta, com esse MSI dentro, o instalador com janela `rusty-<versão>-windows-x64-setup.exe`
+   (`scripts\build-setup.ps1`), que também entra no `SHA256SUMS.txt` e no release.
 
 O zip tem uma pasta de topo, `rusty-<versão>-windows-x64/`, com o layout do repositório: `rterm.exe`,
 `rusty-config.exe`, `rusty-prompt.exe`, `rusty-utils.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `scripts/install.ps1`,

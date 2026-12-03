@@ -217,6 +217,25 @@ jobs:
         shell: pwsh
         run: .\scripts\msi-smoke.ps1 -Msi .\dist\rusty-0.1.0-alpha.1-windows-x64.msi -LogDir .\target\msi-smoke
 
+      - name: Instalador com janela (scripts\build-setup.ps1; leva o MSI dentro)
+        shell: pwsh
+        run: |
+          .\scripts\build-setup.ps1 -Version 0.1.0-alpha.1
+          # Sem pacote dentro, /quiet tem de falhar; com ele, instala e desinstala como o MSI.
+          $p = Start-Process -FilePath .\dist\rusty-0.1.0-alpha.1-windows-x64-setup.exe -ArgumentList '/quiet' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "rusty-setup /quiet saiu com $($p.ExitCode)" }
+          if (-not (Test-Path -LiteralPath "$env:LOCALAPPDATA\Programs\Rusty\rterm.exe")) { throw 'rusty-setup /quiet nao instalou o rterm.exe' }
+          $u = Start-Process -FilePath msiexec.exe -ArgumentList '/x', (Resolve-Path .\dist\rusty-0.1.0-alpha.1-windows-x64.msi).ProviderPath, '/qn', '/norestart' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "desinstalar saiu com $($u.ExitCode)" }
+
+      - name: Instalador com janela (artefato)
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: rusty-setup
+          path: dist/rusty-0.1.0-alpha.1-windows-x64-setup.exe
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Logs do msiexec e do teste (quando falha)
         if: failure()
         uses: actions/upload-artifact@v4.6.2

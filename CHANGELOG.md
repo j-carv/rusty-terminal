@@ -9,6 +9,10 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Instalador com janela** (`rusty-<versão>-windows-x64-setup.exe`): um único `.exe` com o visual do site, que leva o
+  MSI dentro e o executa em silêncio com as escolhas da tela (atalhos, "Open in Rusty", PATH). Por usuário, sem
+  administrador, em português ou inglês conforme o Windows; `/quiet` instala sem janela. Ver docs/INSTALL.md.
+
 - **Modo Quake** (`[keys] ctrl+alt+space = toggle_quake`, ou Configurações → Keys → "Quake: show or hide"; sem tecla
   por padrão): uma tecla global que funciona em qualquer programa. Com a janela escondida ela desce do topo da tela (largura
   toda da área de trabalho, metade da altura) já com o foco; com a janela na frente, esconde, e os shells seguem

@@ -153,6 +153,8 @@ jobs:
           $utf8 = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
           [IO.File]::WriteAllText('dist\SHA256SUMS.txt', (($sums -join "`n") + "`n"), $utf8)
           Write-Host "MSI montado: dist\$name.msi"
+          # O instalador com janela leva este MSI dentro e entra no SHA256SUMS.txt (scripts\build-setup.ps1).
+          .\scripts\build-setup.ps1 -Version $env:VERSION
 
       - name: Logs do MSI (quando o MSI falha)
         if: steps.msi.outcome == 'failure'
@@ -204,6 +206,9 @@ jobs:
           ASSETS=("dist/rusty-$VERSION-windows-x64.zip" dist/rterm.exe dist/SHA256SUMS.txt)
           if [ -f "dist/rusty-$VERSION-windows-x64.msi" ]; then
             ASSETS+=("dist/rusty-$VERSION-windows-x64.msi")
+            if [ -f "dist/rusty-$VERSION-windows-x64-setup.exe" ]; then
+              ASSETS+=("dist/rusty-$VERSION-windows-x64-setup.exe")
+            fi
           else
             echo "release: sem MSI nesta execucao (ver o passo MSI e o artefato msi-build-logs)"
           fi
