@@ -205,6 +205,20 @@ mod tests {
         );
     }
 
+    /// `platform::window::modal::open_profile_settings` sends these bytes after opening.
+    #[test]
+    fn the_keys_of_edit_profiles_land_on_the_profiles_page_with_the_list_focused() {
+        let mut host = open("[profile.A]\ncommand = \"cmd.exe\"\n");
+        host.input(b"\t\x1b[F\t");
+        assert!(host.app.on_profiles());
+        assert_eq!(host.app.focus, super::super::app::Focus::Panel);
+        // Enter opens the form of the first profile.
+        host.input(b"\r");
+        assert!(
+            matches!(&host.app.mode, super::super::app::Mode::Profile(s) if s.original.is_some())
+        );
+    }
+
     #[test]
     fn esc_closes_the_command_palette_without_running_anything() {
         let mut host = Host::commands("dark\naction\tcopy\t\n", (60, 12));

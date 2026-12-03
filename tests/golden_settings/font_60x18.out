@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
-  ‹ A Font ›                           ○ ○ ● ○ ○ ○ ○ ○ ○ ○
+  ‹ A Font ›                         ○ ○ ● ○ ○ ○ ○ ○ ○ ○ ○
  ╭─ Font ─────────────────────────────────────────── 1/5 ─╮
  │▌   Family                    Cascadia Mono ▾           │
  │                                                        │
@@ -35,12 +35,14 @@ r1 c5 fg=#16181d bg=#16181d
 r1 c6-9 fg=#d7dae0 bg=#16181d bold
 r1 c10 fg=#16181d bg=#16181d
 r1 c11 fg=#d7dae0 bg=#16181d
-r1 c12-38 fg=#16181d bg=#16181d
+r1 c12-36 fg=#16181d bg=#16181d
+r1 c37 fg=#8b93a1 bg=#16181d
+r1 c38 fg=#16181d bg=#16181d
 r1 c39 fg=#8b93a1 bg=#16181d
 r1 c40 fg=#16181d bg=#16181d
-r1 c41 fg=#8b93a1 bg=#16181d
+r1 c41 fg=#e8743b bg=#16181d
 r1 c42 fg=#16181d bg=#16181d
-r1 c43 fg=#e8743b bg=#16181d
+r1 c43 fg=#8b93a1 bg=#16181d
 r1 c44 fg=#16181d bg=#16181d
 r1 c45 fg=#8b93a1 bg=#16181d
 r1 c46 fg=#16181d bg=#16181d

@@ -145,6 +145,17 @@ impl State {
         }
     }
 
+    /// "Edit profiles...": the settings, already on the Profiles page. The keys are the ones a
+    /// person would press: to the sidebar, to its last page, back to the list.
+    pub(super) fn open_profile_settings(&mut self) -> Outcome {
+        let opened = self.open_settings();
+        if self.modal.is_none() {
+            return opened;
+        }
+        self.modal_send(b"\t\x1b[F\t");
+        opened
+    }
+
     /// `Ctrl+Shift+P`: opens the command palette (every command, tab and profile by name, with
     /// its key) in the modal panel. A second press, or Esc, closes it.
     pub(super) fn open_commands(&mut self) -> Outcome {

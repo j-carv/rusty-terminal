@@ -60,6 +60,7 @@ impl Painter<'_> {
             Mode::Color(s) => self.color_dialog(s),
             Mode::Font(s) => self.font_dialog(s),
             Mode::Capture(s) => self.capture_dialog(s),
+            Mode::Profile(s) => self.profile_dialog(s),
             Mode::Confirm(choice) => self.confirm_dialog(*choice),
             Mode::Help => self.help_dialog(),
             Mode::Browse | Mode::Edit(_) | Mode::Search(_) => {}
@@ -67,7 +68,7 @@ impl Painter<'_> {
     }
 
     /// The box of a dialog with its title in the top border. Returns the rectangle.
-    fn frame(&mut self, r: Rect, title: &str) -> Rect {
+    pub(super) fn frame(&mut self, r: Rect, title: &str) -> Rect {
         let ui = self.ui;
         self.buf.rounded_box(r, ui.accent, ui.panel);
         self.hits.push(r, Hit::Dialog);
@@ -82,7 +83,7 @@ impl Painter<'_> {
     }
 
     /// Buttons right-aligned on `y`; `selected` is drawn in the accent colour.
-    fn buttons(&mut self, r: Rect, y: usize, labels: &[&str], selected: usize) {
+    pub(super) fn buttons(&mut self, r: Rect, y: usize, labels: &[&str], selected: usize) {
         let ui = self.ui;
         let total: usize = labels.iter().map(|l| l.chars().count() + 4).sum::<usize>()
             + labels.len().saturating_sub(1);

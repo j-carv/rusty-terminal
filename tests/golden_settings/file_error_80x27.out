@@ -17,7 +17,7 @@ cursor 26,79 pending-wrap
  │  ▣ Clipboard         │ │    Cursor color          ▐████▌ #e8743b           │
  │  ◇ Shortcuts         │ │                                                   │
  │  › Shell             │ │    Selection color       ▐████▌ #5f3828           │
- │                      │ │                                                   │
+ │  ≡ Profiles          │ │                                                   │
  │                      │ │                                                   │
  │                      │ │                                                   │
  │                      │ │                                                   │
@@ -288,7 +288,11 @@ r15 c78 fg=#e8743b bg=#0f1115
 r15 c79 fg=#16181d bg=#16181d
 r16 c0 fg=#16181d bg=#16181d
 r16 c1 fg=#2a2f38 bg=#0f1115
-r16 c2-23 fg=#0f1115 bg=#0f1115
+r16 c2-3 fg=#0f1115 bg=#0f1115
+r16 c4 fg=#8b93a1 bg=#0f1115
+r16 c5 fg=#0f1115 bg=#0f1115
+r16 c6-13 fg=#8b93a1 bg=#0f1115
+r16 c14-23 fg=#0f1115 bg=#0f1115
 r16 c24 fg=#2a2f38 bg=#0f1115
 r16 c25 fg=#16181d bg=#16181d
 r16 c26 fg=#e8743b bg=#0f1115

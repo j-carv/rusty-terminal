@@ -6,7 +6,7 @@ cursor 23,59 pending-wrap
   ▝▄▄▛ ▌  ▌ ▝▀▀▙  ▐▌  ▝▙▟▘   Settings
   ▝ ▜▄ ▜▙▟▛ ▄▄▄▛  ▐▌   ▐▌    ~/.config/rusty/rusty.conf
 
-  ‹ ◐ Theme & colors ›                 ● ○ ○ ○ ○ ○ ○ ○ ○ ○
+  ‹ ◐ Theme & colors ›               ● ○ ○ ○ ○ ○ ○ ○ ○ ○ ○
  ╭─ Theme & colors ───────────────────────────────── 1/5 ─╮
  │                                                        │
  │▌   Theme                     Rusty Dark  ████████      │
@@ -109,8 +109,10 @@ r5 c5 fg=#16181d bg=#16181d
 r5 c6-19 fg=#d7dae0 bg=#16181d bold
 r5 c20 fg=#16181d bg=#16181d
 r5 c21 fg=#d7dae0 bg=#16181d
-r5 c22-38 fg=#16181d bg=#16181d
-r5 c39 fg=#e8743b bg=#16181d
+r5 c22-36 fg=#16181d bg=#16181d
+r5 c37 fg=#e8743b bg=#16181d
+r5 c38 fg=#16181d bg=#16181d
+r5 c39 fg=#8b93a1 bg=#16181d
 r5 c40 fg=#16181d bg=#16181d
 r5 c41 fg=#8b93a1 bg=#16181d
 r5 c42 fg=#16181d bg=#16181d

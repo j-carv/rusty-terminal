@@ -14,6 +14,7 @@ pub mod layout;
 pub mod logo;
 pub mod logo_image;
 pub mod palette;
+pub mod profiles;
 pub mod screen;
 pub mod script;
 pub mod view;

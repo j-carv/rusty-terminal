@@ -10,24 +10,24 @@ cursor 29,99 pending-wrap
   ▀▀▖ ▗▀▀▖▗│▌ ● Rusty Dark       ██████ │                                               │
  ╭─────────│    Rusty Light      ██████ │   ~/rusty $ ls -la                            │─── 1/5 ─╮
  │▌ ◐ Theme│    Campbell         ██████ │   drwxr-xr-x  src/                            │         │
- │         │    One Dark         ██████ │   -rwxr-xr-x  rusty.exe                       │         │
- │  ▦ ANSI │    Tokyo Night      ██████ │   -rw-r--r--  config.ini                      │         │
- │         │    Dracula          ██████ │   -rw-r--r--  crash.log                       │         │
- │  A Font │    Nord             ██████ │   ~/rusty $ git status                        │         │
- │         │    Gruvbox Dark     ██████ │     modified: src/main.rs                     │         │
- │  ▮ Curso│    Solarized Dark   ██████ │     new file: README.md                       │         │
- │         │    Solarized Light  ██████ │                                               │         │
- │  ▢ Windo│                            │    selected text                              │         │
- │         │                            │                                               │         │
- │  ↕ Scrol│                            │   ██ ██ ██ ██ ██ ██ ██ ██                     │         │
+ │  ▦ ANSI │    One Dark         ██████ │   -rwxr-xr-x  rusty.exe                       │         │
+ │  A Font │    Tokyo Night      ██████ │   -rw-r--r--  config.ini                      │         │
+ │  ▮ Curso│    Dracula          ██████ │   -rw-r--r--  crash.log                       │         │
+ │  ▢ Windo│    Nord             ██████ │   ~/rusty $ git status                        │         │
+ │  ↕ Scrol│    Gruvbox Dark     ██████ │     modified: src/main.rs                     │         │
+ │  ↗ Mouse│    Solarized Dark   ██████ │     new file: README.md                       │         │
+ │  ▣ Clipb│    Solarized Light  ██████ │                                               │         │
+ │  ◇ Short│                            │    selected text                              │         │
+ │  › Shell│                            │                                               │         │
+ │  ≡ Profi│                            │   ██ ██ ██ ██ ██ ██ ██ ██                     │         │
  │         │                            │   ██ ██ ██ ██ ██ ██ ██ ██                     │         │
- │  ↗ Mouse│                            │                                               │         │
  │         │                            │                                               │         │
- │  ▣ Clipb│                            │                                               │         │
  │         │                            │                                               │         │
- │  ◇ Short│                            │                            Apply     Cancel   │         │
+ │         │                            │                                               │         │
+ │         │                            │                                               │         │
+ │         │                            │                            Apply     Cancel   │         │
  │         ╰────────────────────────────────────────────────────────────────────────────╯         │
- │  › Shell             │ ├───────────────────────────────────────────────────────────────────────┤
+ │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Color scheme, with live preview.                                      │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
                                                                                             ? help
@@ -278,7 +278,10 @@ r8 c98 fg=#16191e bg=#08090b
 r8 c99 fg=#0c0d0f bg=#0c0d0f
 r9 c0 fg=#0c0d0f bg=#0c0d0f
 r9 c1 fg=#16191e bg=#08090b
-r9 c2-10 fg=#08090b bg=#08090b
+r9 c2-3 fg=#08090b bg=#08090b
+r9 c4 fg=#4a4e55 bg=#08090b
+r9 c5 fg=#08090b bg=#08090b
+r9 c6-10 fg=#4a4e55 bg=#08090b
 r9 c11 fg=#e8743b bg=#0f1115
 r9 c12-15 fg=#0f1115 bg=#0f1115
 r9 c16-23 fg=#d7dae0 bg=#0f1115
@@ -306,7 +309,8 @@ r10 c1 fg=#16191e bg=#08090b
 r10 c2-3 fg=#08090b bg=#08090b
 r10 c4 fg=#4a4e55 bg=#08090b
 r10 c5 fg=#08090b bg=#08090b
-r10 c6-10 fg=#4a4e55 bg=#08090b
+r10 c6-9 fg=#4a4e55 bg=#08090b
+r10 c10 fg=#08090b bg=#08090b
 r10 c11 fg=#e8743b bg=#0f1115
 r10 c12-15 fg=#0f1115 bg=#0f1115
 r10 c16-26 fg=#d7dae0 bg=#0f1115
@@ -330,7 +334,10 @@ r10 c98 fg=#16191e bg=#08090b
 r10 c99 fg=#0c0d0f bg=#0c0d0f
 r11 c0 fg=#0c0d0f bg=#0c0d0f
 r11 c1 fg=#16191e bg=#08090b
-r11 c2-10 fg=#08090b bg=#08090b
+r11 c2-3 fg=#08090b bg=#08090b
+r11 c4 fg=#4a4e55 bg=#08090b
+r11 c5 fg=#08090b bg=#08090b
+r11 c6-10 fg=#4a4e55 bg=#08090b
 r11 c11 fg=#e8743b bg=#0f1115
 r11 c12-15 fg=#0f1115 bg=#0f1115
 r11 c16-22 fg=#d7dae0 bg=#0f1115
@@ -358,8 +365,7 @@ r12 c1 fg=#16191e bg=#08090b
 r12 c2-3 fg=#08090b bg=#08090b
 r12 c4 fg=#4a4e55 bg=#08090b
 r12 c5 fg=#08090b bg=#08090b
-r12 c6-9 fg=#4a4e55 bg=#08090b
-r12 c10 fg=#08090b bg=#08090b
+r12 c6-10 fg=#4a4e55 bg=#08090b
 r12 c11 fg=#e8743b bg=#0f1115
 r12 c12-15 fg=#0f1115 bg=#0f1115
 r12 c16-19 fg=#d7dae0 bg=#0f1115
@@ -385,7 +391,10 @@ r12 c98 fg=#16191e bg=#08090b
 r12 c99 fg=#0c0d0f bg=#0c0d0f
 r13 c0 fg=#0c0d0f bg=#0c0d0f
 r13 c1 fg=#16191e bg=#08090b
-r13 c2-10 fg=#08090b bg=#08090b
+r13 c2-3 fg=#08090b bg=#08090b
+r13 c4 fg=#4a4e55 bg=#08090b
+r13 c5 fg=#08090b bg=#08090b
+r13 c6-10 fg=#4a4e55 bg=#08090b
 r13 c11 fg=#e8743b bg=#0f1115
 r13 c12-15 fg=#0f1115 bg=#0f1115
 r13 c16-27 fg=#d7dae0 bg=#0f1115
@@ -438,7 +447,10 @@ r14 c98 fg=#16191e bg=#08090b
 r14 c99 fg=#0c0d0f bg=#0c0d0f
 r15 c0 fg=#0c0d0f bg=#0c0d0f
 r15 c1 fg=#16191e bg=#08090b
-r15 c2-10 fg=#08090b bg=#08090b
+r15 c2-3 fg=#08090b bg=#08090b
+r15 c4 fg=#4a4e55 bg=#08090b
+r15 c5 fg=#08090b bg=#08090b
+r15 c6-10 fg=#4a4e55 bg=#08090b
 r15 c11 fg=#e8743b bg=#0f1115
 r15 c12-15 fg=#0f1115 bg=#0f1115
 r15 c16-30 fg=#d7dae0 bg=#0f1115
@@ -480,7 +492,10 @@ r16 c98 fg=#16191e bg=#08090b
 r16 c99 fg=#0c0d0f bg=#0c0d0f
 r17 c0 fg=#0c0d0f bg=#0c0d0f
 r17 c1 fg=#16191e bg=#08090b
-r17 c2-10 fg=#08090b bg=#08090b
+r17 c2-3 fg=#08090b bg=#08090b
+r17 c4 fg=#4a4e55 bg=#08090b
+r17 c5 fg=#08090b bg=#08090b
+r17 c6-10 fg=#4a4e55 bg=#08090b
 r17 c11 fg=#e8743b bg=#0f1115
 r17 c12-39 fg=#0f1115 bg=#0f1115
 r17 c40 fg=#2a2f38 bg=#0f1115
@@ -540,10 +555,7 @@ r19 c98 fg=#16191e bg=#08090b
 r19 c99 fg=#0c0d0f bg=#0c0d0f
 r20 c0 fg=#0c0d0f bg=#0c0d0f
 r20 c1 fg=#16191e bg=#08090b
-r20 c2-3 fg=#08090b bg=#08090b
-r20 c4 fg=#4a4e55 bg=#08090b
-r20 c5 fg=#08090b bg=#08090b
-r20 c6-10 fg=#4a4e55 bg=#08090b
+r20 c2-10 fg=#08090b bg=#08090b
 r20 c11 fg=#e8743b bg=#0f1115
 r20 c12-39 fg=#0f1115 bg=#0f1115
 r20 c40 fg=#2a2f38 bg=#0f1115
@@ -569,10 +581,7 @@ r21 c98 fg=#16191e bg=#08090b
 r21 c99 fg=#0c0d0f bg=#0c0d0f
 r22 c0 fg=#0c0d0f bg=#0c0d0f
 r22 c1 fg=#16191e bg=#08090b
-r22 c2-3 fg=#08090b bg=#08090b
-r22 c4 fg=#4a4e55 bg=#08090b
-r22 c5 fg=#08090b bg=#08090b
-r22 c6-10 fg=#4a4e55 bg=#08090b
+r22 c2-10 fg=#08090b bg=#08090b
 r22 c11 fg=#e8743b bg=#0f1115
 r22 c12-39 fg=#0f1115 bg=#0f1115
 r22 c40 fg=#2a2f38 bg=#0f1115
@@ -596,10 +605,7 @@ r23 c98 fg=#16191e bg=#08090b
 r23 c99 fg=#0c0d0f bg=#0c0d0f
 r24 c0 fg=#0c0d0f bg=#0c0d0f
 r24 c1 fg=#16191e bg=#08090b
-r24 c2-3 fg=#08090b bg=#08090b
-r24 c4 fg=#4a4e55 bg=#08090b
-r24 c5 fg=#08090b bg=#08090b
-r24 c6-10 fg=#4a4e55 bg=#08090b
+r24 c2-10 fg=#08090b bg=#08090b
 r24 c11 fg=#e8743b bg=#0f1115
 r24 c12-39 fg=#0f1115 bg=#0f1115
 r24 c40 fg=#2a2f38 bg=#0f1115
@@ -621,11 +627,7 @@ r25 c98 fg=#16191e bg=#08090b
 r25 c99 fg=#0c0d0f bg=#0c0d0f
 r26 c0 fg=#0c0d0f bg=#0c0d0f
 r26 c1 fg=#16191e bg=#08090b
-r26 c2-3 fg=#08090b bg=#08090b
-r26 c4 fg=#4a4e55 bg=#08090b
-r26 c5 fg=#08090b bg=#08090b
-r26 c6-10 fg=#4a4e55 bg=#08090b
-r26 c11-23 fg=#08090b bg=#08090b
+r26 c2-23 fg=#08090b bg=#08090b
 r26 c24 fg=#16191e bg=#08090b
 r26 c25 fg=#0c0d0f bg=#0c0d0f
 r26 c26-98 fg=#16191e bg=#08090b

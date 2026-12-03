@@ -1380,6 +1380,9 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   perfil, rusty-dark de volta). Falta: tela para criar/editar perfis no rusty-config (hoje é no arquivo), distros do
   WSL uma a uma, Git Bash, cor só da aba. A validar no Windows real: W-6.8e.
 
+- **Tela de perfis.** Categoria `Profiles` na TUI de configurações (`src/ui/profiles.rs`): lista + formulário
+  (`Mode::Profile`); `Store::{profiles, save_profile, delete_profile}` e `IniDoc::{rename_section, remove_section}`
+  editam as seções no lugar. `Command::EditProfiles` (menu do "+" e paleta) abre o modal já nessa página.
 - **Instalador com janela.** Crate `setup/` (`rusty-setup.exe`): tela única desenhada à mão (formas com antialiasing
   num DIB, texto pelo GDI), que leva o MSI dentro (`build.rs`, `RUSTY_SETUP_MSI`) e roda `msiexec /qn` com as features
   escolhidas. Lógica pura em `setup/src/{plan,draw}.rs`, janela em `src/platform/setup/window.rs`. Testado no Wine

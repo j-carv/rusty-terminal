@@ -5,6 +5,7 @@ use super::dialogs;
 use super::event::{Button, Event, Key, KeyEvent, MouseEvent, MouseKind};
 use super::layout::{self, Layout};
 use super::palette::Ui;
+use super::profiles::ProfileState;
 use super::screen::{Buffer, Rect};
 use super::widgets::{ListNav, Span, TextInput};
 use rterm::core::config::{KeyChord, LogoMode, Rgb};
@@ -78,6 +79,15 @@ impl Hits {
     }
 
     /// The topmost region under a cell: the one drawn last.
+    /// The topmost region recorded for `hit`.
+    pub fn find(&self, hit: Hit) -> Option<Rect> {
+        self.0
+            .iter()
+            .rev()
+            .find(|(_, h)| *h == hit)
+            .map(|(r, _)| *r)
+    }
+
     pub fn at(&self, col: usize, row: usize) -> Option<(Rect, Hit)> {
         self.0
             .iter()
@@ -147,6 +157,8 @@ pub enum Mode {
     Color(ColorState),
     Font(FontState),
     Capture(CaptureState),
+    /// The form of a profile (`profiles.rs`).
+    Profile(ProfileState),
     /// Unsaved changes on quit; the value is the highlighted button (0 save, 1 discard, 2 stay).
     Confirm(usize),
     Help,
@@ -198,7 +210,7 @@ impl App {
     pub fn new(store: Store, path: PathBuf, size: (usize, usize)) -> App {
         let cats: Vec<Category> = Category::ALL
             .into_iter()
-            .filter(|c| c.settings().next().is_some())
+            .filter(|c| *c == Category::Profiles || c.settings().next().is_some())
             .collect();
         let mut app = App {
             store,
@@ -319,7 +331,7 @@ impl App {
     /// Draws the frame and records the clickable regions for the mouse.
     pub fn render(&mut self) -> Buffer {
         self.resolve_logo();
-        let rows = self.rows().len();
+        let rows = self.row_count();
         let visible = self.visible_rows();
         let mut nav = ListNav {
             sel: self.sel,
@@ -358,12 +370,12 @@ impl App {
 
     fn move_sel(&mut self, delta: isize) {
         let mut nav = ListNav::at(self.sel);
-        nav.move_by(delta, self.rows().len());
+        nav.move_by(delta, self.row_count());
         self.sel = nav.sel;
     }
 
     fn select_row(&mut self, index: usize) {
-        self.sel = index.min(self.rows().len().saturating_sub(1));
+        self.sel = index.min(self.row_count().saturating_sub(1));
     }
 
     // ----- events -------------------------------------------------------------------------
@@ -409,6 +421,11 @@ impl App {
             Mode::Capture(mut s) => {
                 if self.key_capture(&mut s, k) == Next::Stay {
                     self.mode = Mode::Capture(s);
+                }
+            }
+            Mode::Profile(mut s) => {
+                if self.key_profile(&mut s, k) {
+                    self.mode = Mode::Profile(s);
                 }
             }
             Mode::Confirm(choice) => self.key_confirm(choice, k),
@@ -483,6 +500,7 @@ impl App {
                 self.adjust(1, big);
             }
             Key::Enter | Key::Char(' ') => self.activate(),
+            Key::Backspace | Key::Delete if self.on_profiles() => self.delete_selected_profile(),
             Key::Backspace | Key::Delete => self.reset_current(),
             _ => {}
         }
@@ -521,6 +539,9 @@ impl App {
     }
 
     fn activate(&mut self) {
+        if self.on_profiles() {
+            return self.open_profile();
+        }
         let Some(setting) = self.current() else {
             return;
         };
@@ -977,6 +998,14 @@ impl App {
             Mode::Confirm(_) => {
                 if let Hit::Button(choice) = hit {
                     self.confirm_choice(choice);
+                }
+            }
+            Mode::Profile(s) => {
+                let mut s = s.clone();
+                if self.click_profile(&mut s, hit) {
+                    self.mode = Mode::Profile(s);
+                } else {
+                    self.mode = Mode::Browse;
                 }
             }
             Mode::Help | Mode::Edit(_) | Mode::Capture(_) => {

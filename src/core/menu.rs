@@ -31,6 +31,8 @@ pub enum Command {
     /// Open a tab with this one of the extra entries the command palette found (a shell the
     /// profiles hide, an `ssh` host).
     Launch(usize),
+    /// Open the settings on the page that creates and edits profiles.
+    EditProfiles,
 }
 
 /// One line of a menu.
@@ -141,13 +143,22 @@ pub fn tab_menu(index: usize, count: usize, keys: &KeyMap) -> Vec<Entry> {
     ]
 }
 
-/// The menu of the "+" button: one entry per profile, the first nine with their shortcut.
+/// What the entry that opens the profile editor says, in the "+" menu and in the palette.
+pub const EDIT_PROFILES: &str = "Edit profiles...";
+
+/// The menu of the "+" button: one entry per profile, the first nine with their shortcut, and
+/// below them the way to the page that creates and edits profiles.
 pub fn profile_menu(names: &[String], keys: &KeyMap) -> Vec<Entry> {
-    names
+    let mut out: Vec<Entry> = names
         .iter()
         .enumerate()
         .map(|(i, name)| item(name, Command::Profile((i + 1).min(255) as u8), true, keys))
-        .collect()
+        .collect();
+    if !out.is_empty() {
+        out.push(Entry::Separator);
+    }
+    out.push(item(EDIT_PROFILES, Command::EditProfiles, true, keys));
+    out
 }
 
 /// The command of the entry with id `id` (its place in `entries` plus one; 0 is "nothing
@@ -335,8 +346,12 @@ mod tests {
     fn the_profile_menu_numbers_the_profiles_from_one() {
         let names = vec!["PowerShell".to_string(), "cmd".to_string()];
         let list = profile_menu(&names, &Config::default().keys);
-        assert_eq!(labels(&list), ["PowerShell", "cmd"]);
+        assert_eq!(labels(&list), ["PowerShell", "cmd", "-", EDIT_PROFILES]);
         assert_eq!(command(&list, 2), Some(Command::Profile(2)));
+        assert_eq!(command(&list, 4), Some(Command::EditProfiles));
+        // With no profile at all the menu still leads to the editor.
+        let empty = profile_menu(&[], &Config::default().keys);
+        assert_eq!(labels(&empty), [EDIT_PROFILES]);
     }
 
     #[test]

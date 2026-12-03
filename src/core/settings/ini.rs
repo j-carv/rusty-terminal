@@ -182,6 +182,46 @@ impl IniDoc {
         lines.len()
     }
 
+    /// Renames every `[old]` header to `[new]`; the rest of each header line stays as written.
+    pub fn rename_section(&mut self, old: &str, new: &str) {
+        for line in &mut self.lines {
+            if !matches!(classify(&line.text), Kind::Header(name) if name == old) {
+                continue;
+            }
+            let open = line.text.find('[').map_or(0, |i| i + 1);
+            let close = line.text.find(']').unwrap_or(line.text.len());
+            line.text = format!("{}{new}{}", &line.text[..open], &line.text[close..]);
+        }
+    }
+
+    /// Removes every block of `section`: the header, its lines down to the last assignment and
+    /// the blank lines after it. Comments written right above the next header stay, since they
+    /// describe that one.
+    pub fn remove_section(&mut self, section: &str) {
+        loop {
+            let scanned = self.scan();
+            let Some(header) = scanned
+                .iter()
+                .position(|l| matches!(&l.kind, Kind::Header(n) if n == section))
+            else {
+                return;
+            };
+            let next = scanned[header + 1..]
+                .iter()
+                .position(|l| matches!(l.kind, Kind::Header(_)))
+                .map_or(scanned.len(), |i| header + 1 + i);
+            let body = scanned[header + 1..next]
+                .iter()
+                .rposition(|l| !matches!(l.kind, Kind::Blank | Kind::Comment))
+                .map_or(header, |i| header + 1 + i);
+            let blanks = scanned[body + 1..next]
+                .iter()
+                .take_while(|l| l.kind == Kind::Blank)
+                .count();
+            self.lines.drain(header..body + 1 + blanks);
+        }
+    }
+
     /// Removes one line by index (as given in [`Entry::line`]).
     pub fn remove_line(&mut self, line: usize) {
         if line < self.lines.len() {
@@ -358,6 +398,29 @@ pub fn unquote(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_a_section_keeps_its_lines_and_what_follows_the_header() {
+        let mut doc = IniDoc::parse("[profile.a] ; mine\ncommand = \"x\"\n[b]\nk = 1\n");
+        doc.rename_section("profile.a", "profile.Dev box");
+        assert_eq!(
+            doc.text(),
+            "[profile.Dev box] ; mine\ncommand = \"x\"\n[b]\nk = 1\n"
+        );
+    }
+
+    #[test]
+    fn removing_a_section_takes_its_block_and_leaves_the_next_headers_comment() {
+        let text =
+            "# top\n[a]\nk = 1\n\n[profile.x]\n# note\ncommand = \"c\"\n\n# about b\n[b]\nk = 2\n";
+        let mut doc = IniDoc::parse(text);
+        doc.remove_section("profile.x");
+        assert_eq!(doc.text(), "# top\n[a]\nk = 1\n\n# about b\n[b]\nk = 2\n");
+        doc.remove_section("b");
+        assert_eq!(doc.text(), "# top\n[a]\nk = 1\n\n# about b\n");
+        doc.remove_section("missing");
+        assert_eq!(doc.text(), "# top\n[a]\nk = 1\n\n# about b\n");
+    }
 
     const SAMPLE: &str = "\
 # my config

@@ -24,6 +24,31 @@ pub struct ThemeEntry {
     pub ansi: [Rgb; 16],
 }
 
+/// One `[profile.<name>]` section as the editor shows it. An empty field is a key the file
+/// does not have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileEntry {
+    pub name: String,
+    pub command: String,
+    pub cwd: String,
+    pub title: String,
+    pub icon: String,
+    pub theme: String,
+}
+
+impl ProfileEntry {
+    /// The keys of the section with their values, in the order they are written.
+    fn fields(&self) -> [(&'static str, &str); 5] {
+        [
+            ("command", &self.command),
+            ("cwd", &self.cwd),
+            ("title", &self.title),
+            ("icon", &self.icon),
+            ("theme", &self.theme),
+        ]
+    }
+}
+
 /// The file being edited.
 pub struct Store {
     doc: IniDoc,
@@ -189,6 +214,77 @@ impl Store {
                 self.refresh();
             }
         }
+    }
+
+    // ----- profiles -----------------------------------------------------------------------
+
+    /// Every `[profile.<name>]` section, in file order (one without a command included, so it
+    /// can be completed).
+    pub fn profiles(&self) -> Vec<ProfileEntry> {
+        let value = |section: &str, key: &str| {
+            self.doc
+                .get(section, key)
+                .map(|raw| unquote(&raw))
+                .unwrap_or_default()
+        };
+        self.doc
+            .sections()
+            .iter()
+            .filter_map(|section| {
+                let name = section.strip_prefix("profile.")?;
+                Some(ProfileEntry {
+                    name: name.to_string(),
+                    command: value(section, "command"),
+                    cwd: value(section, "cwd"),
+                    title: value(section, "title"),
+                    icon: value(section, "icon"),
+                    theme: value(section, "theme"),
+                })
+            })
+            .collect()
+    }
+
+    /// Writes `profile`: over the section of `original` (renamed when the name changed), or as
+    /// a new section at the end of the file. Empty fields leave the file.
+    pub fn save_profile(
+        &mut self,
+        original: Option<&str>,
+        profile: &ProfileEntry,
+    ) -> Result<(), String> {
+        let name = profile.name.trim();
+        if name.is_empty() {
+            return Err("Give the profile a name".into());
+        }
+        if name.contains(['[', ']', '\n', '\r']) {
+            return Err("The name cannot have [ or ]".into());
+        }
+        if profile.command.trim().is_empty() {
+            return Err("The command is what the profile runs: it cannot be empty".into());
+        }
+        let taken = self.profiles().iter().any(|p| p.name == name);
+        if taken && original != Some(name) {
+            return Err(format!("There is already a profile named {name}"));
+        }
+        let section = format!("profile.{name}");
+        if let Some(old) = original.filter(|old| *old != name) {
+            self.doc.rename_section(&format!("profile.{old}"), &section);
+        }
+        for (key, value) in profile.fields() {
+            if value.trim().is_empty() {
+                self.doc.unset(&section, key);
+            } else {
+                self.doc
+                    .set(&section, key, &super::schema::quote(value.trim()));
+            }
+        }
+        self.refresh();
+        Ok(())
+    }
+
+    /// Removes the section of profile `name`.
+    pub fn delete_profile(&mut self, name: &str) {
+        self.doc.remove_section(&format!("profile.{name}"));
+        self.refresh();
     }
 
     // ----- themes -------------------------------------------------------------------------
@@ -364,6 +460,59 @@ impl Store {
 mod tests {
     use super::*;
     use crate::core::settings::schema::SETTINGS;
+
+    #[test]
+    fn profiles_are_listed_saved_renamed_and_deleted_in_place() {
+        let mut store = Store::new("# mine\n[font]\nsize = 12\n");
+        assert!(store.profiles().is_empty());
+        let mut dev = ProfileEntry {
+            name: "Dev".into(),
+            command: "pwsh.exe -NoLogo".into(),
+            cwd: "C:\\work".into(),
+            ..ProfileEntry::default()
+        };
+        store.save_profile(None, &dev).unwrap();
+        assert_eq!(
+            store.text(),
+            "# mine\n[font]\nsize = 12\n\n[profile.Dev]\ncommand = \"pwsh.exe -NoLogo\"\ncwd = \"C:\\\\work\"\n"
+        );
+        assert_eq!(store.profiles(), vec![dev.clone()]);
+        assert_eq!(store.config().profiles[0].command, "pwsh.exe -NoLogo");
+
+        // A new name renames the section; an emptied field leaves the file.
+        dev.name = "Dev box".into();
+        dev.cwd.clear();
+        dev.title = "dev".into();
+        store.save_profile(Some("Dev"), &dev).unwrap();
+        assert_eq!(
+            store.text(),
+            "# mine\n[font]\nsize = 12\n\n[profile.Dev box]\ncommand = \"pwsh.exe -NoLogo\"\ntitle = \"dev\"\n"
+        );
+
+        store.delete_profile("Dev box");
+        assert_eq!(store.text(), "# mine\n[font]\nsize = 12\n\n");
+    }
+
+    #[test]
+    fn a_profile_needs_a_name_of_its_own_and_a_command() {
+        let mut store = Store::new("[profile.A]\ncommand = \"cmd.exe\"\n");
+        let before = store.text();
+        let entry = |name: &str, command: &str| ProfileEntry {
+            name: name.into(),
+            command: command.into(),
+            ..ProfileEntry::default()
+        };
+        assert!(store.save_profile(None, &entry(" ", "x")).is_err());
+        assert!(store.save_profile(None, &entry("a]b", "x")).is_err());
+        assert!(store.save_profile(None, &entry("B", " ")).is_err());
+        assert!(store.save_profile(None, &entry("A", "x")).is_err());
+        assert_eq!(store.text(), before);
+        // Saving a profile over itself is not a clash.
+        store
+            .save_profile(Some("A"), &entry("A", "pwsh.exe"))
+            .unwrap();
+        assert_eq!(store.profiles()[0].command, "pwsh.exe");
+    }
 
     fn setting(section: &str, key: &str) -> &'static Setting {
         Setting::find(section, key).unwrap()

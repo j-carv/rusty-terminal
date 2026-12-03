@@ -136,6 +136,8 @@ pub fn demo(name: &str) -> Option<&'static str> {
         "help" => "?",
         "light" => "enter,down,enter",
         "shortcuts" => "9",
+        "profiles" => "tab,end,tab",
+        "profile" => "tab,end,tab,end,enter",
         "keys" => "6,right,right,right",
         _ => return None,
     })

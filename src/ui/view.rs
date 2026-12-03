@@ -248,10 +248,13 @@ impl Painter<'_> {
             return;
         }
         let rows = self.app.rows();
-        let counter = format!(" {}/{} ", self.app.sel + 1, rows.len());
+        let counter = format!(" {}/{} ", self.app.sel + 1, self.app.row_count());
         let x = r.right() - counter.chars().count() - 2;
         self.buf
             .text(x, r.y, &counter, Style::new(ui.muted).on(ui.panel));
+        if self.app.on_profiles() {
+            return self.profiles_body();
+        }
         self.rows(&rows);
         self.description(&rows);
     }
@@ -268,7 +271,7 @@ impl Painter<'_> {
         self.scrollbar(rows.len());
     }
 
-    fn scrollbar(&mut self, total: usize) {
+    pub(super) fn scrollbar(&mut self, total: usize) {
         let list = self.layout.list;
         if total <= list.h {
             return;
@@ -284,7 +287,9 @@ impl Painter<'_> {
         }
     }
 
-    fn row(&mut self, index: usize, setting: &'static Setting, y: usize) {
+    /// The background and the selection mark of row `index` of the list, drawn on `y`; the
+    /// right part of the row activates it when clicked. Returns the background.
+    pub(super) fn list_row(&mut self, index: usize, y: usize) -> Rgb {
         let ui = self.ui;
         let list = self.layout.list;
         let selected = index == self.app.sel;
@@ -300,12 +305,30 @@ impl Painter<'_> {
         if selected {
             self.buf.set(row.x, y, '▌', Style::new(ui.accent).on(bg));
         }
+        let (ctrl_x, ctrl_w) = self.control_span();
+        self.hits
+            .push(Rect::new(ctrl_x, y, ctrl_w, 1), Hit::Control(index));
+        bg
+    }
+
+    /// Where the controls of the list's rows start and how wide they are.
+    fn control_span(&self) -> (usize, usize) {
+        let list = self.layout.list;
+        let w = (list.w * 45 / 100).clamp(24, 38);
+        (list.right() - w - 1, w)
+    }
+
+    fn row(&mut self, index: usize, setting: &'static Setting, y: usize) {
+        let ui = self.ui;
+        let list = self.layout.list;
+        let selected = index == self.app.sel;
+        let bg = self.list_row(index, y);
+        let row = Rect::new(list.x, y, list.w, 1);
         if self.app.store.is_modified(setting) {
             self.buf
                 .set(row.x + 2, y, '◆', Style::new(ui.accent).on(bg));
         }
-        let ctrl_w = (row.w * 45 / 100).clamp(24, 38);
-        let ctrl_x = row.right() - ctrl_w - 1;
+        let (ctrl_x, ctrl_w) = self.control_span();
         let label_w = ctrl_x.saturating_sub(row.x + 5);
         let mut label = Style::new(ui.fg);
         if selected {
@@ -323,20 +346,12 @@ impl Painter<'_> {
                     .text(x, y, &chip, Style::new(ui.muted).italic().on(bg));
             }
         }
-        let ctrl = Rect::new(ctrl_x, y, ctrl_w, 1);
-        self.hits.push(ctrl, Hit::Control(index));
-        self.control(index, setting, ctrl, bg);
+        self.control(index, setting, Rect::new(ctrl_x, y, ctrl_w, 1), bg);
     }
 
     /// The line under the list: the description of the focused setting.
     fn description(&mut self, rows: &[&'static Setting]) {
         let ui = self.ui;
-        let d = self.layout.detail;
-        let line = Style::new(ui.border).on(ui.panel);
-        self.buf.set(d.x, d.y, '├', line);
-        self.buf.hline(d.x + 1, d.y, d.w - 2, '─', line);
-        self.buf.set(d.right() - 1, d.y, '┤', line);
-        let room = d.w.saturating_sub(4);
         let text = match &self.app.mode {
             Mode::Edit(e) if e.error.is_some() => {
                 let message = e.error.clone().unwrap_or_default();
@@ -347,14 +362,25 @@ impl Painter<'_> {
                 .map(|s| (s.help.to_string(), ui.muted)),
             _ => None,
         };
-        if let Some((text, color)) = text {
-            self.buf.text(
-                d.x + 2,
-                d.y + 1,
-                &ellipsize(&text, room),
-                Style::new(color).on(ui.panel),
-            );
-        }
+        let (text, color) = text.unwrap_or((String::new(), ui.muted));
+        self.detail_line(&text, color);
+    }
+
+    /// The rule under the list and one line of text below it.
+    pub(super) fn detail_line(&mut self, text: &str, color: Rgb) {
+        let ui = self.ui;
+        let d = self.layout.detail;
+        let line = Style::new(ui.border).on(ui.panel);
+        self.buf.set(d.x, d.y, '├', line);
+        self.buf.hline(d.x + 1, d.y, d.w - 2, '─', line);
+        self.buf.set(d.right() - 1, d.y, '┤', line);
+        let room = d.w.saturating_sub(4);
+        self.buf.text(
+            d.x + 2,
+            d.y + 1,
+            &ellipsize(text, room),
+            Style::new(color).on(ui.panel),
+        );
     }
 
     // ----- controls ---------------------------------------------------------------------------
@@ -523,7 +549,7 @@ impl Painter<'_> {
     }
 
     /// The text field of an inline edit, with a block caret.
-    fn edit_field(&mut self, r: Rect, input: &super::widgets::TextInput, _bg: Rgb) {
+    pub(super) fn edit_field(&mut self, r: Rect, input: &super::widgets::TextInput, _bg: Rgb) {
         let ui = self.ui;
         let field = Rect::new(r.x, r.y, r.w, 1);
         self.buf.tint(field, ui.hover);

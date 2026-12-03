@@ -97,6 +97,12 @@ pub fn rows(
             command: Command::Launch(i),
         });
     }
+    out.push(Row {
+        group: GROUP_PROFILE,
+        text: super::menu::EDIT_PROFILES.to_string(),
+        key: String::new(),
+        command: Command::EditProfiles,
+    });
     for name in ACTIONS {
         if let Ok(action) = parse_action(name) {
             out.push(Row {
@@ -179,7 +185,7 @@ mod tests {
             (&names(&["pwsh"]), &names(&["ssh vps"])),
             &keys,
         );
-        let head: Vec<(&str, &str)> = list[..5].iter().map(|r| (r.group, &r.text[..])).collect();
+        let head: Vec<(&str, &str)> = list[..6].iter().map(|r| (r.group, &r.text[..])).collect();
         assert_eq!(
             head,
             [
@@ -187,6 +193,7 @@ mod tests {
                 (GROUP_TAB, "c"),
                 (GROUP_PROFILE, "pwsh"),
                 (GROUP_PROFILE, "ssh vps"),
+                (GROUP_PROFILE, "Edit profiles..."),
                 (GROUP_ACTION, "new_tab")
             ]
         );
@@ -194,7 +201,8 @@ mod tests {
         assert_eq!(list[2].command, Command::Profile(1));
         assert_eq!(list[3].command, Command::Launch(0));
         assert_eq!(list[3].key, "", "only the numbered profiles have a key");
-        assert_eq!(list.len(), 4 + ACTIONS.len());
+        assert_eq!(list[4].command, Command::EditProfiles);
+        assert_eq!(list.len(), 5 + ACTIONS.len());
     }
 
     #[test]

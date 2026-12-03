@@ -11,4 +11,4 @@ pub mod search;
 pub mod store;
 
 pub use schema::{Category, Kind, Setting, SETTINGS};
-pub use store::Store;
+pub use store::{ProfileEntry, Store};

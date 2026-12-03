@@ -432,11 +432,11 @@ fn navigation_between_sidebar_and_panel() {
 #[test]
 fn left_on_a_row_without_a_slider_goes_back_to_the_sidebar() {
     let mut app = screen("", (100, 30), "enter,esc,left,up");
-    assert_eq!(app.cats.len(), 10);
+    assert_eq!(app.cats.len(), 11);
     assert_eq!(app.cat, 0);
     assert_eq!(app.focus, super::app::Focus::Sidebar);
     run(&mut app, "k,j,end");
-    assert_eq!(app.cat, 9);
+    assert_eq!(app.cat, 10);
 }
 
 // ----- save and quit -----------------------------------------------------------------------------
@@ -565,8 +565,9 @@ fn click(app: &mut App, col: usize, row: usize) {
 fn clicking_categories_rows_and_toggles() {
     let mut app = screen("", (100, 30), "");
     app.render();
-    // Sidebar items sit two rows apart starting at row 8 (7-row wordmark above the panels).
-    click(&mut app, 8, 8 + 3 * 2);
+    // The eleven sidebar items sit one per row starting at row 8 (7-row wordmark above the
+    // panels; two rows apart they would not fit in the 22 rows of the box).
+    click(&mut app, 8, 8 + 3);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
     // The second row is the Blink toggle: its value area toggles it.
     app.render();
@@ -697,7 +698,7 @@ fn the_sidebar_collapses_into_tabs_when_narrow() {
     app.render();
     assert!(app.layout().unwrap().compact);
     // The dots at the right edge select categories.
-    click(&mut app, 60 - 21 + 2 * 3, 1);
+    click(&mut app, 60 - 23 + 2 * 3, 1);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
 }
 
@@ -992,4 +993,143 @@ fn frames_diffed_with_the_picture_equal_fresh_paints() {
     presenter.invalidate();
     screen.feed(&presenter.render(&frame));
     assert_eq!(placed(&screen), vec![(0, 2, 39, 7)]);
+}
+
+// ----- profiles -------------------------------------------------------------------------------
+
+/// Two profiles, one of them with every optional key.
+const PROFILES: &str = "\
+[font]
+size = 13.5
+
+[profile.PowerShell]
+command = \"pwsh.exe -NoLogo\"
+
+# the server
+[profile.VPS]
+command = \"ssh.exe deploy@example.org\"
+cwd = \"C:\\\\work\"
+title = \"prod\"
+icon = \"forged\"
+theme = \"campbell\"
+";
+
+/// Keys that reach the Profiles page from the start, with the list focused.
+const TO_PROFILES: &str = "tab,end,tab";
+
+#[test]
+fn golden_profiles_page_and_form() {
+    let screens = [
+        ("profiles", TO_PROFILES.to_string()),
+        ("profile_edit", format!("{TO_PROFILES},down,enter,tab,tab")),
+        (
+            "profile_new",
+            format!("{TO_PROFILES},end,enter,text:WSL,enter"),
+        ),
+    ];
+    for (w, h) in SIZES {
+        for (name, keys) in &screens {
+            let mut app = screen(PROFILES, (w, h), keys);
+            golden(name, &mut app);
+        }
+    }
+    let mut empty = screen(SAMPLE, (100, 30), TO_PROFILES);
+    golden("profiles_empty", &mut empty);
+}
+
+#[test]
+fn a_profile_is_created_from_the_last_row() {
+    let mut app = screen(PROFILES, (100, 30), TO_PROFILES);
+    assert_eq!(app.row_count(), 3);
+    run(&mut app, "end,enter");
+    assert!(matches!(app.mode, Mode::Profile(_)));
+    // Enter with no name, then with no command: the form stays and says why.
+    run(&mut app, "enter");
+    let Mode::Profile(s) = &app.mode else {
+        panic!("the form closed without a name");
+    };
+    assert!(s.error.is_some());
+    run(&mut app, "text:WSL,enter");
+    assert!(matches!(&app.mode, Mode::Profile(s) if s.error.is_some() && s.focus == 1));
+    run(&mut app, "text:wsl.exe,tab,text:~,enter");
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(app
+        .store
+        .text()
+        .ends_with("\n[profile.WSL]\ncommand = \"wsl.exe\"\ncwd = \"~\"\n"));
+    // The new profile is the selected row.
+    assert_eq!((app.row_count(), app.sel), (4, 2));
+}
+
+#[test]
+fn a_profile_is_edited_renamed_and_keeps_the_rest_of_the_file() {
+    let mut app = screen(PROFILES, (100, 30), TO_PROFILES);
+    // The name gets " 7" at its end; Space on the fifth field steps the icon to the first one.
+    run(&mut app, "enter,text: 7,tab,tab,tab,tab,space,enter");
+    let text = app.store.text();
+    assert!(text
+        .contains("[profile.PowerShell 7]\ncommand = \"pwsh.exe -NoLogo\"\nicon = \"rusted\"\n"));
+    assert!(text.contains("# the server\n[profile.VPS]\n"));
+    assert!(text.starts_with("[font]\nsize = 13.5\n"));
+    assert_eq!(app.store.config().profiles[0].name, "PowerShell 7");
+}
+
+#[test]
+fn escape_and_cancel_leave_the_file_alone() {
+    let mut app = screen(PROFILES, (100, 30), TO_PROFILES);
+    run(&mut app, "enter,text:zzz,esc");
+    assert!(matches!(app.mode, Mode::Browse));
+    // Cancel is the last button: Shift+Tab from the first field reaches it.
+    run(&mut app, "enter,text:zzz,shift+tab,enter");
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.store.text(), PROFILES);
+}
+
+#[test]
+fn a_profile_is_deleted_from_the_list_and_from_the_form() {
+    let mut app = screen(PROFILES, (100, 30), TO_PROFILES);
+    run(&mut app, "delete");
+    assert_eq!(
+        app.store
+            .profiles()
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["VPS"]
+    );
+    // Delete on "New profile" does nothing.
+    run(&mut app, "end,delete");
+    assert_eq!(app.row_count(), 2);
+    // In the form: past the six fields, Save, then Delete.
+    run(&mut app, "home,enter,tab,tab,tab,tab,tab,tab,tab,enter");
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(app.store.profiles().is_empty());
+    assert_eq!(app.store.text(), "[font]\nsize = 13.5\n\n# the server\n");
+    assert_eq!((app.row_count(), app.sel), (1, 0));
+}
+
+#[test]
+fn the_profile_form_answers_the_mouse() {
+    let mut app = screen(PROFILES, (100, 30), TO_PROFILES);
+    app.render();
+    // The right part of a row opens it.
+    let row = app.hits.find(super::app::Hit::Control(1)).unwrap();
+    click(&mut app, row.x + 2, row.y);
+    assert!(matches!(&app.mode, Mode::Profile(s) if s.original.as_deref() == Some("VPS")));
+    let spot = |app: &mut App, hit: super::app::Hit| {
+        app.render();
+        let r = app.hits.find(hit).unwrap();
+        (r.x + 1, r.y)
+    };
+    // A click focuses a field; a second click on a list field steps it.
+    let (x, y) = spot(&mut app, super::app::Hit::Field(4));
+    click(&mut app, x, y);
+    assert!(matches!(&app.mode, Mode::Profile(s) if s.focus == 4 && s.picked[0] == 2));
+    click(&mut app, x, y);
+    assert!(matches!(&app.mode, Mode::Profile(s) if s.picked[0] == 0));
+    // The first button saves: the icon key left the file.
+    let (x, y) = spot(&mut app, super::app::Hit::Button(0));
+    click(&mut app, x, y);
+    assert!(matches!(app.mode, Mode::Browse));
+    assert!(!app.store.text().contains("icon"));
 }

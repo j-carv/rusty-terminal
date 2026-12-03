@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings                              rusty.conf
-  ‹ ◐ Theme & colors ›                 ● ○ ○ ○ ○ ○ ○ ○ ○ ○
+  ‹ ◐ Theme & colors ›               ● ○ ○ ○ ○ ○ ○ ○ ○ ○ ○
  ╭─ Theme & colors ───────────────────────────────── 1/5 ─╮
  │▌   Theme                     Rusty Dark  ████████      │
  │                                                        │
@@ -35,8 +35,10 @@ r1 c5 fg=#16181d bg=#16181d
 r1 c6-19 fg=#d7dae0 bg=#16181d bold
 r1 c20 fg=#16181d bg=#16181d
 r1 c21 fg=#d7dae0 bg=#16181d
-r1 c22-38 fg=#16181d bg=#16181d
-r1 c39 fg=#e8743b bg=#16181d
+r1 c22-36 fg=#16181d bg=#16181d
+r1 c37 fg=#e8743b bg=#16181d
+r1 c38 fg=#16181d bg=#16181d
+r1 c39 fg=#8b93a1 bg=#16181d
 r1 c40 fg=#16181d bg=#16181d
 r1 c41 fg=#8b93a1 bg=#16181d
 r1 c42 fg=#16181d bg=#16181d
@@ -195,27 +197,27 @@ r17 c58-59 fg=#16181d bg=#16181d
 ──────────────────────────────── 1/5 ─╮
  │▌ ◐ Theme & colors    │ │
                                       │
- │                      │ │▌   Theme
+ │  ▦ ANSI palette      │ │▌   Theme
       Rusty Dark  ████████            │
- │  ▦ ANSI palette      │ │
-                                      │
- │                      │ │    Text
-      ▐████▌ #d7dae0                  │
  │  A Font              │ │
                                       │
- │                      │ │    Background
-      ▐████▌ #16181d                  │
- │  ▮ Cursor            │ │
-                                      │
- │                      │ │    Cursor color
-      ▐████▌ #e8743b                  │
+ │  ▮ Cursor            │ │    Text
+      ▐████▌ #d7dae0                  │
  │  ▢ Window            │ │
                                       │
- │                      │ │    Selection color
+ │  ↕ Scrolling         │ │    Background
+      ▐████▌ #16181d                  │
+ │  ↗ Mouse & selection │ │
+                                      │
+ │  ▣ Clipboard         │ │    Cursor color
+      ▐████▌ #e8743b                  │
+ │  ◇ Shortcuts         │ │
+                                      │
+ │  › Shell             │ │    Selection color
       ▐████▌ #5f3828                  │
- │  ↕ Scrolling         │ │
+ │  ≡ Profiles          │ │
                                       │
  │                      │ │
                                       │
- │  ↗ Mouse & selection │ │
+ │                      │ │
                                       │

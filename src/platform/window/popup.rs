@@ -71,9 +71,6 @@ impl State {
     /// The profile menu of the "+" button.
     pub(super) fn profile_menu_at(&mut self, at: (i32, i32)) -> Outcome {
         let names: Vec<String> = self.profile_entries().into_iter().map(|e| e.name).collect();
-        if names.is_empty() {
-            return Outcome::handled();
-        }
         let entries = menu::profile_menu(&names, &self.config.keys);
         self.open_menu("profile", at, entries, (None, None))
     }
@@ -204,6 +201,7 @@ impl State {
                 }
                 updated
             }
+            Command::EditProfiles => self.open_profile_settings(),
             Command::SelectTab(index) => {
                 self.switch_to(index);
                 updated

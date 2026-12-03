@@ -9,6 +9,11 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Tela de perfis nas Configurações** (`Ctrl+,` → Profiles; também "Edit profiles..." no menu do botão "+" e na
+  paleta de comandos): lista os perfis e cria, edita, renomeia e exclui sem abrir o arquivo. O formulário tem nome,
+  comando, pasta, título da aba, ícone e tema; Enter salva, Esc cancela, Delete na lista exclui. As seções
+  `[profile.<nome>]` são reescritas no lugar: comentários e o resto do arquivo ficam como estavam.
+
 - **Instalador com janela** (`rusty-<versão>-windows-x64-setup.exe`): um único `.exe` com o visual do site, que leva o
   MSI dentro e o executa em silêncio com as escolhas da tela (atalhos, "Open in Rusty", PATH). Por usuário, sem
   administrador, em português ou inglês conforme o Windows; `/quiet` instala sem janela. Ver docs/INSTALL.md.

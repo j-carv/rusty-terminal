@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
-  ‹ ◐ Theme & colors ›                 ● ○ ○ ○ ○ ○ ○ ○ ○ ○
+  ‹ ◐ Theme & colors ›               ● ○ ○ ○ ○ ○ ○ ○ ○ ○ ○
  ╭─ T╭─ Color — Text ─────────────────────────────────╮5 ─╮
  │   │                                                │   │
  │   │                                                │   │
@@ -35,8 +35,10 @@ r1 c5 fg=#0c0d0f bg=#0c0d0f
 r1 c6-19 fg=#727377 bg=#0c0d0f bold
 r1 c20 fg=#0c0d0f bg=#0c0d0f
 r1 c21 fg=#727377 bg=#0c0d0f
-r1 c22-38 fg=#0c0d0f bg=#0c0d0f
-r1 c39 fg=#7b3d1f bg=#0c0d0f
+r1 c22-36 fg=#0c0d0f bg=#0c0d0f
+r1 c37 fg=#7b3d1f bg=#0c0d0f
+r1 c38 fg=#0c0d0f bg=#0c0d0f
+r1 c39 fg=#4a4e55 bg=#0c0d0f
 r1 c40 fg=#0c0d0f bg=#0c0d0f
 r1 c41 fg=#4a4e55 bg=#0c0d0f
 r1 c42 fg=#0c0d0f bg=#0c0d0f

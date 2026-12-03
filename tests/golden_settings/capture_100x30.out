@@ -10,24 +10,24 @@ cursor 29,99 pending-wrap
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
  ╭──────────────────────╮ ╭─ Shortcuts ──────────────────────────────────────────────────── 1/53 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
- │                      │ │▌ ◆ New tab                             Ctrl   T                       ┃
- │  ▦ ANSI palette      ╭─ Shortcut — New tab ─────────────────────────────╮                      ┃
- │                      │                                                  │ift   W               ┃
- │  A Font           ◆1 │                                                  │b                     ┃
- │                      │               Press the shortcut…                │ift   Tab             ┃
- │  ▮ Cursor         ◆1 │                                                  │ift   PgUp            │
- │                      │                   Esc cancels                    │ift   PgDn            │
- │  ▢ Window            │                                                  │t   1                 │
- │                      │                                                  │t   2                 │
- │  ↕ Scrolling         ╰──────────────────────────────────────────────────╯t   3                 │
+ │  ▦ ANSI palette      │ │▌ ◆ New tab                             Ctrl   T                       ┃
+ │  A Font           ◆1 ╭─ Shortcut — New tab ─────────────────────────────╮                      ┃
+ │  ▮ Cursor         ◆1 │                                                  │ift   W               ┃
+ │  ▢ Window            │                                                  │b                     ┃
+ │  ↕ Scrolling         │               Press the shortcut…                │ift   Tab             ┃
+ │  ↗ Mouse & selection │                                                  │ift   PgUp            │
+ │  ▣ Clipboard         │                   Esc cancels                    │ift   PgDn            │
+ │▌ ◇ Shortcuts      ◆1 │                                                  │t   1                 │
+ │  › Shell             │                                                  │t   2                 │
+ │  ≡ Profiles          ╰──────────────────────────────────────────────────╯t   3                 │
  │                      │ │    Go to tab 4                         Ctrl   Alt   4                 │
- │  ↗ Mouse & selection │ │    Go to tab 5                         Ctrl   Alt   5                 │
+ │                      │ │    Go to tab 5                         Ctrl   Alt   5                 │
  │                      │ │    Go to tab 6                         Ctrl   Alt   6                 │
- │  ▣ Clipboard         │ │    Go to tab 7                         Ctrl   Alt   7                 │
+ │                      │ │    Go to tab 7                         Ctrl   Alt   7                 │
  │                      │ │    Go to tab 8                         Ctrl   Alt   8                 │
- │▌ ◇ Shortcuts      ◆1 │ │    Go to last tab                      Ctrl   Alt   9                 │
+ │                      │ │    Go to last tab                      Ctrl   Alt   9                 │
  │                      │ │    New tab, profile 1                  Ctrl   Shift   1               │
- │  › Shell             │ ├───────────────────────────────────────────────────────────────────────┤
+ │                      │ ├───────────────────────────────────────────────────────────────────────┤
  │                      │ │ Opens a new tab with the configured shell.                            │
  ╰──────────────────────╯ ╰───────────────────────────────────────────────────────────────────────╯
                                                                                             ? help
@@ -279,7 +279,11 @@ r8 c98 fg=#16191e bg=#08090b
 r8 c99 fg=#0c0d0f bg=#0c0d0f
 r9 c0 fg=#0c0d0f bg=#0c0d0f
 r9 c1 fg=#16191e bg=#08090b
-r9 c2-23 fg=#08090b bg=#08090b
+r9 c2-3 fg=#08090b bg=#08090b
+r9 c4 fg=#4a4e55 bg=#08090b
+r9 c5 fg=#08090b bg=#08090b
+r9 c6-17 fg=#4a4e55 bg=#08090b
+r9 c18-23 fg=#08090b bg=#08090b
 r9 c24 fg=#16191e bg=#08090b
 r9 c25 fg=#0c0d0f bg=#0c0d0f
 r9 c26 fg=#16191e bg=#08090b
@@ -300,8 +304,10 @@ r10 c1 fg=#16191e bg=#08090b
 r10 c2-3 fg=#08090b bg=#08090b
 r10 c4 fg=#4a4e55 bg=#08090b
 r10 c5 fg=#08090b bg=#08090b
-r10 c6-17 fg=#4a4e55 bg=#08090b
-r10 c18-23 fg=#08090b bg=#08090b
+r10 c6-9 fg=#4a4e55 bg=#08090b
+r10 c10-20 fg=#08090b bg=#08090b
+r10 c21-22 fg=#7b3d1f bg=#08090b
+r10 c23 fg=#08090b bg=#08090b
 r10 c24-26 fg=#e8743b bg=#0f1115
 r10 c27-44 fg=#d7dae0 bg=#0f1115 bold
 r10 c45-75 fg=#e8743b bg=#0f1115
@@ -310,7 +316,13 @@ r10 c98 fg=#4a4e55 bg=#08090b
 r10 c99 fg=#0c0d0f bg=#0c0d0f
 r11 c0 fg=#0c0d0f bg=#0c0d0f
 r11 c1 fg=#16191e bg=#08090b
-r11 c2-23 fg=#08090b bg=#08090b
+r11 c2-3 fg=#08090b bg=#08090b
+r11 c4 fg=#4a4e55 bg=#08090b
+r11 c5 fg=#08090b bg=#08090b
+r11 c6-11 fg=#4a4e55 bg=#08090b
+r11 c12-20 fg=#08090b bg=#08090b
+r11 c21-22 fg=#7b3d1f bg=#08090b
+r11 c23 fg=#08090b bg=#08090b
 r11 c24 fg=#e8743b bg=#0f1115
 r11 c25-74 fg=#0f1115 bg=#0f1115
 r11 c75 fg=#e8743b bg=#0f1115
@@ -325,10 +337,8 @@ r12 c1 fg=#16191e bg=#08090b
 r12 c2-3 fg=#08090b bg=#08090b
 r12 c4 fg=#4a4e55 bg=#08090b
 r12 c5 fg=#08090b bg=#08090b
-r12 c6-9 fg=#4a4e55 bg=#08090b
-r12 c10-20 fg=#08090b bg=#08090b
-r12 c21-22 fg=#7b3d1f bg=#08090b
-r12 c23 fg=#08090b bg=#08090b
+r12 c6-11 fg=#4a4e55 bg=#08090b
+r12 c12-23 fg=#08090b bg=#08090b
 r12 c24 fg=#e8743b bg=#0f1115
 r12 c25-74 fg=#0f1115 bg=#0f1115
 r12 c75 fg=#e8743b bg=#0f1115
@@ -338,7 +348,11 @@ r12 c98 fg=#4a4e55 bg=#08090b
 r12 c99 fg=#0c0d0f bg=#0c0d0f
 r13 c0 fg=#0c0d0f bg=#0c0d0f
 r13 c1 fg=#16191e bg=#08090b
-r13 c2-23 fg=#08090b bg=#08090b
+r13 c2-3 fg=#08090b bg=#08090b
+r13 c4 fg=#4a4e55 bg=#08090b
+r13 c5 fg=#08090b bg=#08090b
+r13 c6-14 fg=#4a4e55 bg=#08090b
+r13 c15-23 fg=#08090b bg=#08090b
 r13 c24 fg=#e8743b bg=#0f1115
 r13 c25-39 fg=#0f1115 bg=#0f1115
 r13 c40-58 fg=#d7dae0 bg=#0f1115 bold
@@ -355,9 +369,7 @@ r14 c1 fg=#16191e bg=#08090b
 r14 c2-3 fg=#08090b bg=#08090b
 r14 c4 fg=#4a4e55 bg=#08090b
 r14 c5 fg=#08090b bg=#08090b
-r14 c6-11 fg=#4a4e55 bg=#08090b
-r14 c12-20 fg=#08090b bg=#08090b
-r14 c21-22 fg=#7b3d1f bg=#08090b
+r14 c6-22 fg=#4a4e55 bg=#08090b
 r14 c23 fg=#08090b bg=#08090b
 r14 c24 fg=#e8743b bg=#0f1115
 r14 c25-74 fg=#0f1115 bg=#0f1115
@@ -370,7 +382,11 @@ r14 c98 fg=#16191e bg=#08090b
 r14 c99 fg=#0c0d0f bg=#0c0d0f
 r15 c0 fg=#0c0d0f bg=#0c0d0f
 r15 c1 fg=#16191e bg=#08090b
-r15 c2-23 fg=#08090b bg=#08090b
+r15 c2-3 fg=#08090b bg=#08090b
+r15 c4 fg=#4a4e55 bg=#08090b
+r15 c5 fg=#08090b bg=#08090b
+r15 c6-14 fg=#4a4e55 bg=#08090b
+r15 c15-23 fg=#08090b bg=#08090b
 r15 c24 fg=#e8743b bg=#0f1115
 r15 c25-43 fg=#0f1115 bg=#0f1115
 r15 c44-54 fg=#8b93a1 bg=#0f1115
@@ -384,11 +400,14 @@ r15 c98 fg=#16191e bg=#08090b
 r15 c99 fg=#0c0d0f bg=#0c0d0f
 r16 c0 fg=#0c0d0f bg=#0c0d0f
 r16 c1 fg=#16191e bg=#08090b
-r16 c2-3 fg=#08090b bg=#08090b
-r16 c4 fg=#4a4e55 bg=#08090b
-r16 c5 fg=#08090b bg=#08090b
-r16 c6-11 fg=#4a4e55 bg=#08090b
-r16 c12-23 fg=#08090b bg=#08090b
+r16 c2 fg=#7b3d1f bg=#101316
+r16 c3 fg=#08090b bg=#101316
+r16 c4 fg=#7b3d1f bg=#101316
+r16 c5 fg=#08090b bg=#101316
+r16 c6-14 fg=#727377 bg=#101316 bold
+r16 c15-20 fg=#08090b bg=#101316
+r16 c21-22 fg=#7b3d1f bg=#101316
+r16 c23 fg=#08090b bg=#101316
 r16 c24 fg=#e8743b bg=#0f1115
 r16 c25-74 fg=#0f1115 bg=#0f1115
 r16 c75 fg=#e8743b bg=#0f1115
@@ -400,7 +419,11 @@ r16 c98 fg=#16191e bg=#08090b
 r16 c99 fg=#0c0d0f bg=#0c0d0f
 r17 c0 fg=#0c0d0f bg=#0c0d0f
 r17 c1 fg=#16191e bg=#08090b
-r17 c2-23 fg=#08090b bg=#08090b
+r17 c2-3 fg=#08090b bg=#08090b
+r17 c4 fg=#4a4e55 bg=#08090b
+r17 c5 fg=#08090b bg=#08090b
+r17 c6-10 fg=#4a4e55 bg=#08090b
+r17 c11-23 fg=#08090b bg=#08090b
 r17 c24 fg=#e8743b bg=#0f1115
 r17 c25-74 fg=#0f1115 bg=#0f1115
 r17 c75 fg=#e8743b bg=#0f1115
@@ -415,8 +438,8 @@ r18 c1 fg=#16191e bg=#08090b
 r18 c2-3 fg=#08090b bg=#08090b
 r18 c4 fg=#4a4e55 bg=#08090b
 r18 c5 fg=#08090b bg=#08090b
-r18 c6-14 fg=#4a4e55 bg=#08090b
-r18 c15-23 fg=#08090b bg=#08090b
+r18 c6-13 fg=#4a4e55 bg=#08090b
+r18 c14-23 fg=#08090b bg=#08090b
 r18 c24-75 fg=#e8743b bg=#0f1115
 r18 c76-77 fg=#727377 bg=#151618
 r18 c78 fg=#08090b bg=#08090b
@@ -443,11 +466,7 @@ r19 c98 fg=#16191e bg=#08090b
 r19 c99 fg=#0c0d0f bg=#0c0d0f
 r20 c0 fg=#0c0d0f bg=#0c0d0f
 r20 c1 fg=#16191e bg=#08090b
-r20 c2-3 fg=#08090b bg=#08090b
-r20 c4 fg=#4a4e55 bg=#08090b
-r20 c5 fg=#08090b bg=#08090b
-r20 c6-22 fg=#4a4e55 bg=#08090b
-r20 c23 fg=#08090b bg=#08090b
+r20 c2-23 fg=#08090b bg=#08090b
 r20 c24 fg=#16191e bg=#08090b
 r20 c25 fg=#0c0d0f bg=#0c0d0f
 r20 c26 fg=#16191e bg=#08090b
@@ -481,11 +500,7 @@ r21 c98 fg=#16191e bg=#08090b
 r21 c99 fg=#0c0d0f bg=#0c0d0f
 r22 c0 fg=#0c0d0f bg=#0c0d0f
 r22 c1 fg=#16191e bg=#08090b
-r22 c2-3 fg=#08090b bg=#08090b
-r22 c4 fg=#4a4e55 bg=#08090b
-r22 c5 fg=#08090b bg=#08090b
-r22 c6-14 fg=#4a4e55 bg=#08090b
-r22 c15-23 fg=#08090b bg=#08090b
+r22 c2-23 fg=#08090b bg=#08090b
 r22 c24 fg=#16191e bg=#08090b
 r22 c25 fg=#0c0d0f bg=#0c0d0f
 r22 c26 fg=#16191e bg=#08090b
@@ -519,14 +534,7 @@ r23 c98 fg=#16191e bg=#08090b
 r23 c99 fg=#0c0d0f bg=#0c0d0f
 r24 c0 fg=#0c0d0f bg=#0c0d0f
 r24 c1 fg=#16191e bg=#08090b
-r24 c2 fg=#7b3d1f bg=#101316
-r24 c3 fg=#08090b bg=#101316
-r24 c4 fg=#7b3d1f bg=#101316
-r24 c5 fg=#08090b bg=#101316
-r24 c6-14 fg=#727377 bg=#101316 bold
-r24 c15-20 fg=#08090b bg=#101316
-r24 c21-22 fg=#7b3d1f bg=#101316
-r24 c23 fg=#08090b bg=#101316
+r24 c2-23 fg=#08090b bg=#08090b
 r24 c24 fg=#16191e bg=#08090b
 r24 c25 fg=#0c0d0f bg=#0c0d0f
 r24 c26 fg=#16191e bg=#08090b
@@ -560,11 +568,7 @@ r25 c98 fg=#16191e bg=#08090b
 r25 c99 fg=#0c0d0f bg=#0c0d0f
 r26 c0 fg=#0c0d0f bg=#0c0d0f
 r26 c1 fg=#16191e bg=#08090b
-r26 c2-3 fg=#08090b bg=#08090b
-r26 c4 fg=#4a4e55 bg=#08090b
-r26 c5 fg=#08090b bg=#08090b
-r26 c6-10 fg=#4a4e55 bg=#08090b
-r26 c11-23 fg=#08090b bg=#08090b
+r26 c2-23 fg=#08090b bg=#08090b
 r26 c24 fg=#16191e bg=#08090b
 r26 c25 fg=#0c0d0f bg=#0c0d0f
 r26 c26-98 fg=#16191e bg=#08090b

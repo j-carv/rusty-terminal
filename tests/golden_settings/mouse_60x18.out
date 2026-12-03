@@ -2,7 +2,7 @@ size 60x18
 cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
-  ‹ ↗ Mouse & selection ›              ○ ○ ○ ○ ○ ○ ● ○ ○ ○
+  ‹ ↗ Mouse & selection ›            ○ ○ ○ ○ ○ ○ ● ○ ○ ○ ○
  ╭─ Mouse & selection ────────────────────────────── 1/2 ─╮
  │▌   Alternate scroll          ━━●  On                   │
  │                                                        │
@@ -35,7 +35,9 @@ r1 c5 fg=#16181d bg=#16181d
 r1 c6-22 fg=#d7dae0 bg=#16181d bold
 r1 c23 fg=#16181d bg=#16181d
 r1 c24 fg=#d7dae0 bg=#16181d
-r1 c25-38 fg=#16181d bg=#16181d
+r1 c25-36 fg=#16181d bg=#16181d
+r1 c37 fg=#8b93a1 bg=#16181d
+r1 c38 fg=#16181d bg=#16181d
 r1 c39 fg=#8b93a1 bg=#16181d
 r1 c40 fg=#16181d bg=#16181d
 r1 c41 fg=#8b93a1 bg=#16181d
@@ -46,9 +48,9 @@ r1 c45 fg=#8b93a1 bg=#16181d
 r1 c46 fg=#16181d bg=#16181d
 r1 c47 fg=#8b93a1 bg=#16181d
 r1 c48 fg=#16181d bg=#16181d
-r1 c49 fg=#8b93a1 bg=#16181d
+r1 c49 fg=#e8743b bg=#16181d
 r1 c50 fg=#16181d bg=#16181d
-r1 c51 fg=#e8743b bg=#16181d
+r1 c51 fg=#8b93a1 bg=#16181d
 r1 c52 fg=#16181d bg=#16181d
 r1 c53 fg=#8b93a1 bg=#16181d
 r1 c54 fg=#16181d bg=#16181d

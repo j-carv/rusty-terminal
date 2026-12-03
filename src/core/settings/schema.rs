@@ -32,11 +32,13 @@ pub enum Category {
     Keys,
     /// Shell program.
     Shell,
+    /// The `[profile.<name>]` sections: a page of its own, not a list of settings.
+    Profiles,
 }
 
 impl Category {
     /// Every category, in sidebar order.
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Theme,
         Category::Palette,
         Category::Font,
@@ -47,6 +49,7 @@ impl Category {
         Category::Clipboard,
         Category::Keys,
         Category::Shell,
+        Category::Profiles,
     ];
 
     /// Display name.
@@ -62,6 +65,7 @@ impl Category {
             Category::Clipboard => "Clipboard",
             Category::Keys => "Shortcuts",
             Category::Shell => "Shell",
+            Category::Profiles => "Profiles",
         }
     }
 
@@ -78,6 +82,7 @@ impl Category {
             Category::Clipboard => '▣',
             Category::Keys => '◇',
             Category::Shell => '›',
+            Category::Profiles => '≡',
         }
     }
 
