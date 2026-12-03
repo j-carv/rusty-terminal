@@ -15,6 +15,10 @@ cada entrada fica na seção do release que a publica.
 
 ### Corrigido
 
+- Abrir e fechar as configurações (`Ctrl+,`) deixava o texto do terminal desenhado fora do lugar, deslocado para baixo e
+  para a direita (relato do usuário, Windows real). O modal apontava o renderizador para o seu painel e, numa janela de
+  um painel só, nada o devolvia ao painel do shell. É o "deslocado" que não tinha sido reproduzido na alpha.2: o teste
+  antigo não tinha texto na tela (`tests/modal_dpi.rs` agora tem, e falha sem a correção).
 - Modal de configurações (`Ctrl+,`): ao fechar, o fundo escurecido ficava para sempre no padding da janela e nas
   sobras da grade (o resto do corpo voltava ao normal). O fechamento agora apaga o fundo antes de repintar.
   O painel e o fundo passam a sair da mesma função pura (`core::modal::panel_in_client`, com as métricas e a

@@ -78,6 +78,11 @@ impl Drop for Window {
 
 impl Window {
     fn start() -> Window {
+        Window::start_with("cmd.exe /d /c ping.exe -n 61 127.0.0.1 >nul")
+    }
+
+    /// A window whose shell runs `cmd`.
+    fn start_with(cmd: &str) -> Window {
         let config =
             std::env::temp_dir().join(format!("rterm-modal-dpi-{}.conf", std::process::id()));
         std::fs::write(&config, CONFIG).expect("write the config");
@@ -85,7 +90,7 @@ impl Window {
             .env_remove("RTERM_LATENCY_LOG")
             .arg("--config")
             .arg(&config)
-            .args(["--cmd", "cmd.exe /d /c ping.exe -n 61 127.0.0.1 >nul"])
+            .args(["--cmd", cmd])
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -500,4 +505,75 @@ fn the_backdrop_and_the_panel_follow_a_resize_while_open() {
     window.close();
     let after = sample(window.hwnd, &closed_points);
     assert_same(&closed_points, &after, &closed, 1, "after the second close");
+}
+
+/// The shell's text stays where it was after the modal closes. The panel is drawn with the
+/// renderer pointed at it; a renderer left there draws every row of the shell at the panel's
+/// place afterwards (seen in a real window: the text slid towards the bottom right corner).
+#[test]
+fn the_text_of_the_shell_is_where_it_was_after_the_modal_closes() {
+    let _one = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    per_monitor_aware();
+    // The child leaves CON alone while the pseudo console starts (see `repeating` in window.rs).
+    let row = "echo ################################>CON";
+    let quiet = "ping.exe -n 3 127.0.0.1 >nul";
+    let window = Window::start_with(&format!(
+        "cmd.exe /d /c \"{quiet} & {row} & {row} & {row} & ping.exe -n 61 127.0.0.1 >nul\""
+    ));
+    let (w, h) = window.client();
+    let strip = ChromeMetrics::default()
+        .with_padding(8)
+        .scaled(
+            user32::DpiApi::load()
+                .dpi_for_window(window.hwnd)
+                .unwrap_or(96),
+        )
+        .strip_h as i32;
+    // Every third pixel of the body's left half: a glyph stroke cannot slip between the samples.
+    let points: Vec<(i32, i32)> = (strip..h)
+        .step_by(3)
+        .flat_map(|y| (0..w / 2).step_by(3).map(move |x| (x, y)))
+        .collect();
+    let ink = |samples: &[(u32, u32, u32)]| {
+        let background = samples[samples.len() - 1];
+        samples
+            .iter()
+            .filter(|c| **c != background && !marker(**c))
+            .count()
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let before = loop {
+        let now = sample(window.hwnd, &points);
+        if ink(&now) > 100 {
+            // The rows may still be arriving: take them once they stopped.
+            std::thread::sleep(Duration::from_millis(700));
+            break sample(window.hwnd, &points);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the shell's text never reached the screen"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    window.open();
+    window.close();
+    let after = sample(window.hwnd, &points);
+    assert_same(
+        &points,
+        &after,
+        &before,
+        1,
+        "the text after the modal closed",
+    );
+    // And again: the second opening starts from what the first one left.
+    window.open();
+    window.close();
+    let again = sample(window.hwnd, &points);
+    assert_same(&points, &again, &before, 1, "the text after a second modal");
 }

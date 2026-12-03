@@ -572,6 +572,11 @@ impl State {
             self.renderer
                 .draw_rows(&modal.term.grid, rows, None, &Default::default());
         }
+        // The renderer goes back to the pane in the fields. A window with one pane never points
+        // it again by itself (`with_pane` only does when it swaps panes), so without this the
+        // body would be drawn at the panel's place from here on: behind the panel after a
+        // change, and for good once the modal closes.
+        self.apply_pane_geometry();
     }
 
     // ----- input -----

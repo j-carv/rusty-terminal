@@ -350,6 +350,12 @@ Modelo:
 - Achado real (reproduzido e corrigido): ao fechar, o fundo escurecido ficava no padding e nas sobras da grade
   (um pixel do padding ia de (22,24,29) para (13,14,16)). Corrigido em `modal_close` (`modal_wipe_backdrop`).
   `tests/modal_dpi.rs` falha sem a correção.
+- **Resolvido em 2026-12-03 (a "tela quebrada"):** depois de desenhar o painel, `modal_paint` deixava o renderizador
+  apontado para ele; numa janela de um painel só, `with_pane` não reaplica a geometria, e todas as linhas do shell
+  passavam a sair na origem do painel (texto deslocado para baixo e para a direita, durante o modal depois de uma
+  mudança e para sempre depois de fechar). Não aparecia nos testes porque o filho deles não escrevia nada na tela
+  (só o cursor, que as comparações ignoram). Corrigido com `apply_pane_geometry` no fim de `modal_paint`; teste com
+  texto em `tests/modal_dpi.rs`. O texto abaixo fica como registro do que tinha sido descartado.
 - Não reproduzido: o deslocamento do painel e a "tela quebrada" vistos no Windows real. Causas testadas e descartadas
   sob Wine: unidades mistas (lógico x físico; o app é per-monitor v2, e cada cálculo usa `ChromeMetrics::scaled` e a
   célula medida no mesmo DPI); origem da pintura do corpo (a sombra é sobre a mesma área que as linhas); painel
