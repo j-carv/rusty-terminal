@@ -199,6 +199,7 @@ extern "system" {
     pub fn GetPixel(dc: Hdc, x: i32, y: i32) -> Colorref;
     pub fn GdiFlush() -> i32;
     pub fn GetStockObject(object: i32) -> Hgdiobj;
+    pub fn CreateSolidBrush(color: Colorref) -> Hgdiobj;
 }
 
 #[cfg(test)]

@@ -18,7 +18,6 @@
 use super::{Outcome, State};
 use crate::core::chrome::{border_hit, hit_test, Edge, Hit};
 use crate::core::config::{Colors, IconChoice};
-use crate::core::menu;
 use crate::platform::mouse::WheelAccumulator;
 use crate::platform::render::StripView;
 use crate::platform::spawn;
@@ -26,7 +25,6 @@ use crate::platform::theme;
 use crate::sys::dwmapi::Dwm;
 use crate::sys::gdi32::rgb;
 use crate::sys::kernel32::{self, Handle};
-use crate::sys::to_wide;
 use crate::sys::user32::{self as u32api, DpiApi, Hwnd, Lparam, MinMaxInfo, Point, Rect, Wparam};
 use std::ptr::{null, null_mut};
 
@@ -597,16 +595,11 @@ impl State {
                 Hit::Tab(i) | Hit::TabClose(i) => self.close_tab_request(i),
                 _ => Outcome::handled(),
             },
-            (Button::Right, false) if hit == Hit::NewTab => {
-                let mut pt = Point { x: at.0, y: at.1 };
-                // SAFETY: valid window handle and a live POINT.
-                unsafe { u32api::ClientToScreen(self.hwnd, &mut pt) };
-                let names = self.profile_entries().into_iter().map(|e| e.name).collect();
-                Outcome {
-                    profile_menu: Some((pt.x, pt.y, names)),
-                    ..Outcome::handled()
-                }
-            }
+            (Button::Right, false) if hit == Hit::NewTab => self.profile_menu_at(at),
+            (Button::Right, false) if matches!(hit, Hit::Tab(_)) => match hit {
+                Hit::Tab(i) => self.tab_menu_at(i, at),
+                _ => Outcome::handled(),
+            },
             (Button::Right, false) if hit == Hit::Caption => {
                 let mut pt = Point { x: at.0, y: at.1 };
                 // SAFETY: valid window handle and a live POINT.
@@ -699,91 +692,6 @@ impl State {
         if let Err(e) = spawn::launch_self(&args) {
             eprintln!("rterm: cannot open the settings window: {e}");
         }
-    }
-}
-
-/// Shows the profile menu of the "+" button at screen position `at` and, when a profile is
-/// picked, posts `WM_NEW_TAB` with its number. Modal: call it only with the state borrow
-/// released.
-pub(super) fn show_profile_menu(hwnd: Hwnd, at: (i32, i32), names: &[String]) {
-    if names.is_empty() {
-        return;
-    }
-    // SAFETY: plain call; the menu is destroyed below.
-    let menu = unsafe { u32api::CreatePopupMenu() };
-    if menu.is_null() {
-        return;
-    }
-    for (i, name) in names.iter().enumerate() {
-        let text = to_wide(name);
-        // SAFETY: `menu` is the popup menu made above and `text` is NUL-terminated UTF-16 that
-        // outlives the call (the menu copies it).
-        unsafe { u32api::AppendMenuW(menu, u32api::MF_STRING, i + 1, text.as_ptr()) };
-    }
-    // SAFETY: with TPM_RETURNCMD the call returns the chosen item (0 for none) instead of
-    // posting it.
-    let picked = unsafe {
-        u32api::TrackPopupMenu(
-            menu,
-            u32api::TPM_RETURNCMD | u32api::TPM_RIGHTBUTTON,
-            at.0,
-            at.1,
-            0,
-            hwnd,
-            null(),
-        )
-    };
-    // SAFETY: the menu is ours and no longer shown.
-    unsafe { u32api::DestroyMenu(menu) };
-    if picked > 0 {
-        // SAFETY: plain call; posting to the window.
-        unsafe { u32api::PostMessageW(hwnd, super::WM_NEW_TAB, picked as usize, 0) };
-    }
-}
-
-/// Shows the context menu `entries` at screen position `at` and, when an entry is picked, posts
-/// `WM_MENU_ACTION` with its id. Modal: call it only with the state borrow released.
-pub(super) fn show_context_menu(hwnd: Hwnd, at: (i32, i32), entries: &[menu::Entry]) {
-    // SAFETY: plain call; the menu is destroyed below.
-    let popup = unsafe { u32api::CreatePopupMenu() };
-    if popup.is_null() {
-        return;
-    }
-    for entry in entries {
-        let (flags, id, text) = match entry {
-            menu::Entry::Separator => (u32api::MF_SEPARATOR, 0, Vec::new()),
-            menu::Entry::Item { id, text, enabled } => {
-                let grey = if *enabled { 0 } else { u32api::MF_GRAYED };
-                (u32api::MF_STRING | grey, *id, to_wide(text))
-            }
-        };
-        let text = if text.is_empty() {
-            null()
-        } else {
-            text.as_ptr()
-        };
-        // SAFETY: `popup` is the menu made above; `text` is null (a separator) or NUL-terminated
-        // UTF-16 that outlives the call (the menu copies it).
-        unsafe { u32api::AppendMenuW(popup, flags, id, text) };
-    }
-    // SAFETY: with TPM_RETURNCMD the call returns the chosen item (0 for none) instead of
-    // posting it.
-    let picked = unsafe {
-        u32api::TrackPopupMenu(
-            popup,
-            u32api::TPM_RETURNCMD | u32api::TPM_RIGHTBUTTON,
-            at.0,
-            at.1,
-            0,
-            hwnd,
-            null(),
-        )
-    };
-    // SAFETY: the menu is ours and no longer shown.
-    unsafe { u32api::DestroyMenu(popup) };
-    if picked > 0 {
-        // SAFETY: plain call; posting to the window.
-        unsafe { u32api::PostMessageW(hwnd, super::WM_MENU_ACTION, picked as usize, 0) };
     }
 }
 

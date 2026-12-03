@@ -1,75 +1,217 @@
-//! The context menu of a pane: which entries it has for the state under the pointer.
+//! The context menus: which entries each one has for the state under the pointer, and how big
+//! each entry is drawn.
 //!
-//! The entries are a fixed table of key-binding actions ([`ITEMS`]); an entry's id is its place in
-//! the table plus one (0 is "nothing picked"), so the platform layer can show the menu, get an
-//! id back and run [`action`] of it. What changes with the state is which entries are there and
-//! which are greyed: Copy needs a selection, and the pane entries beyond the two splits only
-//! make sense in a tab that is already split.
+//! Three menus share the model: the pane's (right click on the text, or the Menu key), a tab's
+//! (right click on a tab of the strip) and the profile list of the "+" button. An entry carries
+//! the [`Command`] it runs; the platform layer shows the entries, drawn with the theme, and
+//! runs the command of the one picked. What changes with the state is which entries are there
+//! and which are greyed: Copy needs a selection, the link entries a link under the pointer, the
+//! pane entries beyond the two splits a tab that is already split.
 
 use crate::core::config::{Action, KeyMap};
 use crate::core::settings::chords::chord_caps;
 
-/// Every entry the menu can have: its label and what it runs.
-pub const ITEMS: &[(&str, Action)] = &[
-    ("Copy", Action::Copy),
-    ("Paste", Action::Paste),
-    ("Find", Action::Search),
-    ("Split right", Action::SplitVertical),
-    ("Split down", Action::SplitHorizontal),
-    ("Zoom pane", Action::ToggleZoomPane),
-    ("Close pane", Action::ClosePane),
-    ("New tab", Action::NewTab),
-    ("Close tab", Action::CloseTab),
-    ("Settings", Action::OpenSettings),
-];
+/// What an entry does when picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// A key-binding action, run as the key would run it.
+    Run(Action),
+    /// Open the link that was under the pointer.
+    OpenLink,
+    /// Copy the address of that link.
+    CopyLink,
+    /// Close the tab at this place of the strip.
+    CloseTab(usize),
+    /// Close every tab but the one at this place.
+    CloseOtherTabs(usize),
+    /// Open a tab with profile `n` of the "+" menu (from 1).
+    Profile(u8),
+}
 
-/// One line of the menu.
+/// One line of a menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
     /// A line between groups.
     Separator,
-    /// An entry of [`ITEMS`].
+    /// Something to pick.
     Item {
-        /// Its id (place in [`ITEMS`] plus one).
-        id: usize,
-        /// The label, with the key bound to the action after a tab (shown right-aligned).
+        /// The label.
         text: String,
+        /// The key bound to the command (`Ctrl+Shift+C`), shown at the right; may be empty.
+        key: String,
         /// False: shown greyed and cannot be picked.
         enabled: bool,
+        /// What picking it does.
+        command: Command,
     },
 }
 
-/// The action of entry `id`.
-pub fn action(id: usize) -> Option<Action> {
-    ITEMS.get(id.checked_sub(1)?).map(|(_, a)| *a)
+/// What is under the pointer of a pane's menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PaneContext {
+    /// There is selected text.
+    pub selection: bool,
+    /// The pointer is over a link.
+    pub link: bool,
+    /// The tab shows more than one pane (or one zoomed).
+    pub split: bool,
 }
 
-/// The menu for a pane. `selection`: there is selected text; `split`: the tab shows more than
-/// one pane (or one zoomed). `keys` gives the shortcut shown beside each entry.
-pub fn entries(selection: bool, split: bool, keys: &KeyMap) -> Vec<Entry> {
-    let mut out = Vec::new();
-    for (i, (label, act)) in ITEMS.iter().enumerate() {
-        let pane_only = matches!(act, Action::ToggleZoomPane | Action::ClosePane);
-        if pane_only && !split {
-            continue;
-        }
-        if matches!(
-            act,
-            Action::Search | Action::SplitVertical | Action::NewTab | Action::OpenSettings
-        ) {
-            out.push(Entry::Separator);
-        }
-        let text = match keys.chord_of(*act) {
-            Some(chord) => format!("{label}\t{}", chord_caps(&chord).join("+")),
-            None => (*label).to_string(),
-        };
-        out.push(Entry::Item {
-            id: i + 1,
-            text,
-            enabled: selection || *act != Action::Copy,
-        });
+/// The key shown beside an entry that runs `action`: of the chords bound to it, the one with
+/// the shortest key name (`Ctrl+Shift+C` rather than `Ctrl+Ins`); empty when none is bound.
+fn key_label(action: Action, keys: &KeyMap) -> String {
+    keys.iter()
+        .filter(|(_, a)| **a == action)
+        .map(|(chord, _)| chord_caps(chord))
+        .min_by_key(|caps| caps.last().map_or(usize::MAX, |key| key.chars().count()))
+        .map_or_else(String::new, |caps| caps.join("+"))
+}
+
+fn item(text: &str, command: Command, enabled: bool, keys: &KeyMap) -> Entry {
+    let key = match command {
+        Command::Run(action) => key_label(action, keys),
+        Command::Profile(n @ 1..=9) => key_label(Action::NewTabProfile(n), keys),
+        _ => String::new(),
+    };
+    Entry::Item {
+        text: text.to_string(),
+        key,
+        enabled,
+        command,
     }
+}
+
+/// The menu of a pane. `keys` gives the shortcut shown beside each entry.
+pub fn pane_menu(ctx: PaneContext, keys: &KeyMap) -> Vec<Entry> {
+    use Action::*;
+    let run = |text: &str, action: Action| item(text, Command::Run(action), true, keys);
+    let mut out = Vec::new();
+    if ctx.link {
+        out.push(item("Open link", Command::OpenLink, true, keys));
+        out.push(item("Copy link", Command::CopyLink, true, keys));
+        out.push(Entry::Separator);
+    }
+    out.push(item("Copy", Command::Run(Copy), ctx.selection, keys));
+    out.push(run("Paste", Paste));
+    out.push(Entry::Separator);
+    out.push(run("Find", Search));
+    out.push(Entry::Separator);
+    out.push(run("Split right", SplitVertical));
+    out.push(run("Split down", SplitHorizontal));
+    if ctx.split {
+        out.push(run("Zoom pane", ToggleZoomPane));
+        out.push(run("Close pane", ClosePane));
+    }
+    out.push(Entry::Separator);
+    out.push(run("New tab", NewTab));
+    out.push(run("Close tab", CloseTab));
+    out.push(Entry::Separator);
+    out.push(run("Settings", OpenSettings));
     out
+}
+
+/// The menu of the tab at place `index` of a strip with `count` tabs. The tab is made the
+/// active one before the menu shows, so the move entries are the key-binding actions.
+pub fn tab_menu(index: usize, count: usize, keys: &KeyMap) -> Vec<Entry> {
+    use Action::*;
+    vec![
+        item("New tab", Command::Run(NewTab), true, keys),
+        Entry::Separator,
+        item("Move left", Command::Run(MoveTabLeft), index > 0, keys),
+        item(
+            "Move right",
+            Command::Run(MoveTabRight),
+            index + 1 < count,
+            keys,
+        ),
+        Entry::Separator,
+        item("Close tab", Command::CloseTab(index), true, keys),
+        item(
+            "Close other tabs",
+            Command::CloseOtherTabs(index),
+            count > 1,
+            keys,
+        ),
+    ]
+}
+
+/// The menu of the "+" button: one entry per profile, the first nine with their shortcut.
+pub fn profile_menu(names: &[String], keys: &KeyMap) -> Vec<Entry> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| item(name, Command::Profile((i + 1).min(255) as u8), true, keys))
+        .collect()
+}
+
+/// The command of the entry with id `id` (its place in `entries` plus one; 0 is "nothing
+/// picked"), if it can be picked.
+pub fn command(entries: &[Entry], id: usize) -> Option<Command> {
+    match entries.get(id.checked_sub(1)?)? {
+        Entry::Item {
+            enabled: true,
+            command,
+            ..
+        } => Some(*command),
+        _ => None,
+    }
+}
+
+/// Sizes of a menu's parts in pixels at 96 DPI (see [`Sizes::scaled`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sizes {
+    /// Space left and right of an entry's text.
+    pub pad_x: i32,
+    /// Space above and below an entry's text.
+    pub pad_y: i32,
+    /// Smallest space between the label and the key.
+    pub gap: i32,
+    /// Height of a separator's row (the line is drawn in its middle).
+    pub separator: i32,
+    /// Inset of the highlight from the entry's edges.
+    pub inset: i32,
+    /// Narrowest a menu gets.
+    pub min_width: i32,
+}
+
+impl Sizes {
+    /// The sizes at 96 DPI.
+    pub const BASE: Sizes = Sizes {
+        pad_x: 14,
+        pad_y: 6,
+        gap: 28,
+        separator: 9,
+        inset: 3,
+        min_width: 160,
+    };
+
+    /// The sizes at `dpi`.
+    pub fn scaled(dpi: u32) -> Sizes {
+        let s = |v: i32| (v * dpi as i32 + 48) / 96;
+        let b = Sizes::BASE;
+        Sizes {
+            pad_x: s(b.pad_x),
+            pad_y: s(b.pad_y),
+            gap: s(b.gap),
+            separator: s(b.separator),
+            inset: s(b.inset),
+            min_width: s(b.min_width),
+        }
+    }
+
+    /// Width and height of `entry`, given the widths of its label and key and the height of
+    /// a line of text. Every entry asks for the room its own text needs; the menu is as wide
+    /// as its widest entry.
+    pub fn entry_size(&self, entry: &Entry, text_w: i32, key_w: i32, text_h: i32) -> (i32, i32) {
+        match entry {
+            Entry::Separator => (self.min_width, self.separator),
+            Entry::Item { .. } => {
+                let key = if key_w > 0 { self.gap + key_w } else { 0 };
+                let w = 2 * self.pad_x + text_w + key;
+                (w.max(self.min_width), text_h + 2 * self.pad_y)
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -82,8 +224,7 @@ mod tests {
             .map(|e| match e {
                 Entry::Separator => "-".to_string(),
                 Entry::Item { text, enabled, .. } => {
-                    let label = text.split('\t').next().unwrap_or_default();
-                    format!("{label}{}", if *enabled { "" } else { " (off)" })
+                    format!("{text}{}", if *enabled { "" } else { " (off)" })
                 }
             })
             .collect()
@@ -93,7 +234,7 @@ mod tests {
     fn a_single_pane_without_selection_has_copy_greyed_and_no_pane_entries() {
         let keys = Config::default().keys;
         assert_eq!(
-            labels(&entries(false, false, &keys)),
+            labels(&pane_menu(PaneContext::default(), &keys)),
             [
                 "Copy (off)",
                 "Paste",
@@ -112,50 +253,101 @@ mod tests {
     }
 
     #[test]
-    fn a_split_tab_with_a_selection_has_everything() {
+    fn a_split_tab_with_a_selection_over_a_link_has_everything() {
         let keys = Config::default().keys;
-        let list = entries(true, true, &keys);
-        let names = labels(&list);
-        assert_eq!(names[0], "Copy");
+        let ctx = PaneContext {
+            selection: true,
+            link: true,
+            split: true,
+        };
+        let names = labels(&pane_menu(ctx, &keys));
+        assert_eq!(names[..4], ["Open link", "Copy link", "-", "Copy"]);
         assert!(names.contains(&"Zoom pane".to_string()));
         assert!(names.contains(&"Close pane".to_string()));
         assert!(!names.iter().any(|n| n.ends_with("(off)")));
     }
 
     #[test]
-    fn ids_lead_back_to_the_actions_and_zero_is_nothing() {
-        assert_eq!(action(0), None);
-        assert_eq!(action(ITEMS.len() + 1), None);
-        for entry in entries(true, true, &Config::default().keys) {
-            if let Entry::Item { id, text, .. } = entry {
-                let label = text.split('\t').next().unwrap_or_default();
-                assert_eq!(Some(ITEMS[id - 1].1), action(id));
-                assert_eq!(ITEMS[id - 1].0, label);
-            }
-        }
+    fn ids_lead_to_the_commands_and_greyed_entries_separators_and_zero_to_nothing() {
+        let list = pane_menu(PaneContext::default(), &Config::default().keys);
+        assert_eq!(command(&list, 0), None);
+        assert_eq!(command(&list, 1), None, "Copy is greyed");
+        assert_eq!(command(&list, 2), Some(Command::Run(Action::Paste)));
+        assert_eq!(command(&list, 3), None, "a separator");
+        assert_eq!(
+            command(&list, list.len()),
+            Some(Command::Run(Action::OpenSettings))
+        );
+        assert_eq!(command(&list, list.len() + 1), None);
     }
 
     #[test]
-    fn the_bound_key_is_shown_after_a_tab_and_an_unbound_action_has_none() {
+    fn the_bound_key_is_shown_and_an_unbound_action_has_none() {
         let mut keys = Config::default().keys;
-        let paste = entries(false, false, &keys)
-            .into_iter()
-            .find_map(|e| match e {
-                Entry::Item { text, .. } if text.starts_with("Paste") => Some(text),
-                _ => None,
-            })
-            .unwrap();
-        let chord = keys
-            .chord_of(Action::Paste)
-            .expect("paste is bound by default");
-        assert_eq!(paste, format!("Paste\t{}", chord_caps(&chord).join("+")));
+        let key_of = |list: &[Entry], label: &str| {
+            list.iter()
+                .find_map(|e| match e {
+                    Entry::Item { text, key, .. } if text == label => Some(key.clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let list = pane_menu(PaneContext::default(), &keys);
+        // Of Shift+Ins and Ctrl+Shift+V, the one with the letter.
+        assert_eq!(key_of(&list, "Paste"), "Ctrl+Shift+V");
         while let Some(chord) = keys.chord_of(Action::Paste) {
             keys.remove(&chord);
         }
-        assert!(entries(false, false, &keys).contains(&Entry::Item {
-            id: 2,
-            text: "Paste".into(),
-            enabled: true
-        }));
+        let list = pane_menu(PaneContext::default(), &keys);
+        assert_eq!(key_of(&list, "Paste"), "");
+    }
+
+    #[test]
+    fn a_tab_menu_greys_the_moves_at_the_ends_and_close_others_when_alone() {
+        let keys = Config::default().keys;
+        assert_eq!(
+            labels(&tab_menu(0, 1, &keys)),
+            [
+                "New tab",
+                "-",
+                "Move left (off)",
+                "Move right (off)",
+                "-",
+                "Close tab",
+                "Close other tabs (off)"
+            ]
+        );
+        let middle = tab_menu(1, 3, &keys);
+        assert!(!labels(&middle).iter().any(|n| n.ends_with("(off)")));
+        assert_eq!(command(&middle, 6), Some(Command::CloseTab(1)));
+        assert_eq!(command(&middle, 7), Some(Command::CloseOtherTabs(1)));
+        assert!(labels(&tab_menu(2, 3, &keys)).contains(&"Move right (off)".to_string()));
+    }
+
+    #[test]
+    fn the_profile_menu_numbers_the_profiles_from_one() {
+        let names = vec!["PowerShell".to_string(), "cmd".to_string()];
+        let list = profile_menu(&names, &Config::default().keys);
+        assert_eq!(labels(&list), ["PowerShell", "cmd"]);
+        assert_eq!(command(&list, 2), Some(Command::Profile(2)));
+    }
+
+    #[test]
+    fn an_entry_is_as_wide_as_its_text_and_key_and_never_narrower_than_the_minimum() {
+        let s = Sizes::BASE;
+        let it = item("Copy", Command::OpenLink, true, &KeyMap::default());
+        assert_eq!(
+            s.entry_size(&it, 10, 0, 16),
+            (s.min_width, 16 + 2 * s.pad_y)
+        );
+        assert_eq!(
+            s.entry_size(&it, 120, 80, 16).0,
+            2 * s.pad_x + 120 + s.gap + 80
+        );
+        assert_eq!(s.entry_size(&Entry::Separator, 0, 0, 16).1, s.separator);
+        // 150 %: every part grows with the DPI.
+        let big = Sizes::scaled(144);
+        assert_eq!(big.pad_x, 21);
+        assert_eq!(big.min_width, 240);
     }
 }

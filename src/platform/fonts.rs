@@ -80,7 +80,7 @@ pub fn quality_of(antialias: Antialias) -> u8 {
 /// Whether the font selected into `dc` lets GDI smooth it in grayscale at `px` pixels per em.
 /// Older faces (Courier New, Lucida Console) turn it off for a range of sizes in their `gasp`
 /// table, and GDI then draws them with no smoothing at all; ClearType ignores that table.
-pub fn gray_allowed(dc: Hdc, px: i32) -> bool {
+pub(crate) fn gray_allowed(dc: Hdc, px: i32) -> bool {
     const GASP: u32 = u32::from_le_bytes(*b"gasp");
     let mut table = [0u8; 4 + 4 * 16];
     // SAFETY: `dc` is a live DC and `table` is valid for `table.len()` bytes; the call fails

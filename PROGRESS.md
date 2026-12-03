@@ -1351,6 +1351,13 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   `frame::show_context_menu` (`TrackPopupMenu`, depois do borrow; a escolha volta como `WM_MENU_ACTION` e passa por
   `run_action`). `[mouse] right_click = menu` é o novo padrão; abre na soltura do botão; tecla Menu abre no cursor.
   Teste em `tests/window.rs` (duplo clique, botão direito, Down, Enter: a palavra vai para o clipboard).
-  **Fica na fila** (spec em `docs/HANDOFF.md`): menu desenhado pelo Rusty com o tema (o nativo sai claro sobre a janela
-  escura), entradas para link/aba/imagem, itens de mods e `[context_menu]`.
+- **Menus com o tema e sensíveis ao contexto.** Os itens passaram a `MF_OWNERDRAW`: `window/popup.rs` (o que mostrar,
+  `WM_MEASUREITEM`/`WM_DRAWITEM`, execução do `Command` escolhido) e `render/chrome/menu.rs` (pintura no DC do popup
+  com a paleta e a fonte da faixa). `core/menu.rs` virou o modelo dos três menus (`pane_menu` com Open/Copy link,
+  `tab_menu`, `profile_menu`) e das medidas (`Sizes`). O menu de perfis antigo (`show_profile_menu`, `WM_NEW_TAB`) saiu.
+  Testes: `core::menu` (7), `tests/tabs.rs` (clique direito na aba: cor do tema nos pixels do popup e Close other
+  tabs) e o de `tests/window.rs`. As varreduras de `tests/window.rs` começam abaixo da faixa (y = 36), porque o clique
+  direito numa aba agora abre um menu modal. **A validar no Windows real:** W-6.8c (moldura do popup no Windows 11,
+  150 %). **Fica na fila** (`docs/HANDOFF.md`): moldura/sombra próprias, submenus, entradas extras, imagem, mods e
+  `[context_menu]`.
 

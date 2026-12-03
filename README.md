@@ -380,7 +380,9 @@ Padrões de `src/core/config.rs`. Todos podem ser trocados na seção `[keys]`.
 | `Ctrl+Shift+O` | copiar a saída do último comando |
 | `Ctrl+clique` | abrir o link ou caminho sob o ponteiro |
 
-O clique direito abre o menu de contexto (copiar, colar, buscar, dividir o painel, abas, configurações);
+O clique direito abre o menu de contexto, desenhado com o tema (copiar, colar, buscar, dividir o painel, abas,
+configurações; sobre um link, abrir e copiar o link); o clique direito numa aba abre o menu da aba (mover, fechar,
+fechar as outras);
 a tecla Menu do teclado abre o mesmo menu no cursor do texto. `[mouse] right_click` troca o menu por
 copiar/colar direto (`copy_or_paste`), só colar (`paste`) ou nada (`none`). Num programa que usa o mouse
 (vim, tmux), `Shift` devolve o mouse ao terminal.

@@ -31,6 +31,7 @@ use crate::sys::kernel32::Handle;
 use crate::sys::user32;
 use std::ptr::{null, null_mut};
 
+mod menu;
 mod search;
 pub use search::SearchView;
 

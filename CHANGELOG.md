@@ -16,8 +16,13 @@ cada entrada fica na seção do release que a publica.
 - Menu de contexto no botão direito (`[mouse] right_click = menu`, o novo padrão): Copy (cinza sem seleção), Paste,
   Find, Split right/down, Zoom pane e Close pane (só numa aba dividida), New tab, Close tab e Settings, cada um com o
   atalho configurado ao lado. A tecla Menu abre o mesmo menu sob o cursor do texto; num programa que usa o mouse,
-  `Shift`+botão direito. É um menu nativo (`TrackPopupMenu`); o menu desenhado pelo Rusty, com tema, do `docs/HANDOFF.md`
-  continua na fila. O comportamento anterior é `right_click = copy_or_paste`.
+  `Shift`+botão direito. O comportamento anterior é `right_click = copy_or_paste`.
+- Os menus são **desenhados pelo Rusty com o tema** (cor da faixa ao fundo, realce do hover, texto e atalho alinhado à
+  direita na fonte da faixa; itens `MF_OWNERDRAW` num popup do sistema, sem timer e sem COM) e **sensíveis ao contexto**:
+  sobre um link ou caminho o menu do painel ganha **Open link** e **Copy link**; o clique direito numa **aba** abre o
+  menu da aba (New tab, Move left/right, Close tab, Close other tabs) e a torna a ativa; o menu de perfis do "+" usa o
+  mesmo desenho e mostra o atalho de cada perfil. Dos atalhos de uma ação aparece o de letra (`Ctrl+Shift+C`, não
+  `Ctrl+Ins`).
 - `[font] antialias = grayscale | cleartype | none` (Configurações > Font > Smoothing), aplicado na hora.
 
 ### Alterado

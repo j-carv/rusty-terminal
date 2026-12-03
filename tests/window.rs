@@ -504,7 +504,8 @@ fn sweep_copy(
     std::thread::sleep(Duration::from_millis(700));
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
-        for y in (6..110).step_by(6) {
+        // Below the tab strip (32 px at 96 DPI): a right click on a tab opens the tab's menu.
+        for y in (36..110).step_by(6) {
             set_clipboard(owner, "");
             click_left(hwnd, x, y, clicks);
             right_click(hwnd, x, y);
@@ -575,7 +576,8 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut copied = None;
     'sweep: while Instant::now() < deadline {
-        for y in (6..110).step_by(6) {
+        // Below the tab strip (32 px at 96 DPI): a right click on a tab opens the tab's menu.
+        for y in (36..110).step_by(6) {
             set_clipboard(owner, "");
             // Press at the first cell of the row, drag across 12 cells, release, copy.
             post(hwnd, user32::WM_LBUTTONDOWN, 1, mouse_lparam(5, y));
@@ -638,7 +640,8 @@ fn right_click_opens_the_context_menu_and_its_copy_entry_copies_the_selection() 
     let deadline = Instant::now() + Duration::from_secs(25);
     let mut copied = None;
     'sweep: while Instant::now() < deadline {
-        for y in (6..110).step_by(6) {
+        // Below the tab strip (32 px at 96 DPI): a right click on a tab opens the tab's menu.
+        for y in (36..110).step_by(6) {
             set_clipboard(owner, "");
             click_left(hwnd, 14, y, 2);
             right_click(hwnd, 14, y);

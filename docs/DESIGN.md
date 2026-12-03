@@ -345,8 +345,8 @@ Tudo discreto: nada é desenhado no texto, nenhum rótulo nem dica.
   a mais de 40 px abaixo da faixa não faz nada (destacar abas é fora do escopo).
 - **Duplo clique na área de arrastar (`Hit::Caption`):** maximiza ou restaura.
 - **Clique direito na área de arrastar:** menu do sistema (`GetSystemMenu` + `TrackPopupMenu`), com Restaurar,
-  Mover, Tamanho, Minimizar, Maximizar, Fechar. Clique direito numa aba: menu de contexto da aba (renomear, duplicar,
-  fechar outras), quando existir.
+  Mover, Tamanho, Minimizar, Maximizar, Fechar. Clique direito numa aba: a aba vira a ativa e abre o menu da aba (New tab,
+  Move left/right, Close tab, Close other tabs; `core::menu::tab_menu`). Renomear e duplicar não existem.
 - **Arrastar a área de arrastar:** `HTCAPTION` (o sistema move a janela, inclusive com Aero Snap).
 - **Bordas:** `border_hit` devolve a borda ou canto; a camada de janela o converte em `HTTOP`…`HTBOTTOMRIGHT`.
   Maximizada não há bordas. A borda superior fica dentro da faixa, por cima dos 4 px de margem.
@@ -398,7 +398,8 @@ A faixa segue o que está escrito nas seções 4 e 5; o que mudou ou foi decidid
 `window/frame.rs`, `render/chrome.rs`):
 
 - **Poucos elementos, nenhum extra.** Ícone, título, "×" (só na ativa e no hover) e o "+". Sem contador, selo, rótulo ou botão
-  novo. O clique direito no "+" abre o menu de perfis (`TrackPopupMenu`); o menu de contexto da aba (renomear, duplicar) não existe.
+  novo. O clique direito no "+" abre o menu de perfis e o clique direito numa aba, o menu da aba (os dois com o desenho temático de `window/popup.rs`).
+- **Menus de contexto (painel, aba, perfis).** Um popup do sistema (`TrackPopupMenu`) com todos os itens `MF_OWNERDRAW`: a janela mede (`WM_MEASUREITEM`) e pinta (`WM_DRAWITEM`) cada um em `render/chrome/menu.rs`. Fundo `strip` (também o pincel do popup, `SetMenuInfo` + `MNS_NOCHECK`), item sob o ponteiro/teclas em `hover` com recuo de 3 px, rótulo em `foreground` (`muted` se desabilitado), atalho em `muted` alinhado à direita, separador de 1 px em `border`. Medidas em `core::menu::Sizes` (96 DPI: 14 px laterais, 6 px verticais, 28 px entre rótulo e atalho, largura mínima 160 px), escaladas pelo DPI. O que entra em cada menu é decidido em `core::menu` (`pane_menu`, `tab_menu`, `profile_menu`). A moldura do popup é a do sistema; sem submenus (a seta do sistema não segue o tema).
 - **Ícone da aba.** Todas mostram o ícone do aplicativo, a menos que o perfil peça outro (`[profile.<nome>] icon = rusted | forged
   | <arquivo.ico>`, carregado no tamanho do DPI na primeira vez que a aba é pintada). Em aba estreita (menos de 56 px sobrando para
   o título) o ícone some e o título ganha o espaço.

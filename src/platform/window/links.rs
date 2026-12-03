@@ -30,7 +30,7 @@ use std::path::Path;
 pub(super) struct Hover {
     first: Pos,
     last: Pos,
-    link: Link,
+    pub(super) link: Link,
 }
 
 /// Link state that lives between messages.
@@ -135,7 +135,7 @@ impl State {
     }
 
     /// The link a Ctrl+click or a Ctrl hover at `at` would use, if the terminal has the mouse.
-    fn link_at_pointer(&self, at: (i32, i32), shift: bool) -> Option<Hover> {
+    pub(super) fn link_at_pointer(&self, at: (i32, i32), shift: bool) -> Option<Hover> {
         let modes = self.mouse_input_modes();
         if input::should_app_receive_mouse(&modes, shift) || !self.in_text_area(at) {
             return None;
@@ -275,7 +275,7 @@ impl State {
         Some(Outcome::handled())
     }
 
-    fn open_link(&self, link: &Link) {
+    pub(super) fn open_link(&self, link: &Link) {
         match link {
             Link::Open(url) => self.shell_open("url", url, None),
             Link::OpenPath(path) => self.shell_open("path", path, None),

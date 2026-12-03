@@ -14,11 +14,10 @@ use super::{Outcome, State};
 use crate::core::chan;
 use crate::core::config::{Config, RightClick};
 use crate::core::input::{self, Mods};
-use crate::core::menu;
 use crate::core::selection::LineEnding;
 use crate::platform::clipboard::{self, Osc52};
 use crate::platform::keyboard::{self, KeyEvent};
-use crate::sys::user32::{self as u32api, Hwnd, Point};
+use crate::sys::user32::Hwnd;
 use std::sync::Mutex;
 
 const VK_C: u32 = 0x43;
@@ -77,7 +76,7 @@ fn smart_key(
 
 impl State {
     /// The selected text, `None` when nothing is selected.
-    fn selection_text(&self) -> Option<String> {
+    pub(super) fn selection_text(&self) -> Option<String> {
         if self.selection.is_empty() {
             return None;
         }
@@ -141,31 +140,7 @@ impl State {
         }
     }
 
-    /// The context menu of the focused pane (`[mouse] right_click = menu`, or the Menu key), at
-    /// client position `at`; `None` puts it under the text cursor. The menu itself is shown
-    /// once the state borrow ends (it is modal), and the entry picked comes back as
-    /// `WM_MENU_ACTION`.
-    pub(super) fn context_menu_at(&mut self, at: Option<(i32, i32)>) -> Outcome {
-        let (x, y) = at.unwrap_or_else(|| {
-            let cursor = self.session.term.grid.cursor();
-            let (x, y) = self.renderer.origin(cursor.row, cursor.col);
-            (x, y + self.renderer.cell_size().1)
-        });
-        let mut pt = Point { x, y };
-        // SAFETY: valid window handle and a live POINT.
-        unsafe { u32api::ClientToScreen(self.hwnd, &mut pt) };
-        let split = self.panes_shared() || self.tabs.active().is_some_and(|t| t.zoomed());
-        let entries = menu::entries(self.selection_text().is_some(), split, &self.config.keys);
-        if cfg!(debug_assertions) {
-            eprintln!("rterm: context menu at {x},{y} entries={}", entries.len());
-        }
-        Outcome {
-            context_menu: Some((pt.x, pt.y, entries)),
-            ..Outcome::handled()
-        }
-    }
-
-    /// Right click, as `[mouse] right_click` says (the menu is `context_menu_at`).
+    /// Right click, as `[mouse] right_click` says (the menu is `popup.rs`).
     pub(super) fn right_click(&mut self) {
         match self.config.mouse.right_click {
             RightClick::Menu => {}

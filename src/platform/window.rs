@@ -65,6 +65,7 @@ mod modal;
 mod mods;
 mod panes;
 mod pointer;
+mod popup;
 mod reload;
 mod scrollbar;
 mod search;
@@ -76,7 +77,6 @@ use crate::core::grid::Grid;
 use crate::core::input::win32_input;
 use crate::core::input::{self, Button, InputModes};
 use crate::core::layout::{self, Dir, Tabs};
-use crate::core::menu;
 use crate::core::selection::Selection;
 use crate::platform::ime::{self, Ime};
 use crate::platform::keyboard::{
@@ -110,12 +110,10 @@ const WM_PTY: u32 = u32api::WM_APP + 1;
 const WM_MEASURE: u32 = u32api::WM_APP + 2;
 /// Posted by the config watcher: the config directory changed.
 const WM_CONFIG: u32 = u32api::WM_APP + 3;
-/// Posted when a profile is picked in the "+" menu; the `wparam` is its number (from 1).
-const WM_NEW_TAB: u32 = u32api::WM_APP + 4;
 /// Posted by the first paint: the work that is not needed for the first frame (the icons, the
 /// config watcher).
 const WM_DEFERRED: u32 = u32api::WM_APP + 5;
-/// Posted when an entry of the context menu is picked; the `wparam` is its id (`core::menu`).
+/// Posted when an entry of a context menu is picked; the `wparam` is its id (`popup.rs`).
 const WM_MENU_ACTION: u32 = u32api::WM_APP + 7;
 /// The mods folder changed (posted by the watch thread of `mods.rs`).
 const WM_MODS: u32 = u32api::WM_APP + 6;
@@ -202,10 +200,8 @@ struct Outcome {
     result: Option<Lresult>,
     /// Show the system menu at this screen position (modal, so it runs after the borrow).
     menu: Option<(i32, i32)>,
-    /// Show the profile menu of the "+" button: the screen position and the names.
-    profile_menu: Option<(i32, i32, Vec<String>)>,
-    /// Show the context menu of a pane: the screen position and the entries.
-    context_menu: Option<(i32, i32, Vec<menu::Entry>)>,
+    /// Show a context menu (modal too; see `popup.rs`).
+    popup: Option<popup::Popup>,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -326,6 +322,8 @@ struct State {
     hand: u32api::Hcursor,
     /// The hovered link of the focused pane (see `links.rs`).
     links: links::LinkState,
+    /// The context menu being shown, or the last one shown (see `popup.rs`).
+    menu: popup::Shown,
     /// The config file in use, for the same and for the live reload.
     config_path: Option<PathBuf>,
     /// The text of the config file as last applied (the watcher wakes for any file).
@@ -488,16 +486,9 @@ impl State {
         match msg {
             WM_PTY => self.on_pty_message(wparam as u32),
             WM_MODS => self.on_mods_changed(),
-            WM_MENU_ACTION => menu::action(wparam)
-                .and_then(|action| self.run_action(action))
-                .unwrap_or_else(Outcome::handled),
-            WM_NEW_TAB => {
-                self.open_profile_tab(wparam as u8);
-                Outcome {
-                    update: true,
-                    ..Outcome::handled()
-                }
-            }
+            WM_MENU_ACTION => self.run_menu_entry(wparam),
+            u32api::WM_MEASUREITEM => self.measure_menu_entry(lparam),
+            u32api::WM_DRAWITEM => self.draw_menu_entry(lparam),
             WM_MEASURE => self.on_measure(),
             WM_DEFERRED => self.on_deferred(),
             WM_CONFIG => self.on_config_changed(),
@@ -1468,11 +1459,8 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     if let Some((x, y)) = outcome.menu {
         frame::show_system_menu(hwnd, x, y);
     }
-    if let Some((x, y, names)) = &outcome.profile_menu {
-        frame::show_profile_menu(hwnd, (*x, *y), names);
-    }
-    if let Some((x, y, entries)) = &outcome.context_menu {
-        frame::show_context_menu(hwnd, (*x, *y), entries);
+    if let Some(menu) = &outcome.popup {
+        popup::show(hwnd, menu);
     }
     if outcome.close {
         // SAFETY: valid window handle.
@@ -1745,6 +1733,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         open_log: std::env::var_os("RTERM_OPEN_LOG").is_some_and(|v| v == "1"),
         hand: load_system_cursor(IDC_HAND),
         links,
+        menu: popup::Shown::default(),
         config_path: options.config_path.clone(),
         config_text: options.config_text.clone(),
         watcher: None,

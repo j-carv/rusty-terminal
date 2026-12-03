@@ -149,6 +149,7 @@ impl Window {
         let (down, up, held) = match button {
             Button::Left => (user32::WM_LBUTTONDOWN, user32::WM_LBUTTONUP, 1),
             Button::Middle => (user32::WM_MBUTTONDOWN, user32::WM_MBUTTONUP, 16),
+            Button::Right => (user32::WM_RBUTTONDOWN, user32::WM_RBUTTONUP, 2),
         };
         self.post(user32::WM_MOUSEMOVE, 0, x, y);
         self.post(down, held, x, y);
@@ -188,6 +189,7 @@ impl Drop for Window {
 enum Button {
     Left,
     Middle,
+    Right,
 }
 
 /// `lParam` of a mouse message: client x in the low word, y in the high word (signed).
@@ -233,6 +235,93 @@ fn tabs_open_switch_close_and_the_last_one_ends_the_window() {
     let strip = w.strip(1, 0);
     w.click(Button::Left, centre(strip.tabs[0].close.expect("x")));
     let status = w.wait();
+    assert!(status.success(), "status: {status:?}");
+}
+
+/// The popup menu on screen (the system's menu class), once it is there.
+fn menu_window() -> Option<user32::Hwnd> {
+    let class = rterm::sys::to_wide("#32768");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        // SAFETY: `class` is NUL-terminated UTF-16 that outlives the call.
+        let hwnd = unsafe { user32::FindWindowW(class.as_ptr(), std::ptr::null()) };
+        if !hwnd.is_null() {
+            return Some(hwnd);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+/// How many pixels of a grid over the window have colour `rgb`, and how many were read.
+fn count_pixels(hwnd: user32::Hwnd, (r, g, b): (u32, u32, u32)) -> (usize, usize) {
+    let mut rect = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT; the DC is released below and only read.
+    let dc = unsafe {
+        user32::GetWindowRect(hwnd, &mut rect);
+        user32::GetDC(hwnd)
+    };
+    let want = r | g << 8 | b << 16;
+    let (mut hits, mut total) = (0, 0);
+    for y in (6..rect.height() - 6).step_by(3) {
+        for x in (6..rect.width() - 6).step_by(3) {
+            // SAFETY: `dc` is the window's DC, valid until the ReleaseDC below.
+            hits += usize::from(unsafe { rterm::sys::gdi32::GetPixel(dc, x, y) } == want);
+            total += 1;
+        }
+    }
+    // SAFETY: matches the GetDC above.
+    unsafe { user32::ReleaseDC(hwnd, dc) };
+    (hits, total)
+}
+
+/// A right click on a tab makes it the active one and opens its menu, which is drawn with the
+/// theme (the strip's colour behind the entries, not the system's menu colour); its last entry
+/// closes every other tab.
+#[test]
+fn a_right_click_on_a_tab_opens_its_themed_menu_and_close_other_tabs_leaves_it_alone() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    const VK_RETURN: usize = 0x0D;
+    const VK_DOWN: usize = 0x28;
+    let mut w = Window::start(LONG, &[LONG, LONG]);
+    let strip = w.strip(3, 0);
+    w.click(Button::Right, centre(strip.tabs[1].rect));
+    w.expect("tab active: count=3 active=1");
+    w.expect("rterm: tab menu at ");
+    let Some(menu) = menu_window() else {
+        w.kill();
+        panic!("no menu window; log: {:#?}", w.seen);
+    };
+    // Painted by now: the strip colour of the default (dark) theme is behind the entries.
+    std::thread::sleep(Duration::from_millis(400));
+    let (hits, total) = count_pixels(menu, (0x0F, 0x11, 0x15));
+    assert!(
+        total > 100 && hits * 100 >= total * 70,
+        "the menu is not in the theme's colours: {hits} of {total} pixels"
+    );
+    // New tab, Move left, Move right, Close tab, Close other tabs (separators are skipped).
+    for vk in [VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_DOWN, VK_RETURN] {
+        let scan: u32 = if vk == VK_DOWN { 0x50 } else { 0x1C };
+        // SAFETY: valid window handle; posting plain key messages.
+        unsafe {
+            user32::PostMessageW(w.hwnd, user32::WM_KEYDOWN, vk, (1 | scan << 16) as isize);
+            user32::PostMessageW(
+                w.hwnd,
+                user32::WM_KEYUP,
+                vk,
+                (1 | scan << 16 | 3 << 30) as i32 as isize,
+            );
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    w.expect("menu command CloseOtherTabs(1)");
+    w.expect("tab closed: count=1 active=0");
+    let status = w.close_and_wait();
     assert!(status.success(), "status: {status:?}");
 }
 

@@ -42,6 +42,8 @@ pub const WM_PAINT: u32 = 0x000F;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_SETCURSOR: u32 = 0x0020;
+pub const WM_DRAWITEM: u32 = 0x002B;
+pub const WM_MEASUREITEM: u32 = 0x002C;
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
 pub const WM_CHAR: u32 = 0x0102;
@@ -127,6 +129,18 @@ pub const TPM_RETURNCMD: u32 = 0x100;
 pub const MF_STRING: u32 = 0;
 pub const MF_GRAYED: u32 = 0x1;
 pub const MF_SEPARATOR: u32 = 0x800;
+/// `AppendMenuW`: the item is measured and drawn by the window (`WM_MEASUREITEM`,
+/// `WM_DRAWITEM`); the text argument is then the item's data, not a string.
+pub const MF_OWNERDRAW: u32 = 0x100;
+/// `MENUINFO::mask`: the background brush and the style.
+pub const MIM_BACKGROUND: u32 = 0x2;
+pub const MIM_STYLE: u32 = 0x10;
+/// `MENUINFO::style`: no column reserved for check marks.
+pub const MNS_NOCHECK: u32 = 0x8000_0000;
+/// `DRAWITEMSTRUCT::item_state`: the item is the highlighted one.
+pub const ODS_SELECTED: u32 = 0x1;
+/// `MEASUREITEMSTRUCT`/`DRAWITEMSTRUCT::ctl_type` of a menu item.
+pub const ODT_MENU: u32 = 1;
 pub const SWP_NOSIZE: u32 = 0x0001;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 
@@ -184,6 +198,43 @@ impl Rect {
     pub fn height(&self) -> i32 {
         self.bottom - self.top
     }
+}
+
+/// `MENUINFO` (`SetMenuInfo`).
+#[repr(C)]
+pub struct MenuInfo {
+    pub size: u32,
+    pub mask: u32,
+    pub style: u32,
+    pub max_height: u32,
+    pub background: *mut c_void,
+    pub context_help_id: u32,
+    pub menu_data: usize,
+}
+
+/// `MEASUREITEMSTRUCT` (`WM_MEASUREITEM`): the window fills in the width and the height.
+#[repr(C)]
+pub struct MeasureItem {
+    pub ctl_type: u32,
+    pub ctl_id: u32,
+    pub item_id: u32,
+    pub item_width: u32,
+    pub item_height: u32,
+    pub item_data: usize,
+}
+
+/// `DRAWITEMSTRUCT` (`WM_DRAWITEM`).
+#[repr(C)]
+pub struct DrawItem {
+    pub ctl_type: u32,
+    pub ctl_id: u32,
+    pub item_id: u32,
+    pub item_action: u32,
+    pub item_state: u32,
+    pub hwnd_item: Hwnd,
+    pub dc: Hdc,
+    pub rect: Rect,
+    pub item_data: usize,
 }
 
 /// `MINMAXINFO` (`WM_GETMINMAXINFO`).
@@ -360,6 +411,7 @@ extern "system" {
     pub fn CreatePopupMenu() -> Hmenu;
     pub fn AppendMenuW(menu: Hmenu, flags: u32, id: usize, text: *const u16) -> Bool;
     pub fn DestroyMenu(menu: Hmenu) -> Bool;
+    pub fn SetMenuInfo(menu: Hmenu, info: *const MenuInfo) -> Bool;
     pub fn TrackPopupMenu(
         menu: Hmenu,
         flags: u32,
