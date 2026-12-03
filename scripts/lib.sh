@@ -5,6 +5,11 @@
 # classe) podia pegar a janela rterm de outro checkout que roda ao mesmo tempo. Um WINEPREFIX ja
 # definido no ambiente continua valendo. Ver docs/ENVIRONMENT.md, "Prefixo Wine por checkout".
 _rterm_checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# O Wine 9.0 do Ubuntu 24.04 aborta na partida ("free(): invalid pointer", antes de criar o prefixo)
+# quando TMPDIR esta definida, com qualquer valor. Os scripts e o runner do cargo herdam o ambiente
+# daqui, entao ela sai. Ver docs/ENVIRONMENT.md, "Container novo".
+unset TMPDIR
 export WINEPREFIX="${WINEPREFIX:-$_rterm_checkout/target/wineprefix}"
 
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }

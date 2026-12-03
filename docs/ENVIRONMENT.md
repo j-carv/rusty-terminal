@@ -17,6 +17,24 @@ num container **Linux** (Ubuntu 24.04), então as decisões abaixo valem:
   são iguais aos do Windows real; registramos os dois contextos em BENCHMARKS.md.
 - Branch de trabalho: `agent`.
 
+## Container novo (2026-12-03): o que instalar e o que tropeça
+
+O container da sessão nasce sem o alvo Windows, sem mingw e sem Wine. O que funcionou:
+
+- `rustup target add x86_64-pc-windows-gnu`.
+- `apt`: o `archive.ubuntu.com` por **HTTP** fica estrangulado pelo proxy (dezenas de KB/s) e o repositório extra do
+  Docker trava o `apt-get update`. Use uma cópia de `ubuntu.sources` com `https://` num diretório próprio
+  (`-o Dir::Etc::sourceparts=<dir>`), mais `-o Acquire::https::Proxy=$HTTPS_PROXY` e
+  `-o Acquire::https::CaInfo=<cópia legível do ca-bundle do proxy>` (o usuário `_apt` não lê `/root/.ccr`).
+- Pacotes: `gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 wine64 wine xvfb
+  imagemagick msitools`. O modelo de threads tem de ser o **win32** (`update-alternatives --set
+  x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-win32`, idem `gcc`): com o `posix` a `rusty-luau.dll` importa
+  `libwinpthread-1.dll` e o `build-luau` reprova.
+- **`TMPDIR`**: o Wine 9.0 do Ubuntu aborta na partida (`free(): invalid pointer`) com `TMPDIR` definida, e o container
+  a define. `scripts/lib.sh` a remove; fora dos scripts, rode o Wine com `env -u TMPDIR`.
+- Dois `verify.sh` ao mesmo tempo no mesmo checkout se atrapalham (mesmo `target/`, mesmo prefixo, mesmo display).
+  Para rodar o gate enquanto edita, use um `git worktree` e um `CHECK_DISPLAY` próprio.
+
 ## Decisões tomadas no M0
 
 ### Dados Unicode vendorizados
