@@ -188,6 +188,7 @@ pub const ANTIALIAS: &[(&str, &str)] = &[
 
 /// What a right click does.
 pub const RIGHT_CLICK: &[(&str, &str)] = &[
+    ("menu", "Menu"),
     ("copy_or_paste", "Copy or paste"),
     ("paste", "Paste"),
     ("none", "Nothing"),
@@ -513,7 +514,7 @@ pub static SETTINGS: &[Setting] = &[
         "mouse",
         "right_click",
         Kind::Choice(RIGHT_CLICK),
-        "copy_or_paste",
+        "menu",
         "Right click",
         "What it does when the program does not use the mouse.",
         Category::Mouse,

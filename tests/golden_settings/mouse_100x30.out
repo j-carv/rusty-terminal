@@ -12,7 +12,7 @@ cursor 29,99 pending-wrap
  │  ◐ Theme & colors    │ │                                                                       │
  │                      │ │▌   Alternate scroll                   ━━●  On                         │
  │  ▦ ANSI palette      │ │                                                                       │
- │                      │ │    Right click                        ‹ Copy or paste ›               │
+ │                      │ │    Right click                        ‹ Menu ›                        │
  │  A Font           ◆1 │ │                                                                       │
  │                      │ │                                                                       │
  │  ▮ Cursor         ◆1 │ │                                                                       │
@@ -316,8 +316,8 @@ r11 c26 fg=#e8743b bg=#0f1115
 r11 c27-30 fg=#0f1115 bg=#0f1115
 r11 c31-41 fg=#d7dae0 bg=#0f1115
 r11 c42-65 fg=#0f1115 bg=#0f1115
-r11 c66-82 fg=#d7dae0 bg=#0f1115
-r11 c83-97 fg=#0f1115 bg=#0f1115
+r11 c66-73 fg=#d7dae0 bg=#0f1115
+r11 c74-97 fg=#0f1115 bg=#0f1115
 r11 c98 fg=#e8743b bg=#0f1115
 r11 c99 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d

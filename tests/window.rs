@@ -287,10 +287,26 @@ fn mouse_lparam(x: i32, y: i32) -> isize {
     ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize
 }
 
-/// Starts a window that stays up for `ms` and waits for it to appear and settle.
+/// Starts a window that stays up for `ms` and waits for it to appear and settle. The right
+/// button copies or pastes here (`COPY_OR_PASTE`): the tests of this file click with it and read
+/// the clipboard, and a menu would hold them. The menu has its own test.
 fn start_window(ms: &str, cmd: &str) -> (Rterm, user32::Hwnd) {
+    start_window_in(COPY_OR_PASTE, ms, cmd)
+}
+
+/// `[mouse] right_click` as it was before the context menu became the default.
+const COPY_OR_PASTE: &str = "[mouse]\nright_click = copy_or_paste\n";
+
+/// [`start_window`] with `config` as the config file.
+fn start_window_in(config: &str, ms: &str, cmd: &str) -> (Rterm, user32::Hwnd) {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("rterm-window-{}-{n}.conf", std::process::id()));
+    std::fs::write(&path, config).expect("write the config");
     let child = Command::new(EXE)
         .env_remove("RTERM_LATENCY_LOG")
+        .arg("--config")
+        .arg(&path)
         .args(["--measure-ram", ms, "--cmd", cmd])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -593,6 +609,72 @@ fn dragging_selects_text_and_ctrl_shift_c_style_copy_reads_back_through_the_clip
     }
     let out = child.wait_with_output().expect("wait for rterm");
     assert!(out.status.success(), "status: {:?}", out.status);
+}
+
+/// The default right click: the context menu. A double click selects the marker word, the right
+/// button opens the menu, and Down and Enter pick its first entry (Copy), which puts the word in
+/// the clipboard. Rows where the double click selected nothing have Copy greyed: Enter does
+/// nothing there and Escape closes the menu.
+#[test]
+fn right_click_opens_the_context_menu_and_its_copy_entry_copies_the_selection() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    const VK_ESCAPE: usize = 0x1B;
+    const VK_RETURN: usize = 0x0D;
+    const VK_DOWN: usize = 0x28;
+    let key = |hwnd, vk: usize, scancode: u32| {
+        post(hwnd, user32::WM_KEYDOWN, vk, key_lparam(scancode, false));
+        post(hwnd, user32::WM_KEYUP, vk, key_lparam(scancode, true));
+        std::thread::sleep(Duration::from_millis(60));
+    };
+    let owner = clipboard_owner();
+    let (child, hwnd) = start_window_in("", "40000", &repeating(MARKER_BODY));
+    std::thread::sleep(Duration::from_millis(700));
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let mut copied = None;
+    'sweep: while Instant::now() < deadline {
+        for y in (6..110).step_by(6) {
+            set_clipboard(owner, "");
+            click_left(hwnd, 14, y, 2);
+            right_click(hwnd, 14, y);
+            // The menu is up once the window has taken the button's release.
+            std::thread::sleep(Duration::from_millis(250));
+            key(hwnd, VK_DOWN, 0x50);
+            key(hwnd, VK_RETURN, 0x1C);
+            key(hwnd, VK_ESCAPE, 0x01);
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                if let Some(text) = clipboard_text().filter(|t| t.contains("MARKERWORD")) {
+                    copied = Some(text);
+                    break 'sweep;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            // Past the double-click time, so the next clicks start a new series.
+            std::thread::sleep(Duration::from_millis(450));
+        }
+    }
+    let Some(word) = copied else {
+        give_up(child, "the menu's Copy never reached the clipboard");
+    };
+    assert_eq!(word, "MARKERWORD");
+    // SAFETY: valid window handles.
+    unsafe {
+        user32::DestroyWindow(owner);
+        user32::PostMessageW(hwnd, user32::WM_CLOSE, 0, 0);
+    }
+    let out = child.wait_with_output().expect("wait for rterm");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "status: {:?}", out.status);
+    assert!(
+        stderr.contains("rterm: context menu at "),
+        "stderr: {stderr}"
+    );
 }
 
 /// Reads one line from the console, then prints it behind a prefix and stays alive.

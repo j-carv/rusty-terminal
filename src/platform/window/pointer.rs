@@ -17,6 +17,7 @@
 //! resolution wheels send fractions of a notch; `WheelAccumulator` keeps them until they add up.
 
 use super::{kill_timer, set_timer, Outcome, State, TIMER_SCROLL};
+use crate::core::config::RightClick;
 use crate::core::input::{
     self, Button, InputModes, Key, Mods, MouseEvent, MouseKind, MouseTracking,
 };
@@ -239,6 +240,11 @@ impl State {
         } else if !down && button == Button::Left && self.mouse.selecting {
             self.release_capture();
             self.finish_selection();
+        } else if button == Button::Right && self.config.mouse.right_click == RightClick::Menu {
+            // The menu opens when the button comes up, as menus do.
+            if !down {
+                return self.context_menu_at(Some(at));
+            }
         } else if down && button == Button::Right {
             self.right_click();
         }

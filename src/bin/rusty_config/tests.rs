@@ -717,12 +717,13 @@ fn digit_keys_reach_all_ten_categories_and_mouse_and_clipboard_settings_edit() {
     run(&mut app, "7");
     assert_eq!(app.cats[app.cat].label(), "Mouse & selection");
     run(&mut app, "down,right");
-    assert_eq!(app.store.plain(setting("mouse", "right_click")), "paste");
-    run(&mut app, "right,right");
     assert_eq!(
         app.store.plain(setting("mouse", "right_click")),
         "copy_or_paste"
     );
+    // Three more steps go through paste and none and wrap to the first choice.
+    run(&mut app, "right,right,right");
+    assert_eq!(app.store.plain(setting("mouse", "right_click")), "menu");
     run(&mut app, "up,left");
     assert_eq!(
         app.store.plain(setting("mouse", "alternate_scroll")),

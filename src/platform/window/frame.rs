@@ -18,6 +18,7 @@
 use super::{Outcome, State};
 use crate::core::chrome::{border_hit, hit_test, Edge, Hit};
 use crate::core::config::{Colors, IconChoice};
+use crate::core::menu;
 use crate::platform::mouse::WheelAccumulator;
 use crate::platform::render::StripView;
 use crate::platform::spawn;
@@ -737,6 +738,52 @@ pub(super) fn show_profile_menu(hwnd: Hwnd, at: (i32, i32), names: &[String]) {
     if picked > 0 {
         // SAFETY: plain call; posting to the window.
         unsafe { u32api::PostMessageW(hwnd, super::WM_NEW_TAB, picked as usize, 0) };
+    }
+}
+
+/// Shows the context menu `entries` at screen position `at` and, when an entry is picked, posts
+/// `WM_MENU_ACTION` with its id. Modal: call it only with the state borrow released.
+pub(super) fn show_context_menu(hwnd: Hwnd, at: (i32, i32), entries: &[menu::Entry]) {
+    // SAFETY: plain call; the menu is destroyed below.
+    let popup = unsafe { u32api::CreatePopupMenu() };
+    if popup.is_null() {
+        return;
+    }
+    for entry in entries {
+        let (flags, id, text) = match entry {
+            menu::Entry::Separator => (u32api::MF_SEPARATOR, 0, Vec::new()),
+            menu::Entry::Item { id, text, enabled } => {
+                let grey = if *enabled { 0 } else { u32api::MF_GRAYED };
+                (u32api::MF_STRING | grey, *id, to_wide(text))
+            }
+        };
+        let text = if text.is_empty() {
+            null()
+        } else {
+            text.as_ptr()
+        };
+        // SAFETY: `popup` is the menu made above; `text` is null (a separator) or NUL-terminated
+        // UTF-16 that outlives the call (the menu copies it).
+        unsafe { u32api::AppendMenuW(popup, flags, id, text) };
+    }
+    // SAFETY: with TPM_RETURNCMD the call returns the chosen item (0 for none) instead of
+    // posting it.
+    let picked = unsafe {
+        u32api::TrackPopupMenu(
+            popup,
+            u32api::TPM_RETURNCMD | u32api::TPM_RIGHTBUTTON,
+            at.0,
+            at.1,
+            0,
+            hwnd,
+            null(),
+        )
+    };
+    // SAFETY: the menu is ours and no longer shown.
+    unsafe { u32api::DestroyMenu(popup) };
+    if picked > 0 {
+        // SAFETY: plain call; posting to the window.
+        unsafe { u32api::PostMessageW(hwnd, super::WM_MENU_ACTION, picked as usize, 0) };
     }
 }
 

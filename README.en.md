@@ -380,8 +380,10 @@ Defaults from `src/core/config.rs`. All of them can be changed in the `[keys]` s
 | `Ctrl+Shift+O` | copy the output of the last command |
 | `Ctrl+click` | open the link or path under the pointer |
 
-Right-click copies or pastes, according to `[mouse] right_click`. In a program that uses the mouse (vim,
-tmux), `Shift` hands the mouse back to the terminal.
+Right-click opens the context menu (copy, paste, find, split the pane, tabs, settings); the Menu key
+opens the same menu at the text cursor. `[mouse] right_click` swaps the menu for direct copy/paste
+(`copy_or_paste`), paste only (`paste`) or nothing (`none`). In a program that uses the mouse (vim, tmux),
+`Shift` hands the mouse back to the terminal.
 
 ## Unix commands and prompt
 

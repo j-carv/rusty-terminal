@@ -123,8 +123,10 @@ pub const TME_NONCLIENT: u32 = 0x10;
 /// `TrackPopupMenu` flags.
 pub const TPM_RIGHTBUTTON: u32 = 0x2;
 pub const TPM_RETURNCMD: u32 = 0x100;
-/// `AppendMenuW` flag: a text item.
+/// `AppendMenuW` flags: a text item, a greyed one and a separator line.
 pub const MF_STRING: u32 = 0;
+pub const MF_GRAYED: u32 = 0x1;
+pub const MF_SEPARATOR: u32 = 0x800;
 pub const SWP_NOSIZE: u32 = 0x0001;
 pub const SWP_FRAMECHANGED: u32 = 0x0020;
 

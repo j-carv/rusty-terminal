@@ -264,6 +264,8 @@ fn builtin_theme(name: &str) -> Option<Colors> {
 /// What a right click does (when the program is not tracking the mouse).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightClick {
+    /// Show the context menu.
+    Menu,
     /// Copy the selection if there is one (and clear it), otherwise paste.
     CopyOrPaste,
     /// Always paste.
@@ -562,6 +564,11 @@ impl KeyMap {
         self.find(chord).ok().map(|i| self.0.remove(i).1)
     }
 
+    /// A chord bound to `action` (the first in chord order), if any.
+    pub fn chord_of(&self, action: Action) -> Option<KeyChord> {
+        self.0.iter().find(|(_, a)| *a == action).map(|(c, _)| *c)
+    }
+
     /// Number of bindings.
     pub fn len(&self) -> usize {
         self.0.len()
@@ -622,7 +629,7 @@ impl Default for Config {
             colors: Colors::default(),
             mouse: Mouse {
                 alternate_scroll: true,
-                right_click: RightClick::CopyOrPaste,
+                right_click: RightClick::Menu,
             },
             clipboard: Clipboard {
                 smart_ctrl_c: true,
@@ -1384,12 +1391,13 @@ fn mouse_key(mouse: &mut Mouse, key: &str, v: &Value) -> Result<(), Problem> {
         "alternate_scroll" => mouse.alternate_scroll = want_bool(v)?,
         "right_click" => {
             mouse.right_click = match want_text(v)?.as_str() {
+                "menu" => RightClick::Menu,
                 "copy_or_paste" => RightClick::CopyOrPaste,
                 "paste" => RightClick::Paste,
                 "none" => RightClick::Nothing,
                 other => {
                     return Err(Problem::Invalid(format!(
-                "unknown right click action `{other}`, expected copy_or_paste, paste or none"
+                "unknown right click action `{other}`, expected menu, copy_or_paste, paste or none"
             )))
                 }
             }
@@ -1882,7 +1890,7 @@ title = "PS 7"
     fn mouse_section_sets_alternate_scroll_and_right_click() {
         let default = Config::default();
         assert!(default.mouse.alternate_scroll);
-        assert_eq!(default.mouse.right_click, RightClick::CopyOrPaste);
+        assert_eq!(default.mouse.right_click, RightClick::Menu);
         assert!(
             !ok("[mouse]\nalternate_scroll = false\n")
                 .mouse
@@ -1899,9 +1907,10 @@ title = "PS 7"
         assert_eq!(click("paste"), RightClick::Paste);
         assert_eq!(click("none"), RightClick::Nothing);
         assert_eq!(click("\"copy_or_paste\""), RightClick::CopyOrPaste);
-        assert!(first_error("[mouse]\nright_click = menu\n")
+        assert_eq!(click("menu"), RightClick::Menu);
+        assert!(first_error("[mouse]\nright_click = popup\n")
             .message
-            .contains("expected copy_or_paste, paste or none"));
+            .contains("expected menu, copy_or_paste, paste or none"));
     }
 
     #[test]

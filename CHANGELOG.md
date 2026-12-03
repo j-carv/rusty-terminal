@@ -13,6 +13,11 @@ cada entrada fica na seção do release que a publica.
   antes das opções de cada comando, só quando são o primeiro argumento (`utils/src/help.rs`). `--help` imprime a linha
   de uso; `--version` imprime `<comando> (rusty-utils) <versão>`. Os dois saem com código 0.
 
+- Menu de contexto no botão direito (`[mouse] right_click = menu`, o novo padrão): Copy (cinza sem seleção), Paste,
+  Find, Split right/down, Zoom pane e Close pane (só numa aba dividida), New tab, Close tab e Settings, cada um com o
+  atalho configurado ao lado. A tecla Menu abre o mesmo menu sob o cursor do texto; num programa que usa o mouse,
+  `Shift`+botão direito. É um menu nativo (`TrackPopupMenu`); o menu desenhado pelo Rusty, com tema, do `docs/HANDOFF.md`
+  continua na fila. O comportamento anterior é `right_click = copy_or_paste`.
 - `[font] antialias = grayscale | cleartype | none` (Configurações > Font > Smoothing), aplicado na hora.
 
 ### Alterado

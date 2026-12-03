@@ -1331,3 +1331,26 @@ Registro completo: `docs/WINDOWS-CHECKLIST.md` ("Resultados do terceiro CI") e `
 - **Análise.** As esperas de log de `tests/window.rs` e `tests/mods_window.rs:245` apontam para `find_window()` (primeira
   janela da classe `rtermWindow`, de qualquer processo; filho órfão de teste que falhou) e para a saída do filho (ConPTY).
   Nada corrigido: falta a medição do PID da janela (BLOCKED "[CI real 3]", itens 4 e 5).
+
+## Sessão de 2026-12-03: texto deslocado depois do modal, suavização da fonte, menu de contexto
+
+Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRONMENT.md`, "Container novo".
+
+- **Texto deslocado depois de abrir e fechar as configurações (corrigido).** `modal_paint` apontava o renderizador para o
+  painel do modal (`set_pane`) e não o devolvia; com um painel só, `with_pane` não reaplica a geometria, e as linhas do
+  shell passavam a sair na origem do painel. Correção: `apply_pane_geometry` no fim de `modal_paint`. O teste antigo não
+  via porque o filho não escrevia nada; `tests/modal_dpi.rs` ganhou um com três linhas de texto, que falha sem a correção
+  (`pixel (15,44) (22,24,29) != (215,218,224)`). É o "deslocado" da alpha.2 (`BLOCKED.md`, "[UI.2] Modal").
+- **Letras serrilhadas.** O código já pedia `CLEARTYPE_QUALITY`; o ClearType do GDI não suaviza no eixo vertical, e é isso
+  que aparece como degrau nas curvas (pior na Cascadia, pouco hintada). Sem DirectWrite, a saída é a suavização em cinza
+  do GDI, que amostra nos dois eixos: `[font] antialias = grayscale | cleartype | none`, padrão `grayscale`, no modal em
+  Font > Smoothing, aplicada na hora. `fonts::gray_allowed` lê a tabela `gasp` (`GetFontData`) e volta ao ClearType quando
+  a fonte recusa cinza naquele tamanho (senão sairia sem suavização). A faixa de abas segue a mesma opção.
+  **Não validado visualmente:** o Wine rasteriza com FreeType; o resultado só se vê no Windows real (W-6.8).
+- **Menu de contexto.** `core/menu.rs` (tabela de ações, quais entram e quais ficam cinza, atalho ao lado) e
+  `frame::show_context_menu` (`TrackPopupMenu`, depois do borrow; a escolha volta como `WM_MENU_ACTION` e passa por
+  `run_action`). `[mouse] right_click = menu` é o novo padrão; abre na soltura do botão; tecla Menu abre no cursor.
+  Teste em `tests/window.rs` (duplo clique, botão direito, Down, Enter: a palavra vai para o clipboard).
+  **Fica na fila** (spec em `docs/HANDOFF.md`): menu desenhado pelo Rusty com o tema (o nativo sai claro sobre a janela
+  escura), entradas para link/aba/imagem, itens de mods e `[context_menu]`.
+
