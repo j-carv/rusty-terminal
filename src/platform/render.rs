@@ -12,7 +12,7 @@
 
 use crate::core::chrome::palette::Palette;
 use crate::core::chrome::{body_rect, content_rect, grid_fit, ChromeMetrics};
-use crate::core::config::{Colors, Config};
+use crate::core::config::{Antialias, Colors, Config};
 use crate::core::fallback::Choice;
 use crate::core::grid::{Cell, CursorShape, Grid};
 use crate::core::layout::Rect as PxRect;
@@ -239,6 +239,7 @@ struct FontPlan {
     /// The `[font] fallback` families again, for glyphs the chosen font lacks.
     fallback: Vec<String>,
     size_pt: f32,
+    antialias: Antialias,
 }
 
 /// A cell drawn with a fallback font: where it is in the run and which units are its text.
@@ -256,6 +257,9 @@ struct FbCell {
 pub struct Renderer {
     theme: Theme,
     plan: FontPlan,
+    /// GDI quality of the terminal fonts: `[font] antialias`, or ClearType where the face
+    /// refuses grayscale at this size.
+    quality: u8,
     surface_kind: Surface,
     dc: Hdc,
     /// Bitmap that was selected into `dc` originally, restored before deleting ours.
@@ -336,6 +340,7 @@ fn plan_for(font: &crate::core::config::Font) -> FontPlan {
         families: font_families(font),
         fallback: fallback_families(font),
         size_pt: font.size,
+        antialias: font.antialias,
     }
 }
 
@@ -351,6 +356,7 @@ impl Renderer {
         let mut r = Renderer {
             theme: Theme::from_colors(&config.colors),
             plan: plan_for(&config.font),
+            quality: gdi::ANTIALIASED_QUALITY,
             surface_kind,
             dc,
             orig_bitmap: null_mut(),
@@ -403,10 +409,18 @@ impl Renderer {
     pub fn set_dpi(&mut self, dpi: u32) {
         self.dpi = dpi.clamp(24, 960);
         self.free_fonts();
-        let (family, regular) = self.pick_regular_font();
+        self.quality = fonts::quality_of(self.plan.antialias);
+        let (mut family, mut regular) = self.pick_regular_font();
+        // A face that refuses grayscale at this size would come out with no smoothing at all.
+        self.select_font(regular);
+        if self.quality == gdi::ANTIALIASED_QUALITY && !fonts::gray_allowed(self.dc, self.px()) {
+            self.delete_font(regular);
+            self.quality = gdi::CLEARTYPE_QUALITY;
+            (family, regular) = self.pick_regular_font();
+        }
         self.fonts[0] = regular;
-        self.fb
-            .reset(regular, &family, &self.plan.fallback, self.px());
+        let size = (self.px(), self.quality);
+        self.fb.reset(regular, &family, &self.plan.fallback, size);
         self.plan.families.insert(0, family);
         self.plan.families.truncate(1);
         self.select_font(regular);
@@ -552,7 +566,7 @@ impl Renderer {
 
     fn create_font(&self, family: &str, bold: bool, italic: bool) -> Hfont {
         let pitch = gdi::FIXED_PITCH | gdi::FF_MODERN;
-        let lf = fonts::logfont(family, bold, italic, self.px(), pitch);
+        let lf = fonts::logfont(family, bold, italic, self.px(), pitch, self.quality);
         // SAFETY: `lf` is a fully initialized LOGFONTW.
         unsafe { gdi::CreateFontIndirectW(&lf) }
     }

@@ -13,6 +13,15 @@ cada entrada fica na seção do release que a publica.
   antes das opções de cada comando, só quando são o primeiro argumento (`utils/src/help.rs`). `--help` imprime a linha
   de uso; `--version` imprime `<comando> (rusty-utils) <versão>`. Os dois saem com código 0.
 
+- `[font] antialias = grayscale | cleartype | none` (Configurações > Font > Smoothing), aplicado na hora.
+
+### Alterado
+
+- O texto passa a ser suavizado em tons de cinza (`antialias = grayscale`) em vez de ClearType. O ClearType do GDI só
+  suaviza na horizontal, e as letras saíam com degraus nas curvas e diagonais (relato do usuário: "bem serrilhado").
+  Uma fonte que recusa cinza no tamanho pedido (tabela `gasp`: Courier New, Lucida Console) continua em ClearType.
+  Só o Windows real mostra o resultado (o Wine rasteriza com FreeType): conferir o item W-6.8 do checklist.
+
 ### Corrigido
 
 - Abrir e fechar as configurações (`Ctrl+,`) deixava o texto do terminal desenhado fora do lugar, deslocado para baixo e

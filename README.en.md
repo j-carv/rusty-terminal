@@ -322,6 +322,7 @@ The default file is `%APPDATA%\Rusty\rusty.conf`. `--config <file>` uses another
 [font]
 family = "Cascadia Mono"
 size = 12
+antialias = "grayscale"  # grayscale, cleartype or none
 
 [window]
 icon = "rusted"          # or "forged"

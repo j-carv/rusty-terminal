@@ -18,6 +18,8 @@ pub const FW_BOLD: i32 = 700;
 pub const DEFAULT_CHARSET: u8 = 1;
 pub const OUT_TT_PRECIS: u8 = 4;
 pub const CLIP_DEFAULT_PRECIS: u8 = 0;
+pub const NONANTIALIASED_QUALITY: u8 = 3;
+pub const ANTIALIASED_QUALITY: u8 = 4;
 pub const CLEARTYPE_QUALITY: u8 = 5;
 pub const FIXED_PITCH: u8 = 1;
 pub const FF_MODERN: u8 = 0x30;
@@ -172,6 +174,7 @@ extern "system" {
     pub fn GetTextMetricsW(dc: Hdc, metrics: *mut TextMetricW) -> i32;
     pub fn GetTextExtentPoint32W(dc: Hdc, text: *const u16, count: i32, size: *mut Size) -> i32;
     pub fn GetTextFaceW(dc: Hdc, count: i32, face: *mut u16) -> i32;
+    pub fn GetFontData(dc: Hdc, table: u32, offset: u32, buf: *mut c_void, len: u32) -> u32;
     pub fn GetGlyphIndicesW(
         dc: Hdc,
         text: *const u16,

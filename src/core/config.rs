@@ -110,6 +110,18 @@ impl Rgb {
     }
 }
 
+/// How the edges of the letters are smoothed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Antialias {
+    /// Shades of the text colour, along both axes: curves and diagonals come out smooth.
+    Grayscale,
+    /// Subpixel colour (ClearType): sharper stems, but nothing is smoothed along the vertical
+    /// axis, so curves and diagonals show steps.
+    ClearType,
+    /// No smoothing.
+    Off,
+}
+
 /// `[font]`: text font with a fallback family.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Font {
@@ -122,6 +134,8 @@ pub struct Font {
     pub size: f32,
     /// Draw box, block, Powerline and Braille glyphs with built-in shapes instead of the font.
     pub builtin_glyphs: bool,
+    /// Edge smoothing of the text.
+    pub antialias: Antialias,
 }
 
 /// Which of the two embedded application icons the window shows.
@@ -591,6 +605,7 @@ impl Default for Config {
                 fallback: "Cascadia Code, Consolas".into(),
                 size: 12.0,
                 builtin_glyphs: true,
+                antialias: Antialias::Grayscale,
             },
             window: Window {
                 cols: 120,
@@ -1287,6 +1302,18 @@ fn font_key(font: &mut Font, key: &str, v: &Value) -> Result<(), Problem> {
         "fallback" => font.fallback = want_text(v)?,
         "size" => font.size = want_float(v, 4, 100)?,
         "builtin_glyphs" => font.builtin_glyphs = want_bool(v)?,
+        "antialias" => {
+            font.antialias = match want_text(v)?.as_str() {
+                "grayscale" => Antialias::Grayscale,
+                "cleartype" => Antialias::ClearType,
+                "none" => Antialias::Off,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                        "unknown antialias `{other}`, expected grayscale, cleartype or none"
+                    )))
+                }
+            }
+        }
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1362,8 +1389,8 @@ fn mouse_key(mouse: &mut Mouse, key: &str, v: &Value) -> Result<(), Problem> {
                 "none" => RightClick::Nothing,
                 other => {
                     return Err(Problem::Invalid(format!(
-                    "unknown right click action `{other}`, expected copy_or_paste, paste or none"
-                )))
+                "unknown right click action `{other}`, expected copy_or_paste, paste or none"
+            )))
                 }
             }
         }
@@ -1837,6 +1864,18 @@ title = "PS 7"
             .contains("expected text"));
         // Names must not be empty.
         assert!(!parse_report("[profile.]\ncommand = cmd\n").1.is_empty());
+    }
+
+    #[test]
+    fn font_antialias_is_grayscale_unless_told() {
+        assert_eq!(Config::default().font.antialias, Antialias::Grayscale);
+        let mode = |text: &str| ok(&format!("[font]\nantialias = {text}\n")).font.antialias;
+        assert_eq!(mode("grayscale"), Antialias::Grayscale);
+        assert_eq!(mode("cleartype"), Antialias::ClearType);
+        assert_eq!(mode("\"none\""), Antialias::Off);
+        assert!(first_error("[font]\nantialias = blurry\n")
+            .message
+            .contains("expected grayscale, cleartype or none"));
     }
 
     #[test]

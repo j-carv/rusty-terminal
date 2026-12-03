@@ -3,7 +3,7 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ A F╭─ Font — Family ────────────────────────────╮○ ○ ○
- ╭─ Fon│   Type to filter or enter a name           │1/4 ─╮
+ ╭─ Fon│   Type to filter or enter a name           │1/5 ─╮
  │▌   F│                                            │     │
  │     │▌ ● Cascadia Mono                           │     │
  │    F│    Cascadia Code                           │as ▾ │
@@ -12,7 +12,7 @@ cursor 17,59 pending-wrap
  │     │    Lucida Console                          │     │
  │    B│    JetBrains Mono                          │     │
  │     │    Fira Code                               │     │
- │     │    Source Code Pro                         │     │
+ │    S│    Source Code Pro                         │     │
  │     │    Hack                                    │     │
  │     │    Iosevka                                 │     │
  ├─────│    IBM Plex Mono                           │─────┤
@@ -158,7 +158,8 @@ r10 c58 fg=#16191e bg=#08090b
 r10 c59 fg=#0c0d0f bg=#0c0d0f
 r11 c0 fg=#0c0d0f bg=#0c0d0f
 r11 c1 fg=#16191e bg=#08090b
-r11 c2-6 fg=#08090b bg=#08090b
+r11 c2-5 fg=#08090b bg=#08090b
+r11 c6 fg=#727377 bg=#08090b
 r11 c7 fg=#e8743b bg=#0f1115
 r11 c8-11 fg=#0f1115 bg=#0f1115
 r11 c12-26 fg=#d7dae0 bg=#0f1115

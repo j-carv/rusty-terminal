@@ -199,6 +199,29 @@ pub fn fit_height(px: i32, (asc, desc): (i32, i32), (cell_asc, cell_desc): (i32,
     fit.clamp(MIN_PX, px.max(MIN_PX))
 }
 
+/// Whether a font's `gasp` table (`table`, as stored in the font file: big-endian) allows
+/// grayscale smoothing at `ppem` pixels per em. The table is a list of size ranges, each with
+/// behaviour flags; flag 2 (`GASP_DOGRAY`) is the one asked about. A font without the table,
+/// or with one cut short, is smoothed at every size.
+pub fn gasp_gray(table: &[u8], ppem: u32) -> bool {
+    let word = |i: usize| -> Option<u32> {
+        let b = table.get(i..i + 2)?;
+        Some(u32::from(b[0]) << 8 | u32::from(b[1]))
+    };
+    let Some(ranges) = word(2) else {
+        return true;
+    };
+    for r in 0..ranges as usize {
+        let (Some(max), Some(flags)) = (word(4 + 4 * r), word(6 + 4 * r)) else {
+            return true;
+        };
+        if ppem <= max {
+            return flags & 2 != 0;
+        }
+    }
+    true
+}
+
 /// Smallest em size a fitted fallback font gets.
 pub const MIN_PX: i32 = 4;
 
@@ -232,6 +255,21 @@ pub fn glyph_offset(g: Ink, avail: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gasp_gray_reads_the_range_of_the_size() {
+        // Courier New's shape: gray only up to 8, grid-fit only up to 16, both above.
+        let table = [0, 0, 0, 3, 0, 8, 0, 2, 0, 16, 0, 1, 0xFF, 0xFF, 0, 3];
+        assert!(gasp_gray(&table, 8));
+        assert!(!gasp_gray(&table, 9));
+        assert!(!gasp_gray(&table, 16));
+        assert!(gasp_gray(&table, 17));
+        assert!(gasp_gray(&table, 4000));
+        // No table, a cut one, and a size past the last range: smoothed.
+        assert!(gasp_gray(&[], 16));
+        assert!(gasp_gray(&table[..7], 16));
+        assert!(gasp_gray(&[0, 0, 0, 1, 0, 8, 0, 1], 9));
+    }
 
     #[test]
     fn classes_cover_the_usual_suspects() {

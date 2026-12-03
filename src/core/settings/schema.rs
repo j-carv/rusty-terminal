@@ -179,6 +179,13 @@ pub const SETTINGS_UI: &[(&str, &str)] =
 /// Header wordmark of `rusty-config`: `[graphics] logo`.
 pub const LOGOS: &[(&str, &str)] = &[("auto", "Auto"), ("image", "Image"), ("text", "Text")];
 
+/// How the text is smoothed.
+pub const ANTIALIAS: &[(&str, &str)] = &[
+    ("grayscale", "Grayscale"),
+    ("cleartype", "ClearType"),
+    ("none", "None"),
+];
+
 /// What a right click does.
 pub const RIGHT_CLICK: &[(&str, &str)] = &[
     ("copy_or_paste", "Copy or paste"),
@@ -375,6 +382,16 @@ pub static SETTINGS: &[Setting] = &[
         "true",
         "Built-in glyphs",
         "Draw box, block and Powerline symbols itself so lines join with any font.",
+        Category::Font,
+        Apply::Live,
+    ),
+    setting(
+        "font",
+        "antialias",
+        Kind::Choice(ANTIALIAS),
+        "grayscale",
+        "Smoothing",
+        "Grayscale smooths curves and diagonals; ClearType is sharper but shows steps on them.",
         Category::Font,
         Apply::Live,
     ),

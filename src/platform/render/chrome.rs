@@ -238,7 +238,7 @@ impl Renderer {
             char_set: gdi::DEFAULT_CHARSET,
             out_precision: gdi::OUT_TT_PRECIS,
             clip_precision: gdi::CLIP_DEFAULT_PRECIS,
-            quality: gdi::CLEARTYPE_QUALITY,
+            quality: crate::platform::fonts::quality_of(self.plan.antialias),
             pitch_and_family: SANS_PITCH_FAMILY,
             face_name: face,
         };

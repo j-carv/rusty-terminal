@@ -8,7 +8,7 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌  ╭─ Font — Family ────────────────────────────╮
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  │   Type to filter or enter a name           │
- ╭──────────────────────╮ ╭│                                            │─────────────────── 1/4 ─╮
+ ╭──────────────────────╮ ╭│                                            │─────────────────── 1/5 ─╮
  │  ◐ Theme & colors    │ ││▌ ● Cascadia Mono                           │                         │
  │                      │ ││    Cascadia Code                           │a Mono ▾                 │
  │  ▦ ANSI palette      │ ││    Consolas                                │                         │
@@ -18,7 +18,7 @@ cursor 29,99 pending-wrap
  │  ▮ Cursor         ◆1 │ ││    Fira Code                               │                         │
  │                      │ ││    Source Code Pro                         │                         │
  │  ▢ Window            │ ││    Hack                                    │                         │
- │                      │ ││    Iosevka                                 │                         │
+ │                      │ ││    Iosevka                                 │ale   ClearType   None   │
  │  ↕ Scrolling         │ ││    IBM Plex Mono                           │                         │
  │                      │ ││    Roboto Mono                             │                         │
  │  ↗ Mouse & selection │ ││    Ubuntu Mono                             │                         │
@@ -434,7 +434,12 @@ r17 c28-31 fg=#0f1115 bg=#0f1115
 r17 c32-38 fg=#d7dae0 bg=#0f1115
 r17 c39-71 fg=#0f1115 bg=#0f1115
 r17 c72 fg=#e8743b bg=#0f1115
-r17 c73-97 fg=#08090b bg=#08090b
+r17 c73-76 fg=#0c0d0f bg=#7b3d1f bold
+r17 c77 fg=#08090b bg=#08090b
+r17 c78-88 fg=#4a4e55 bg=#151618
+r17 c89 fg=#08090b bg=#08090b
+r17 c90-95 fg=#4a4e55 bg=#151618
+r17 c96-97 fg=#08090b bg=#08090b
 r17 c98 fg=#16191e bg=#08090b
 r17 c99 fg=#0c0d0f bg=#0c0d0f
 r18 c0 fg=#0c0d0f bg=#0c0d0f

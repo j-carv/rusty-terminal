@@ -3,7 +3,7 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ A Font ›                           ○ ○ ● ○ ○ ○ ○ ○ ○ ○
- ╭─ Font ─────────────────────────────────────────── 1/4 ─╮
+ ╭─ Font ─────────────────────────────────────────── 1/5 ─╮
  │▌   Family                    Cascadia Mono ▾           │
  │                                                        │
  │    Fallback                  Cascadia Code, Consolas ▾ │
@@ -12,7 +12,7 @@ cursor 17,59 pending-wrap
  │                                                        │
  │    Built-in glyphs           ━━●  On                   │
  │                                                        │
- │                                                        │
+ │    Smoothing                 ‹ Grayscale ›             │
  │                                                        │
  │                                                        │
  ├────────────────────────────────────────────────────────┤
@@ -134,7 +134,11 @@ r10 c58 fg=#e8743b bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d
 r11 c0 fg=#16181d bg=#16181d
 r11 c1 fg=#e8743b bg=#0f1115
-r11 c2-57 fg=#0f1115 bg=#0f1115
+r11 c2-5 fg=#0f1115 bg=#0f1115
+r11 c6-14 fg=#d7dae0 bg=#0f1115
+r11 c15-31 fg=#0f1115 bg=#0f1115
+r11 c32-44 fg=#d7dae0 bg=#0f1115
+r11 c45-57 fg=#0f1115 bg=#0f1115
 r11 c58 fg=#e8743b bg=#0f1115
 r11 c59 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d

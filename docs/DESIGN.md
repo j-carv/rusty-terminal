@@ -153,7 +153,11 @@ os três botões de legenda = 366 px a 96 DPI. A camada de janela deve usá-la e
 botões de legenda continuam ganhando o teste de acerto (`hit_test` os verifica primeiro), então fechar e minimizar
 nunca ficam inalcançáveis.
 
-Fonte do terminal: **Cascadia Mono 12 pt**, depois Cascadia Code, depois Consolas, com qualidade ClearType. A UI da
+Fonte do terminal: **Cascadia Mono 12 pt**, depois Cascadia Code, depois Consolas. A suavização é a de `[font] antialias`:
+`grayscale` (padrão; tons de cinza nos dois eixos, como o padrão do Windows Terminal), `cleartype` (subpixel; o ClearType
+do GDI não suaviza no eixo vertical, então curvas e diagonais ficam com degraus, o que é mais visível na Cascadia) ou
+`none`. Uma fonte cuja tabela `gasp` recusa cinza no tamanho pedido (Courier New, Lucida Console) sai em ClearType,
+porque o GDI a desenharia sem suavização nenhuma. A UI da
 faixa usa **Segoe UI Variable** (fallback Segoe UI) a 9 pt (12 px a 96 DPI) e mede o texto com a fonte real.
 Glifos que a fonte do terminal não tem (CJK, símbolos, ícones, emoji) vêm de fontes de fallback pedidas sob demanda, encaixadas na célula
 (`[font] fallback` primeiro, depois a cadeia por script e as Nerd Fonts instaladas; emoji sem cor, porque cor exige DirectWrite):

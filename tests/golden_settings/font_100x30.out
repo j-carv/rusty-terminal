@@ -8,7 +8,7 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌   ▟▀▙     ▟▀▙
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
- ╭──────────────────────╮ ╭─ Font ────────────────────────────────────────────────────────── 1/4 ─╮
+ ╭──────────────────────╮ ╭─ Font ────────────────────────────────────────────────────────── 1/5 ─╮
  │  ◐ Theme & colors    │ │                                                                       │
  │                      │ │▌   Family                             Cascadia Mono ▾                 │
  │  ▦ ANSI palette      │ │                                                                       │
@@ -18,7 +18,7 @@ cursor 29,99 pending-wrap
  │  ▮ Cursor         ◆1 │ │                                                                       │
  │                      │ │    Built-in glyphs                    ━━●  On                         │
  │  ▢ Window            │ │                                                                       │
- │                      │ │                                                                       │
+ │                      │ │    Smoothing                           Grayscale   ClearType   None   │
  │  ↕ Scrolling         │ │                                                                       │
  │                      │ │                                                                       │
  │  ↗ Mouse & selection │ │                                                                       │
@@ -406,7 +406,15 @@ r17 c2-23 fg=#0f1115 bg=#0f1115
 r17 c24 fg=#2a2f38 bg=#0f1115
 r17 c25 fg=#16181d bg=#16181d
 r17 c26 fg=#e8743b bg=#0f1115
-r17 c27-97 fg=#0f1115 bg=#0f1115
+r17 c27-30 fg=#0f1115 bg=#0f1115
+r17 c31-39 fg=#d7dae0 bg=#0f1115
+r17 c40-65 fg=#0f1115 bg=#0f1115
+r17 c66-76 fg=#16181d bg=#e8743b bold
+r17 c77 fg=#0f1115 bg=#0f1115
+r17 c78-88 fg=#8b93a1 bg=#27292d
+r17 c89 fg=#0f1115 bg=#0f1115
+r17 c90-95 fg=#8b93a1 bg=#27292d
+r17 c96-97 fg=#0f1115 bg=#0f1115
 r17 c98 fg=#e8743b bg=#0f1115
 r17 c99 fg=#16181d bg=#16181d
 r18 c0 fg=#16181d bg=#16181d

@@ -18,6 +18,7 @@
 //! the Nerd Fonts, for private use planes) without checking, and never the user's list.
 //! Colour emoji need DirectWrite; GDI draws the monochrome outlines of the font.
 
+use crate::core::config::Antialias;
 use crate::core::fallback::{self, Choice, ChoiceCache, Class, Ink};
 use crate::sys::gdi32::{self as gdi, Hfont};
 use crate::sys::user32::Hdc;
@@ -32,8 +33,16 @@ const MAX_NERD: usize = 4;
 pub const FIRST_CHECKED: u32 = 0xA0;
 
 /// `LOGFONTW` of `family` at an em height of `px` pixels. `pitch` is the pitch and family
-/// byte (the primary font asks for a fixed-pitch modern face, fallback faces for anything).
-pub fn logfont(family: &str, bold: bool, italic: bool, px: i32, pitch: u8) -> gdi::LogFontW {
+/// byte (the primary font asks for a fixed-pitch modern face, fallback faces for anything) and
+/// `quality` the smoothing (a `*_QUALITY` constant, see [`quality_of`]).
+pub fn logfont(
+    family: &str,
+    bold: bool,
+    italic: bool,
+    px: i32,
+    pitch: u8,
+    quality: u8,
+) -> gdi::LogFontW {
     let mut face = [0u16; gdi::LF_FACESIZE];
     for (slot, u) in face
         .iter_mut()
@@ -53,10 +62,36 @@ pub fn logfont(family: &str, bold: bool, italic: bool, px: i32, pitch: u8) -> gd
         char_set: gdi::DEFAULT_CHARSET,
         out_precision: gdi::OUT_TT_PRECIS,
         clip_precision: gdi::CLIP_DEFAULT_PRECIS,
-        quality: gdi::CLEARTYPE_QUALITY,
+        quality,
         pitch_and_family: pitch,
         face_name: face,
     }
+}
+
+/// The GDI font quality of `[font] antialias`.
+pub fn quality_of(antialias: Antialias) -> u8 {
+    match antialias {
+        Antialias::Grayscale => gdi::ANTIALIASED_QUALITY,
+        Antialias::ClearType => gdi::CLEARTYPE_QUALITY,
+        Antialias::Off => gdi::NONANTIALIASED_QUALITY,
+    }
+}
+
+/// Whether the font selected into `dc` lets GDI smooth it in grayscale at `px` pixels per em.
+/// Older faces (Courier New, Lucida Console) turn it off for a range of sizes in their `gasp`
+/// table, and GDI then draws them with no smoothing at all; ClearType ignores that table.
+pub fn gray_allowed(dc: Hdc, px: i32) -> bool {
+    const GASP: u32 = u32::from_le_bytes(*b"gasp");
+    let mut table = [0u8; 4 + 4 * 16];
+    // SAFETY: `dc` is a live DC and `table` is valid for `table.len()` bytes; the call fails
+    // (GDI_ERROR) when the font has no such table or it is longer than the buffer.
+    let n = unsafe { gdi::GetFontData(dc, GASP, 0, table.as_mut_ptr().cast(), table.len() as u32) };
+    let len = if n == gdi::GDI_ERROR {
+        0
+    } else {
+        (n as usize).min(table.len())
+    };
+    fallback::gasp_gray(&table[..len], px.max(0) as u32)
 }
 
 /// One size of one style of a face.
@@ -98,6 +133,8 @@ pub struct Fallback {
     /// Ascent and descent of the primary font.
     metrics: (i32, i32),
     px: i32,
+    /// Smoothing of the fonts made here (the primary font's).
+    quality: u8,
     user: Vec<String>,
     nerd: Option<Vec<String>>,
     faces: Vec<Face>,
@@ -115,6 +152,7 @@ impl Fallback {
             primary_name: String::new(),
             metrics: (1, 1),
             px: 16,
+            quality: gdi::ANTIALIASED_QUALITY,
             user: Vec::new(),
             nerd: None,
             faces: Vec::new(),
@@ -156,8 +194,15 @@ impl Fallback {
 
     /// Starts over for a new primary font (`regular`, named `family`, `px` em pixels) and the
     /// user's fallback families.
-    pub fn reset(&mut self, regular: Hfont, family: &str, user: &[String], px: i32) {
+    pub fn reset(
+        &mut self,
+        regular: Hfont,
+        family: &str,
+        user: &[String],
+        (px, quality): (i32, u8),
+    ) {
         self.release();
+        self.quality = quality;
         self.primary = regular;
         self.primary_name = family.to_string();
         self.px = px;
@@ -295,7 +340,7 @@ impl Fallback {
     }
 
     fn create(&mut self, name: &str, style: u8, px: i32) -> Option<Hfont> {
-        let lf = logfont(name, style & 1 != 0, style & 2 != 0, px, 0);
+        let lf = logfont(name, style & 1 != 0, style & 2 != 0, px, 0, self.quality);
         // SAFETY: `lf` is a fully initialized LOGFONTW.
         let font = unsafe { gdi::CreateFontIndirectW(&lf) };
         (!font.is_null()).then_some(font)
@@ -418,7 +463,7 @@ impl Fallback {
     /// Families patched with Nerd Font icons that are installed, "Mono" variants first.
     fn scan_nerd(&mut self) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
-        let filter = logfont("", false, false, 0, 0);
+        let filter = logfont("", false, false, 0, 0, 0);
         // SAFETY: live DC; `collect` only touches `found`, which outlives the call, through
         // the pointer passed as the parameter.
         unsafe {
@@ -497,7 +542,7 @@ mod tests {
             "Courier New",
             "Liberation Mono",
         ] {
-            let lf = logfont(name, false, false, 16, gdi::FIXED_PITCH | gdi::FF_MODERN);
+            let lf = logfont(name, false, false, 16, gdi::FIXED_PITCH | gdi::FF_MODERN, 4);
             // SAFETY: fully initialized LOGFONTW.
             let font = unsafe { gdi::CreateFontIndirectW(&lf) };
             if !font.is_null() {
@@ -509,13 +554,17 @@ mod tests {
 
     #[test]
     fn logfont_truncates_long_names_and_sets_style() {
-        let lf = logfont(&"x".repeat(80), true, true, 20, 0);
+        let lf = logfont(&"x".repeat(80), true, true, 20, 0, 5);
+        assert_eq!(lf.quality, 5);
         assert_eq!(lf.height, -20);
         assert_eq!(lf.weight, gdi::FW_BOLD);
         assert_eq!(lf.italic, 1);
         assert_eq!(lf.face_name[gdi::LF_FACESIZE - 1], 0);
         assert_eq!(lf.face_name[gdi::LF_FACESIZE - 2], b'x' as u16);
-        assert_eq!(logfont("a", false, false, 1, 0).height, -fallback::MIN_PX);
+        assert_eq!(
+            logfont("a", false, false, 1, 0, 4).height,
+            -fallback::MIN_PX
+        );
     }
 
     #[test]
@@ -531,7 +580,7 @@ mod tests {
     fn ascii_never_asks_gdi_and_the_answer_is_remembered() {
         let (font, name) = primary();
         let mut fb = Fallback::new();
-        fb.reset(font, &name, NO_USER, 16);
+        fb.reset(font, &name, NO_USER, (16, 4));
         // A letter every font has.
         assert_eq!(fb.choose('a'), Choice::Primary);
         assert_eq!(fb.cache.get('a'), Some(Choice::Primary));
@@ -548,7 +597,7 @@ mod tests {
         let (font, name) = primary();
         let mut fb = Fallback::new();
         let user = vec!["No Such Family Anywhere".to_string()];
-        fb.reset(font, &name, &user, 16);
+        fb.reset(font, &name, &user, (16, 4));
         assert_eq!(fb.face("No Such Family Anywhere"), None);
         assert_eq!(fb.faces[0].installed, Some(false));
         fb.release();
