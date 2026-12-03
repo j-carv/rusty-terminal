@@ -42,6 +42,15 @@ pub const WM_PAINT: u32 = 0x000F;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_ERASEBKGND: u32 = 0x0014;
 pub const WM_SETCURSOR: u32 = 0x0020;
+pub const WM_HOTKEY: u32 = 0x0312;
+/// `RegisterHotKey` modifiers.
+pub const MOD_ALT: u32 = 0x1;
+pub const MOD_CONTROL: u32 = 0x2;
+pub const MOD_SHIFT: u32 = 0x4;
+pub const MOD_NOREPEAT: u32 = 0x4000;
+/// `SystemParametersInfoW` action: the work area of the primary monitor, as a `RECT`.
+pub const SPI_GETWORKAREA: u32 = 0x0030;
+pub const SW_HIDE: i32 = 0;
 pub const WM_DRAWITEM: u32 = 0x002B;
 pub const WM_MEASUREITEM: u32 = 0x002C;
 pub const WM_KEYDOWN: u32 = 0x0100;
@@ -160,6 +169,7 @@ pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
 pub const CW_USEDEFAULT: i32 = i32::MIN;
 pub const SW_SHOW: i32 = 5;
+pub const SW_RESTORE: i32 = 9;
 pub const SW_SHOWNOACTIVATE: i32 = 4;
 pub const CS_HREDRAW: u32 = 0x0002;
 pub const CS_VREDRAW: u32 = 0x0001;
@@ -412,6 +422,12 @@ extern "system" {
     pub fn AppendMenuW(menu: Hmenu, flags: u32, id: usize, text: *const u16) -> Bool;
     pub fn DestroyMenu(menu: Hmenu) -> Bool;
     pub fn SetMenuInfo(menu: Hmenu, info: *const MenuInfo) -> Bool;
+    pub fn RegisterHotKey(hwnd: Hwnd, id: i32, modifiers: u32, vk: u32) -> Bool;
+    pub fn UnregisterHotKey(hwnd: Hwnd, id: i32) -> Bool;
+    pub fn SetForegroundWindow(hwnd: Hwnd) -> Bool;
+    pub fn GetForegroundWindow() -> Hwnd;
+    pub fn IsWindowVisible(hwnd: Hwnd) -> Bool;
+    pub fn IsIconic(hwnd: Hwnd) -> Bool;
     pub fn TrackPopupMenu(
         menu: Hmenu,
         flags: u32,

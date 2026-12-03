@@ -29,7 +29,7 @@ const ESCAPE: usize = 0x1B;
 const RETURN: usize = 0x0D;
 
 const CONFIG: &str =
-    "[window]\ncols = 100\nrows = 30\n[cursor]\nblink = false\n[keys]\nf2 = open_settings\nf3 = command_palette\n";
+    "[window]\ncols = 100\nrows = 30\n[cursor]\nblink = false\n[keys]\nf2 = open_settings\nf3 = command_palette\nctrl+alt+f9 = toggle_quake\n";
 
 /// A running window and its stderr log. Dropping it kills the child, pass or fail.
 struct Window {
@@ -207,4 +207,56 @@ fn the_command_palette_opens_runs_the_command_typed_and_closes() {
     window.expect("rterm: modal closed");
     window.expect("rterm: menu command Run(NewTab)");
     window.expect("rterm: tab opened: count=2");
+}
+
+/// The quake key: pressed with the window in front it hides the window (the process stays);
+/// pressed again it brings the window down over the top half of the work area.
+#[test]
+fn the_quake_key_hides_the_window_and_brings_it_down_from_the_top() {
+    let _one = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let mut window = Window::start();
+    // SAFETY: the window handle is live; a plain query.
+    let visible = |w: &Window| unsafe { user32::IsWindowVisible(w.hwnd) } != 0;
+    let press = |w: &Window| {
+        w.post(user32::WM_HOTKEY, 1, 0);
+        w.expect("rterm: quake toggle");
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    assert!(visible(&window));
+    // In front it hides at once; behind another window the first press only brings it forward.
+    press(&window);
+    if visible(&window) {
+        press(&window);
+    }
+    assert!(!visible(&window), "the quake key hides the window in front");
+    assert!(
+        window.child.try_wait().expect("poll rterm").is_none(),
+        "hiding the window does not end the terminal"
+    );
+    press(&window);
+    assert!(visible(&window), "the quake key brings the window back");
+    let (mut area, mut at) = (user32::Rect::default(), user32::Rect::default());
+    // SAFETY: both RECTs are live; the window handle is valid.
+    unsafe {
+        user32::SystemParametersInfoW(
+            user32::SPI_GETWORKAREA,
+            0,
+            (&mut area as *mut user32::Rect).cast(),
+            0,
+        );
+        user32::GetWindowRect(window.hwnd, &mut at);
+    }
+    assert_eq!(
+        (at.left, at.top),
+        (area.left, area.top),
+        "at the top of the work area"
+    );
+    assert_eq!(at.width(), area.width(), "over its whole width");
+    assert_eq!(at.height(), area.height() / 2, "and half its height");
 }

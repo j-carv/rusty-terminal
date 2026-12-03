@@ -813,6 +813,12 @@ pub static SETTINGS: &[Setting] = &[
         "Lists every command, tab and profile by name, with its key.",
     ),
     chord(
+        "toggle_quake",
+        "",
+        "Quake: show or hide",
+        "Works from any program: drops this window from the top of the screen, or hides it.",
+    ),
+    chord(
         "font_increase",
         "ctrl+plus",
         "Increase font",

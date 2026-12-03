@@ -9,6 +9,12 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Modo Quake** (`[keys] ctrl+alt+space = toggle_quake`, ou Configurações → Keys → "Quake: show or hide"; sem tecla
+  por padrão): uma tecla global que funciona em qualquer programa. Com a janela escondida ela desce do topo da tela (largura
+  toda da área de trabalho, metade da altura) já com o foco; com a janela na frente, esconde, e os shells seguem
+  rodando. É um `RegisterHotKey`: sem timer e sem nada rodando em segundo plano; se outra tecla já for de outro
+  programa, o Rusty avisa no stderr e segue sem ela.
+
 - **Perfis com tema próprio e perfis automáticos na paleta.** `[profile.<nome>] theme = "<tema>"` (embutido ou um
   `[themes.<nome>]` do arquivo): a janela inteira (texto, faixa, moldura) veste o tema enquanto a aba daquele perfil
   está na frente e volta ao tema do config nas outras; serve para marcar um servidor de produção. A paleta de comandos

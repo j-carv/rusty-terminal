@@ -480,6 +480,9 @@ pub enum Action {
     OpenSettings,
     /// Open the command palette: every command by name, with its key.
     CommandPalette,
+    /// The quake key. The chord bound to it works from any program: it brings the window down
+    /// from the top of the screen and, pressed with the window in front, hides it.
+    ToggleQuake,
     /// Larger font.
     FontIncrease,
     /// Smaller font.
@@ -1671,6 +1674,7 @@ pub fn parse_action(name: &str) -> Result<Action, String> {
         "search" => Action::Search,
         "open_settings" => Action::OpenSettings,
         "command_palette" => Action::CommandPalette,
+        "toggle_quake" => Action::ToggleQuake,
         "font_increase" => Action::FontIncrease,
         "font_decrease" => Action::FontDecrease,
         "font_reset" => Action::FontReset,
@@ -1700,6 +1704,12 @@ pub fn parse_action(name: &str) -> Result<Action, String> {
         }
     };
     Ok(action)
+}
+
+/// Where the window goes when the quake key brings it down: the whole width of the work area
+/// `(x, y, w, h)` and the upper half of its height.
+pub fn quake_rect((x, y, w, h): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    (x, y, w, (h / 2).max(1))
 }
 
 #[cfg(test)]
@@ -1908,6 +1918,19 @@ title = "PS 7"
             .contains("profile `c`: unknown theme `nope`"));
         // The window's own theme is untouched.
         assert_eq!(cfg.colors, Colors::default());
+    }
+
+    #[test]
+    fn the_quake_key_is_the_chord_bound_to_its_action_and_none_by_default() {
+        assert_eq!(Config::default().keys.chord_of(Action::ToggleQuake), None);
+        let cfg = ok("[keys]\nctrl+alt+space = toggle_quake\n");
+        assert_eq!(
+            cfg.keys.chord_of(Action::ToggleQuake),
+            Some(chord("ctrl+alt+space"))
+        );
+        // The top half of the work area, at its place on the screen.
+        assert_eq!(quake_rect((0, 0, 1920, 1040)), (0, 0, 1920, 520));
+        assert_eq!(quake_rect((-1280, 20, 1280, 700)), (-1280, 20, 1280, 350));
     }
 
     #[test]

@@ -66,6 +66,7 @@ mod mods;
 mod panes;
 mod pointer;
 mod popup;
+mod quake;
 mod reload;
 mod scrollbar;
 mod search;
@@ -202,6 +203,8 @@ struct Outcome {
     menu: Option<(i32, i32)>,
     /// Show a context menu (modal too; see `popup.rs`).
     popup: Option<popup::Popup>,
+    /// The quake key was pressed: hide the window or bring it down (`quake.rs`).
+    quake: bool,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -491,6 +494,10 @@ impl State {
             WM_PTY => self.on_pty_message(wparam as u32),
             WM_MODS => self.on_mods_changed(),
             WM_MENU_ACTION => self.run_menu_entry(wparam),
+            u32api::WM_HOTKEY => Outcome {
+                quake: true,
+                ..Outcome::handled()
+            },
             u32api::WM_MEASUREITEM => self.measure_menu_entry(lparam),
             u32api::WM_DRAWITEM => self.draw_menu_entry(lparam),
             WM_MEASURE => self.on_measure(),
@@ -1180,6 +1187,10 @@ impl State {
             Action::Search => Some(self.search_open()),
             Action::OpenSettings => Some(self.open_settings()),
             Action::CommandPalette => Some(self.open_commands()),
+            Action::ToggleQuake => Some(Outcome {
+                quake: true,
+                ..Outcome::handled()
+            }),
             Action::SplitVertical
             | Action::SplitHorizontal
             | Action::ClosePane
@@ -1364,6 +1375,7 @@ impl State {
         self.apply_icons();
         perf::mark_late("icons");
         self.watcher = watch_config(self.config_path.as_deref(), self.hwnd);
+        quake::register(self.hwnd, self.config.keys.chord_of(Action::ToggleQuake));
         perf::mark_late("watcher");
         let reload = self.on_config_changed();
         Outcome {
@@ -1463,6 +1475,9 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     }
     if let Some((x, y)) = outcome.menu {
         frame::show_system_menu(hwnd, x, y);
+    }
+    if outcome.quake {
+        quake::toggle(hwnd);
     }
     if let Some(menu) = &outcome.popup {
         popup::show(hwnd, menu);

@@ -1379,3 +1379,12 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   shells detectados ali). Testes: config (1), shell (2), commands, `tests/tabs.rs` (pixel do fundo: campbell na aba do
   perfil, rusty-dark de volta). Falta: tela para criar/editar perfis no rusty-config (hoje é no arquivo), distros do
   WSL uma a uma, Git Bash, cor só da aba. A validar no Windows real: W-6.8e.
+
+- **Modo Quake.** Ação `toggle_quake` (sem tecla padrão): a tecla ligada a ela em `[keys]` é registrada como tecla
+  global. `config::quake_rect` (metade de cima da área de trabalho) + `window/quake.rs` (`RegisterHotKey` no
+  `on_deferred` e quando a tecla muda no config; `WM_HOTKEY` e a própria ação viram `Outcome::quake`, e o `toggle` roda
+  depois do borrow: na frente esconde, escondida ancora no topo e mostra, minimizada restaura, atrás só traz para a
+  frente). Aparece na tela Keys do rusty-config e na paleta. A primeira versão era um texto `[window] quake_key`; o
+  `tests/settings_sync.rs` recusou (um `Kind::Text` tem de aceitar qualquer texto), e virou uma ação de atalho.
+  Teste em `tests/modal_window.rs` (`WM_HOTKEY` postado: esconde, processo vivo, volta com o retângulo da metade de
+  cima). Limite: só o monitor principal. A validar no Windows real: W-6.8f.

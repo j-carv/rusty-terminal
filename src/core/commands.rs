@@ -40,6 +40,7 @@ pub const ACTIONS: &[&str] = &[
     "font_decrease",
     "font_reset",
     "open_settings",
+    "toggle_quake",
 ];
 
 /// Group names of the rows, as the palette receives them.

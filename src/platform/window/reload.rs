@@ -9,7 +9,7 @@
 //! on use). The shell program is not restarted.
 
 use super::{default_cursor_sequence, frame, Outcome, State};
-use crate::core::config::{self, Config, ConfigError};
+use crate::core::config::{self, Action, Config, ConfigError};
 use crate::platform::pty;
 use crate::sys::user32 as u32api;
 
@@ -75,6 +75,10 @@ impl State {
             pty::set_graphics_env(g.enabled);
         }
         let new_icon = cfg.window.icon != old.window.icon;
+        let quake = cfg.keys.chord_of(Action::ToggleQuake);
+        if quake != old.keys.chord_of(Action::ToggleQuake) {
+            super::quake::register(self.hwnd, quake);
+        }
         // Every tab follows the new cursor style and scrollback limit, not just the active one.
         if let Some(style) = style {
             self.for_each_session(|session| session.term.feed(style.as_bytes()));
