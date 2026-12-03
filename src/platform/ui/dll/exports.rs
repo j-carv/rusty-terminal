@@ -20,14 +20,16 @@
 //! | `ru_close(h)` | frees the session |
 //!
 //! ABI 2 (docs/MODAL-UI.md): the DLL no longer writes the file; `ACTION_CHANGED` carries the text.
+//! ABI 3: `ru_open` with `FLAG_COMMANDS` opens the command palette on the rows in `cfg`
+//! (`core::commands::encode`); its answer is `ACTION_PICK`.
 
-use crate::core::modal::FLAG_PICTURES;
+use crate::core::modal::{FLAG_COMMANDS, FLAG_PICTURES};
 use crate::ui::host::Host;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
 /// The ABI version this DLL speaks; `platform/ui/loader.rs` checks it.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// A session and the buffer its last byte-returning call handed out.
 pub struct Handle {
@@ -81,7 +83,8 @@ pub extern "C" fn ru_abi_version() -> u32 {
 }
 
 /// Opens a session on `cfg` (UTF-8 config text) that saves to `path` (UTF-8), sized `cols` x `rows`.
-/// `flags` takes [`FLAG_PICTURES`]. Returns null when the arguments are not valid.
+/// `flags` takes [`FLAG_PICTURES`], or [`FLAG_COMMANDS`] for the command palette (`cfg` is then
+/// its list of rows). Returns null when the arguments are not valid.
 ///
 /// # Safety
 /// `cfg` and `path` must be valid for reads of their lengths for the duration of the call.
@@ -105,7 +108,11 @@ pub unsafe extern "C" fn ru_open(
     let text = String::from_utf8_lossy(cfg);
     let path = PathBuf::from(String::from_utf8_lossy(path).into_owned());
     let size = (cols.max(1) as usize, rows.max(1) as usize);
-    let host = Host::open(&text, path, size, flags & FLAG_PICTURES != 0);
+    let host = if flags & FLAG_COMMANDS != 0 {
+        Host::commands(&text, size)
+    } else {
+        Host::open(&text, path, size, flags & FLAG_PICTURES != 0)
+    };
     Box::into_raw(Box::new(Handle {
         host,
         out: Vec::new(),

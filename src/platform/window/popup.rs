@@ -160,6 +160,11 @@ impl State {
         let Some(command) = menu::command(&self.menu.entries, id) else {
             return Outcome::handled();
         };
+        self.run_command(command)
+    }
+
+    /// Runs a command of a menu or of the command palette.
+    pub(super) fn run_command(&mut self, command: Command) -> Outcome {
         if cfg!(debug_assertions) {
             eprintln!("rterm: menu command {command:?}");
         }
@@ -191,6 +196,10 @@ impl State {
             }
             Command::Profile(n) => {
                 self.open_profile_tab(n);
+                updated
+            }
+            Command::SelectTab(index) => {
+                self.switch_to(index);
                 updated
             }
         }

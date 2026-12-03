@@ -25,14 +25,18 @@ use super::{
     kill_timer, set_timer, KeyRoute, Outcome, State, TIMER_MODAL, TIMER_MODAL_APPLY,
     TIMER_MODAL_SAVE,
 };
+use crate::core::chrome::palette::luminance;
+use crate::core::commands;
 use crate::core::config::{self, Action, SettingsUi};
 use crate::core::input::{
     encode_mouse, Button, InputModes, Mods, MouseEncoding, MouseEvent, MouseKind, MouseTracking,
 };
 use crate::core::layout::Rect as LayoutRect;
+use crate::core::menu::Command;
 use crate::core::modal::{
-    backdrop_rect, panel_cell, panel_contains, panel_in_client, records, PanelLayout,
-    ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_ERR, NO_WAKE,
+    backdrop_rect, commands_layout, panel_cell, panel_contains, panel_in_client, records,
+    PanelLayout, ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_PICK, ACTION_REVERT,
+    ACTION_WAKE, FLAG_COMMANDS, NOTICE_ERR, NO_WAKE,
 };
 use crate::core::settings::file;
 use crate::core::vt::Terminal;
@@ -58,11 +62,15 @@ enum Step {
     Flush,
     Revert,
     Close,
+    /// The command palette's answer: the place of the row to run.
+    Pick(u32),
 }
 
 /// The open modal: the app's session, its virtual screen and where the panel is.
 pub(super) struct ModalState {
     session: Session,
+    /// The command palette: what each of its rows runs. `None` is the settings.
+    commands: Option<Vec<Command>>,
     term: Terminal,
     panel: PanelLayout,
     /// The body must be drawn and shaded again before the panel goes over it.
@@ -123,7 +131,7 @@ impl State {
             self.open_settings_window();
             return Outcome::handled();
         }
-        match self.open_modal() {
+        match self.open_modal(None) {
             Ok(()) => Outcome {
                 update: self.modal_invalidate_all(),
                 ..Outcome::handled()
@@ -136,19 +144,50 @@ impl State {
         }
     }
 
-    /// Loads the DLL if needed, opens a session on the config file and sizes the panel.
-    fn open_modal(&mut self) -> Result<(), String> {
+    /// `Ctrl+Shift+P`: opens the command palette (every command, tab and profile by name, with
+    /// its key) in the modal panel. A second press, or Esc, closes it.
+    pub(super) fn open_commands(&mut self) -> Outcome {
+        if self.modal_open() {
+            return Outcome::handled();
+        }
+        let count = self.tabs.len();
+        let titles: Vec<String> = (0..count).map(|i| self.tab_title_at(i)).collect();
+        let profiles: Vec<String> = self.profile_entries().into_iter().map(|e| e.name).collect();
+        let active = self.tabs.active_index().unwrap_or(0);
+        let rows = commands::rows(&titles, active, &profiles, &self.config.keys);
+        let light = luminance(self.renderer.palette().background) > 0.4;
+        let text = commands::encode(&rows, light);
+        let run = rows.into_iter().map(|r| r.command).collect();
+        match self.open_modal(Some((text, run))) {
+            Ok(()) => Outcome {
+                update: self.modal_invalidate_all(),
+                ..Outcome::handled()
+            },
+            Err(problem) => {
+                eprintln!("rterm: command palette: {problem}");
+                Outcome::handled()
+            }
+        }
+    }
+
+    /// Loads the DLL if needed, opens a session and sizes the panel: the settings on the config
+    /// file, or the command palette on `palette` (its rows as text, and what each runs).
+    fn open_modal(&mut self, palette: Option<(String, Vec<Command>)>) -> Result<(), String> {
         let module = self.ui_module()?;
         let path = self.config_path.clone().unwrap_or_else(file::default_path);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let (text, commands, flags) = match palette {
+            Some((text, run)) => (text, Some(run), FLAG_COMMANDS),
+            None => (std::fs::read_to_string(&path).unwrap_or_default(), None, 0),
+        };
         let panel = self
-            .modal_panel()
+            .panel_for(commands.is_some())
             .ok_or("the window has no cell size yet")?;
         let size = (panel.cols as u32, panel.rows as u32);
-        let session = Session::open(&module, &text, &path, size, false)
+        let session = Session::open(&module, &text, &path, size, flags)
             .ok_or("the settings DLL did not start")?;
         self.modal = Some(Box::new(ModalState {
             session,
+            commands,
             term: Terminal::new(panel.cols, panel.rows),
             panel,
             backdrop: true,
@@ -198,15 +237,21 @@ impl State {
     /// Where the panel goes now, from the client size, the chrome sizes and the cell size (all in
     /// physical pixels at the window's DPI); `None` before a cell size exists.
     fn modal_panel(&self) -> Option<PanelLayout> {
+        self.panel_for(self.modal.as_ref().is_some_and(|m| m.commands.is_some()))
+    }
+
+    /// The panel of the settings, or the smaller one of the command palette.
+    fn panel_for(&self, palette: bool) -> Option<PanelLayout> {
         let (w, h) = self.renderer.surface_size();
         let (cw, ch) = self.renderer.cell_size();
-        panel_in_client(
-            w.max(0) as u32,
-            h.max(0) as u32,
-            self.renderer.metrics(),
-            cw.max(0) as u32,
-            ch.max(0) as u32,
-        )
+        let (w, h) = (w.max(0) as u32, h.max(0) as u32);
+        let (cw, ch) = (cw.max(0) as u32, ch.max(0) as u32);
+        let m = self.renderer.metrics();
+        if palette {
+            commands_layout(backdrop_rect(w, h, m), cw, ch)
+        } else {
+            panel_in_client(w, h, m, cw, ch)
+        }
     }
 
     /// Wipes the backdrop, so the shade painted over it is gone. Needed when the modal closes:
@@ -232,6 +277,24 @@ impl State {
         Outcome {
             update: self.modal_invalidate_all(),
             ..Outcome::handled()
+        }
+    }
+
+    /// The command palette's answer: the palette closes, then the row's command runs (it may
+    /// open the settings, which need the panel free).
+    fn modal_pick(&mut self, index: usize) -> Outcome {
+        let command = self
+            .modal
+            .as_ref()
+            .and_then(|m| m.commands.as_ref()?.get(index).copied());
+        let closed = self.modal_close();
+        let Some(command) = command else {
+            return closed;
+        };
+        let ran = self.run_command(command);
+        Outcome {
+            update: closed.update || ran.update,
+            ..ran
         }
     }
 
@@ -291,6 +354,7 @@ impl State {
                         ACTION_FLUSH => steps.push(Step::Flush),
                         ACTION_REVERT => steps.push(Step::Revert),
                         ACTION_CLOSE => steps.push(Step::Close),
+                        ACTION_PICK => steps.extend(le_u32(payload).map(Step::Pick)),
                         ACTION_WAKE => wake = le_u32(payload).unwrap_or(NO_WAKE),
                         _ => {}
                     }
@@ -310,6 +374,7 @@ impl State {
                 Step::Flush => self.modal_flush(),
                 Step::Revert => resync |= self.modal_revert(),
                 Step::Close => return self.modal_close(),
+                Step::Pick(index) => return self.modal_pick(index as usize),
             }
         }
         // A revert put new text in the app: its screen is read again (the new text shows).
@@ -590,7 +655,7 @@ impl State {
         // The key that opened the modal closes it, as Esc does.
         if matches!(
             keyboard::binding_for(&self.config, ev.vk, ev.mods),
-            Some(Action::OpenSettings)
+            Some(Action::OpenSettings | Action::CommandPalette)
         ) {
             return KeyRoute::Consumed(self.modal_send(&[0x1b]));
         }

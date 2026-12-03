@@ -1175,6 +1175,7 @@ impl State {
             }
             Action::Search => Some(self.search_open()),
             Action::OpenSettings => Some(self.open_settings()),
+            Action::CommandPalette => Some(self.open_commands()),
             Action::SplitVertical
             | Action::SplitHorizontal
             | Action::ClosePane

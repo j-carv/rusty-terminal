@@ -78,6 +78,7 @@ Registros `tipo (u8) | tamanho (u32 little endian) | conteúdo`.
 | `ACTION_CLOSE` (2) | vazio | fecha o modal (o host grava o que estiver pendente antes) |
 | `ACTION_WAKE` (3) | u32 em ms, ou `NO_WAKE` (`u32::MAX`) | um `SetTimer` de uso único (`TIMER_MODAL`) para tirar um aviso expirado; sem timer quando ocioso |
 | `ACTION_FLUSH` (4) | vazio | Ctrl+S: o host grava o pendente agora |
+| `ACTION_PICK` (6) | lugar da linha, u32 LE | só na paleta de comandos (`ru_open` com `FLAG_COMMANDS` = 2, ABI 3: o texto entregue é a lista de `core::commands::encode`, não um config). O host fecha o painel e executa o comando daquela linha. Um `ACTION_CLOSE` vem em seguida |
 | `ACTION_REVERT` (5) | vazio | F5: o host devolve à DLL o texto com que o modal abriu (`ru_set_text`) e aplica e grava esse texto |
 
 Tipos novos entram no fim (o formato é extensível). `records()` rejeita registros truncados (testado

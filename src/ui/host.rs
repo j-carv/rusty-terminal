@@ -7,12 +7,13 @@
 //! (`ACTION_CHANGED`), and the host parses, applies and saves it.
 
 use super::app::{App, ToastKind};
+use super::commands::Commands;
 use super::decode::Decoder;
 use super::event::Event;
 use super::screen::Presenter;
 use rterm::core::modal::{
-    push_action, ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_REVERT, ACTION_WAKE, NOTICE_OK,
-    NOTICE_WARN, NO_WAKE,
+    push_action, ACTION_CHANGED, ACTION_CLOSE, ACTION_FLUSH, ACTION_PICK, ACTION_REVERT,
+    ACTION_WAKE, NOTICE_OK, NOTICE_WARN, NO_WAKE,
 };
 use rterm::core::settings::Store;
 use std::path::PathBuf;
@@ -21,6 +22,9 @@ use std::time::{Duration, Instant};
 /// One open settings session.
 pub struct Host {
     app: App,
+    /// The command palette, when the session is one (`Host::commands`): it takes the input and
+    /// draws the screen, and the settings app above stays untouched.
+    commands: Option<Commands>,
     decoder: Decoder,
     presenter: Presenter,
     actions: Vec<u8>,
@@ -41,12 +45,20 @@ impl Host {
         let reported = app.store.text();
         Host {
             app,
+            commands: None,
             decoder: Decoder::new(),
             presenter: Presenter::new(),
             actions: Vec::new(),
             reported,
             closed: false,
         }
+    }
+
+    /// A command palette session on the rows `rows` describes (`core::commands::encode`).
+    pub fn commands(rows: &str, size: (usize, usize)) -> Host {
+        let mut host = Host::open("", PathBuf::new(), size, false);
+        host.commands = Some(Commands::new(rows, size));
+        host
     }
 
     /// The host replaces the working text (the file changed, or a revert). Nothing is reported
@@ -77,20 +89,31 @@ impl Host {
         self.decoder.push(bytes, &mut events);
         self.decoder.flush(&mut events);
         for event in events {
-            self.app.handle(event);
+            match &mut self.commands {
+                Some(commands) => commands.handle(event),
+                None => self.app.handle(event),
+            }
         }
         self.collect();
     }
 
     /// A new size of the virtual screen, in cells.
     pub fn resize(&mut self, cols: usize, rows: usize) {
-        self.app.handle(Event::Resize(cols, rows));
+        match &mut self.commands {
+            Some(commands) => commands.handle(Event::Resize(cols, rows)),
+            None => self.app.handle(Event::Resize(cols, rows)),
+        }
         self.presenter.invalidate();
     }
 
     /// The VT bytes that bring the virtual screen up to date (empty when nothing changed). Also
     /// queues the wake-up for the next toast change.
     pub fn output(&mut self) -> Vec<u8> {
+        if let Some(commands) = &self.commands {
+            let frame = commands.render();
+            self.push_wake(None);
+            return self.presenter.render(&frame);
+        }
         let wake = self.app.tick(Instant::now());
         self.push_wake(wake);
         let frame = self.app.render();
@@ -106,6 +129,20 @@ impl Host {
     /// Moves what the app did since the last call into the action queue. A change comes first,
     /// so a flush, a revert or a close that follows it in the same call sees it.
     fn collect(&mut self) {
+        if let Some(commands) = &mut self.commands {
+            if let Some(index) = commands.take_picked() {
+                push_action(
+                    &mut self.actions,
+                    ACTION_PICK,
+                    &(index as u32).to_le_bytes(),
+                );
+            }
+            if commands.quit && !self.closed {
+                self.closed = true;
+                push_action(&mut self.actions, ACTION_CLOSE, &[]);
+            }
+            return;
+        }
         let text = self.app.store.text();
         if text != self.reported {
             push_action(&mut self.actions, ACTION_CHANGED, text.as_bytes());
@@ -148,6 +185,31 @@ mod tests {
     fn kinds(host: &mut Host) -> Vec<u8> {
         let actions = host.take_actions();
         records(&actions).unwrap().iter().map(|r| r.0).collect()
+    }
+
+    #[test]
+    fn the_command_palette_reports_the_row_run_and_then_closes() {
+        let mut host = Host::commands("dark\naction\tcopy\t\naction\tpaste\t\n", (60, 12));
+        assert!(!host.output().is_empty());
+        host.take_actions();
+        host.input(b"\x1b[B"); // Down: the second row
+        host.input(b"\r");
+        let actions = host.take_actions();
+        let got = records(&actions).unwrap();
+        assert_eq!(
+            got,
+            vec![
+                (ACTION_PICK, &1u32.to_le_bytes()[..]),
+                (ACTION_CLOSE, &[][..])
+            ]
+        );
+    }
+
+    #[test]
+    fn esc_closes_the_command_palette_without_running_anything() {
+        let mut host = Host::commands("dark\naction\tcopy\t\n", (60, 12));
+        host.input(b"\x1b");
+        assert_eq!(kinds(&mut host), vec![ACTION_CLOSE]);
     }
 
     #[test]

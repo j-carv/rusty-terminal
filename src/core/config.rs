@@ -45,6 +45,7 @@ const DEFAULT_KEYS: &[(&str, &str)] = &[
     ("ctrl+minus", "font_decrease"),
     ("ctrl+0", "font_reset"),
     ("ctrl+comma", "open_settings"),
+    ("ctrl+shift+p", "command_palette"),
     ("shift+pageup", "scroll_page_up"),
     ("shift+pagedown", "scroll_page_down"),
     ("ctrl+shift+home", "scroll_to_top"),
@@ -472,6 +473,8 @@ pub enum Action {
     Search,
     /// Open the settings window (`rusty-config`).
     OpenSettings,
+    /// Open the command palette: every command by name, with its key.
+    CommandPalette,
     /// Larger font.
     FontIncrease,
     /// Smaller font.
@@ -1636,6 +1639,7 @@ pub fn parse_action(name: &str) -> Result<Action, String> {
         "paste" => Action::Paste,
         "search" => Action::Search,
         "open_settings" => Action::OpenSettings,
+        "command_palette" => Action::CommandPalette,
         "font_increase" => Action::FontIncrease,
         "font_decrease" => Action::FontDecrease,
         "font_reset" => Action::FontReset,

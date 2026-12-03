@@ -11,6 +11,8 @@
 //! * [`ACTION_WAKE`]: the next frame is due in this many milliseconds, or [`NO_WAKE`] for none.
 //! * [`ACTION_FLUSH`]: write the pending text now (Ctrl+S).
 //! * [`ACTION_REVERT`]: restore the text the session was opened with (F5); the host sends it back.
+//! * [`ACTION_PICK`]: the command palette's answer; the payload is the place (u32, little endian)
+//!   of the row to run, in the list the host opened the palette with. A close follows it.
 
 use super::chrome::{body_rect, ChromeMetrics};
 use super::layout::Rect;
@@ -20,6 +22,7 @@ pub const ACTION_CLOSE: u8 = 2;
 pub const ACTION_WAKE: u8 = 3;
 pub const ACTION_FLUSH: u8 = 4;
 pub const ACTION_REVERT: u8 = 5;
+pub const ACTION_PICK: u8 = 6;
 /// The payload of [`ACTION_WAKE`] when no wake-up is needed.
 pub const NO_WAKE: u32 = u32::MAX;
 
@@ -30,10 +33,16 @@ pub const NOTICE_ERR: u32 = 2;
 
 /// `flags` bit of `ru_open`: the host draws pictures, so the header logo may be one.
 pub const FLAG_PICTURES: u32 = 1;
+/// `flags` bit of `ru_open`: the session is the command palette, and the text handed in is its
+/// list of rows (`core::commands::encode`) instead of a config file.
+pub const FLAG_COMMANDS: u32 = 2;
 
 /// The panel never grows past this many cells (the settings screens are laid out for it).
 pub const MAX_COLS: usize = 100;
 pub const MAX_ROWS: usize = 34;
+/// The command palette is smaller, and sits near the top of the body.
+pub const COMMANDS_COLS: usize = 72;
+pub const COMMANDS_ROWS: usize = 18;
 /// Free cells kept between the panel and the edge of the body, on each side.
 pub const MARGIN_COLS: u32 = 3;
 pub const MARGIN_ROWS: u32 = 2;
@@ -107,6 +116,23 @@ pub fn panel_layout(body: Rect, cell_w: u32, cell_h: u32) -> Option<PanelLayout>
     Some(PanelLayout { outer, cols, rows })
 }
 
+/// The command palette's panel in `body`: centred across, [`MARGIN_ROWS`] cells from the top, at
+/// most [`COMMANDS_COLS`] by [`COMMANDS_ROWS`] cells. `None` when a cell has no size.
+pub fn commands_layout(body: Rect, cell_w: u32, cell_h: u32) -> Option<PanelLayout> {
+    let full = panel_layout(body, cell_w, cell_h)?;
+    let cols = full.cols.min(COMMANDS_COLS);
+    let rows = full.rows.min(COMMANDS_ROWS);
+    let w = cols as u32 * cell_w;
+    let top = (MARGIN_ROWS * cell_h).min(body.h.saturating_sub(rows as u32 * cell_h) / 2);
+    let outer = Rect {
+        x: body.x + body.w.saturating_sub(w) / 2,
+        y: body.y + top,
+        w,
+        h: rows as u32 * cell_h,
+    };
+    Some(PanelLayout { outer, cols, rows })
+}
+
 /// The cell under the pixel `(x, y)` of the panel, 0-based and clamped to the panel.
 pub fn panel_cell(panel: &PanelLayout, cell_w: u32, cell_h: u32, x: u32, y: u32) -> (u32, u32) {
     let col = x.saturating_sub(panel.outer.x) / cell_w.max(1);
@@ -130,6 +156,19 @@ mod tests {
 
     fn body(w: u32, h: u32) -> Rect {
         Rect { x: 0, y: 30, w, h }
+    }
+
+    #[test]
+    fn the_command_palette_is_near_the_top_centred_and_fits_small_windows() {
+        let p = commands_layout(body(1000, 700), 8, 16).unwrap();
+        assert_eq!((p.cols, p.rows), (COMMANDS_COLS, COMMANDS_ROWS));
+        assert_eq!(p.outer.x, (1000 - 72 * 8) / 2);
+        assert_eq!(p.outer.y, 30 + 2 * 16);
+        // A small window: the palette shrinks with the settings panel's rules and stays inside.
+        let p = commands_layout(body(320, 160), 8, 16).unwrap();
+        assert!(p.cols <= 320 / 8 && p.rows <= 160 / 16);
+        assert!(p.outer.y >= 30 && p.outer.y + p.outer.h <= 30 + 160);
+        assert_eq!(commands_layout(body(320, 160), 0, 16), None);
     }
 
     #[test]

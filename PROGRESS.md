@@ -1361,3 +1361,11 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   150 %). **Fica na fila** (`docs/HANDOFF.md`): moldura/sombra próprias, submenus, entradas extras, imagem, mods e
   `[context_menu]`.
 
+
+- **Paleta de comandos (`Ctrl+Shift+P`).** `core/commands.rs` (linhas: outras abas, perfis, ações de `ACTIONS`, cada uma com
+  o atalho; texto `grupo<TAB>texto<TAB>tecla` para a DLL), `ui/commands.rs` (campo, filtro por `fuzzy_score`, lista,
+  rodapé com as teclas, mouse), `ui/host.rs` (`Host::commands`, `ACTION_PICK`), ABI 3 (`FLAG_COMMANDS`),
+  `core/modal.rs::commands_layout` (72x18 perto do topo) e `window/modal.rs` (`open_commands`, `modal_pick`: fecha e
+  roda `run_command`, o mesmo dos menus). Entrada "Command palette" no menu do painel. Testes: `core::commands` (4),
+  `ui::commands` (6), `ui::host` (2), `core::modal` (1) e `tests/modal_window.rs` (abre, Esc, digita "new tab", Enter:
+  a aba abre). Goldens de atalhos do rusty-config regenerados (linha nova). A validar no Windows real: W-6.8d.

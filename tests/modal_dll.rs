@@ -43,7 +43,7 @@ struct Screen {
 
 impl Screen {
     fn open(module: &Rc<Module>, cfg: &str, path: &Path, cols: usize, rows: usize) -> Screen {
-        let session = Session::open(module, cfg, path, (cols as u32, rows as u32), false)
+        let session = Session::open(module, cfg, path, (cols as u32, rows as u32), 0)
             .expect("the DLL opens a session");
         let mut screen = Screen {
             session,

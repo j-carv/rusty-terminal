@@ -807,6 +807,12 @@ pub static SETTINGS: &[Setting] = &[
         "Opens the settings window.",
     ),
     chord(
+        "command_palette",
+        "ctrl+shift+p",
+        "Command palette",
+        "Lists every command, tab and profile by name, with its key.",
+    ),
+    chord(
         "font_increase",
         "ctrl+plus",
         "Increase font",

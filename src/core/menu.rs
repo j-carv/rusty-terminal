@@ -26,6 +26,8 @@ pub enum Command {
     CloseOtherTabs(usize),
     /// Open a tab with profile `n` of the "+" menu (from 1).
     Profile(u8),
+    /// Go to the tab at this place of the strip.
+    SelectTab(usize),
 }
 
 /// One line of a menu.
@@ -59,7 +61,7 @@ pub struct PaneContext {
 
 /// The key shown beside an entry that runs `action`: of the chords bound to it, the one with
 /// the shortest key name (`Ctrl+Shift+C` rather than `Ctrl+Ins`); empty when none is bound.
-fn key_label(action: Action, keys: &KeyMap) -> String {
+pub fn key_label(action: Action, keys: &KeyMap) -> String {
     keys.iter()
         .filter(|(_, a)| **a == action)
         .map(|(chord, _)| chord_caps(chord))
@@ -106,6 +108,7 @@ pub fn pane_menu(ctx: PaneContext, keys: &KeyMap) -> Vec<Entry> {
     out.push(run("New tab", NewTab));
     out.push(run("Close tab", CloseTab));
     out.push(Entry::Separator);
+    out.push(run("Command palette", CommandPalette));
     out.push(run("Settings", OpenSettings));
     out
 }
@@ -247,6 +250,7 @@ mod tests {
                 "New tab",
                 "Close tab",
                 "-",
+                "Command palette",
                 "Settings"
             ]
         );

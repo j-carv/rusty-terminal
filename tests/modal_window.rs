@@ -24,10 +24,12 @@ static ONE_WINDOW_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const EXE: &str = env!("CARGO_BIN_EXE_rterm");
 const F2: usize = 0x71;
+const F3: usize = 0x72;
 const ESCAPE: usize = 0x1B;
+const RETURN: usize = 0x0D;
 
 const CONFIG: &str =
-    "[window]\ncols = 100\nrows = 30\n[cursor]\nblink = false\n[keys]\nf2 = open_settings\n";
+    "[window]\ncols = 100\nrows = 30\n[cursor]\nblink = false\n[keys]\nf2 = open_settings\nf3 = command_palette\n";
 
 /// A running window and its stderr log. Dropping it kills the child, pass or fail.
 struct Window {
@@ -177,4 +179,32 @@ fn the_binding_again_closes_the_modal_and_it_opens_again() {
     window.expect("rterm: modal closed");
     window.key(F2);
     window.expect("rterm: modal open");
+}
+
+/// The command palette: its key opens the small panel, typing a command's name filters the list
+/// and Enter runs it (here: a new tab) after the palette closes. Esc closes it with no effect.
+#[test]
+fn the_command_palette_opens_runs_the_command_typed_and_closes() {
+    let _one = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if rterm::sys::is_wine() && std::env::var_os("DISPLAY").is_none() {
+        eprintln!("NOTE: no DISPLAY under Wine; run through scripts/verify.sh (Xvfb). Skipped.");
+        return;
+    }
+    let window = Window::start();
+    window.key(F3);
+    let opened = window.expect("rterm: modal open");
+    assert!(opened.contains("panel=72x18"), "{opened}");
+    window.key(ESCAPE);
+    window.expect("rterm: modal closed");
+    window.key(F3);
+    window.expect("rterm: modal open");
+    for unit in "new tab".encode_utf16() {
+        window.post(user32::WM_CHAR, unit as usize, 1);
+    }
+    window.key(RETURN);
+    window.expect("rterm: modal closed");
+    window.expect("rterm: menu command Run(NewTab)");
+    window.expect("rterm: tab opened: count=2");
 }

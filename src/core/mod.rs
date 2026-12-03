@@ -4,6 +4,7 @@
 
 pub mod chan;
 pub mod chrome;
+pub mod commands;
 pub mod config;
 pub mod fallback;
 pub mod glyphs;

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The ABI version this side speaks; the DLL's `ru_abi_version` must answer the same.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// The file name of the DLL, next to `rterm.exe` or in `%LOCALAPPDATA%\Rusty`.
 pub const DLL_FILE: &str = "rusty_ui.dll";
@@ -176,10 +176,9 @@ impl Session {
         cfg: &str,
         path: &Path,
         (cols, rows): (u32, u32),
-        pictures: bool,
+        flags: u32,
     ) -> Option<Session> {
         let path = path.to_string_lossy();
-        let flags = u32::from(pictures);
         // SAFETY: both buffers are valid for their lengths during the call; `ru_open` copies what
         // it keeps.
         let raw = unsafe {

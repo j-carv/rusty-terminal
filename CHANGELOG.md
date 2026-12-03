@@ -9,6 +9,12 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Paleta de comandos** (`Ctrl+Shift+P`, ação `command_palette`; também no menu do botão direito): um campo de busca
+  sobre a lista de tudo o que dá para executar, sem decorar nada. Mostra as outras abas (`tab`), os perfis (`open`) e
+  as ações, cada linha com o atalho configurado à direita; digitar filtra por aproximação, `↑↓` escolhe, Enter executa,
+  Esc (ou o próprio atalho) fecha, e o rodapé lembra essas teclas. É desenhada pela `rusty_ui.dll` (ABI 3:
+  `FLAG_COMMANDS`, `ACTION_PICK`) no painel do modal, então o `rterm.exe` quase não cresce.
+
 - `--help` e `--version` em todos os comandos do `rusty-utils` (`ls --help`, `ls --version`): respondidos pelo despachante
   antes das opções de cada comando, só quando são o primeiro argumento (`utils/src/help.rs`). `--help` imprime a linha
   de uso; `--version` imprime `<comando> (rusty-utils) <versão>`. Os dois saem com código 0.

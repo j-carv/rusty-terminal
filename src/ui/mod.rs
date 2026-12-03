@@ -5,6 +5,7 @@
 //! (`ui-dll/`), which `rterm.exe` loads to draw the settings modal (docs/MODAL-UI.md).
 
 pub mod app;
+pub mod commands;
 pub mod decode;
 pub mod dialogs;
 pub mod event;

@@ -374,6 +374,7 @@ Padrões de `src/core/config.rs`. Todos podem ser trocados na seção `[keys]`.
 | `Ctrl+Shift+F` | buscar no painel |
 | `Ctrl+Plus` / `Ctrl+Minus` / `Ctrl+0` | aumentar / diminuir / restaurar a fonte |
 | `Ctrl+,` | abrir `rusty-config` |
+| `Ctrl+Shift+P` | paleta de comandos: todo comando, aba e perfil por nome, com o atalho ao lado |
 | `Shift+PageUp` / `Shift+PageDown` | rolar uma página |
 | `Ctrl+Shift+Home` / `Ctrl+Shift+End` | início / fim do histórico |
 | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | prompt anterior / seguinte (OSC 133) |
