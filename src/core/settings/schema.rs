@@ -181,6 +181,12 @@ pub const ICONS: &[(&str, &str)] = &[("rusted", "Rusted iron"), ("forged", "Forg
 pub const SETTINGS_UI: &[(&str, &str)] =
     &[("modal", "Panel in the window"), ("window", "Own window")];
 
+/// The values of `[window] quake_monitor`.
+pub const QUAKE_MONITORS: &[(&str, &str)] = &[
+    ("primary", "Main screen"),
+    ("pointer", "Screen of the mouse"),
+];
+
 /// Header wordmark of `rusty-config`: `[graphics] logo`.
 pub const LOGOS: &[(&str, &str)] = &[("auto", "Auto"), ("image", "Image"), ("text", "Text")];
 
@@ -486,6 +492,48 @@ pub static SETTINGS: &[Setting] = &[
         "modal",
         "Settings",
         "Where Ctrl+, opens the settings: a panel inside this window, or a window of their own.",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "window",
+        "quake_height",
+        Kind::Int {
+            min: 20,
+            max: 100,
+            step: 5,
+            big: 10,
+            unit: "%",
+        },
+        "50",
+        "Drop-down height",
+        "Height the window takes when the global key (Shortcuts) drops it from the top of the screen.",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "window",
+        "quake_width",
+        Kind::Int {
+            min: 30,
+            max: 100,
+            step: 5,
+            big: 10,
+            unit: "%",
+        },
+        "100",
+        "Drop-down width",
+        "Width the window takes when the global key drops it, centred on the screen.",
+        Category::Window,
+        Apply::Live,
+    ),
+    setting(
+        "window",
+        "quake_monitor",
+        Kind::Choice(QUAKE_MONITORS),
+        "primary",
+        "Drop-down screen",
+        "Screen the global key drops the window on.",
         Category::Window,
         Apply::Live,
     ),
@@ -820,8 +868,8 @@ pub static SETTINGS: &[Setting] = &[
     chord(
         "toggle_quake",
         "",
-        "Quake: show or hide",
-        "Works from any program: drops this window from the top of the screen, or hides it.",
+        "Show or hide from anywhere",
+        "A global key: from any program, drops this window from the top of the screen, or hides it. Size and screen: Window.",
     ),
     chord(
         "font_increase",

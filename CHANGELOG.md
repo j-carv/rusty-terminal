@@ -54,6 +54,11 @@ cada entrada fica na seção do release que a publica.
 
 ### Alterado
 
+- **Tecla global (modo Quake) configurável.** Em Configurações → Window: "Drop-down height" (20 a 100% da área de
+  trabalho, padrão 50), "Drop-down width" (30 a 100%, centralizada, padrão 100) e "Drop-down screen" (a tela principal
+  ou a tela em que o mouse está). No arquivo: `[window] quake_height`, `quake_width`, `quake_monitor`. O atalho passou
+  a se chamar "Show or hide from anywhere" na tela de atalhos.
+
 - **Visual das Configurações** (`Ctrl+,`): saem as molduras de linha. O painel e os diálogos viram superfícies
   preenchidas (diálogos com barra de título), a lista de categorias fica solta e com respiro entre os itens, o
   interruptor liga/desliga virou uma pílula, os avisos ganharam uma faixa colorida e a linha, a categoria ou o botão

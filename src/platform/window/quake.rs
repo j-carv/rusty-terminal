@@ -1,14 +1,15 @@
 //! The quake key (the chord bound to `toggle_quake` in `[keys]`): one key that works from any
 //! program. Pressed while the
 //! window is away (hidden, or behind another), it brings the window down from the top of the
-//! screen, over the whole width of the work area and half its height, with the keyboard;
+//! screen (the part of the work area `[window] quake_*` asks for: all of the width and half
+//! the height of the main screen unless changed), with the keyboard;
 //! pressed while the window is in front, it hides the window. The shells keep running.
 //!
 //! The key is a hot key of the system (`RegisterHotKey`), so nothing polls and no timer runs:
 //! the window hears `WM_HOTKEY`. With no chord bound (the default) no key is grabbed. Run from
 //! the command palette, or when the key could not be grabbed, the action does the same.
 
-use crate::core::config::{quake_rect, KeyChord};
+use crate::core::config::{quake_rect, KeyChord, Quake, QuakeMonitor};
 use crate::platform::keyboard::chord_key;
 use crate::sys::user32::{self as u32api, Hwnd, Rect};
 use std::ptr::null_mut;
@@ -43,7 +44,7 @@ pub(super) fn register(hwnd: Hwnd, chord: Option<KeyChord>) {
 
 /// `WM_HOTKEY`: hides the window when it is in front, else brings it down from the top. Call
 /// it with the state borrow released (moving the window sends it messages).
-pub(super) fn toggle(hwnd: Hwnd) {
+pub(super) fn toggle(hwnd: Hwnd, place: Quake) {
     // SAFETY: valid window handle; plain queries.
     let (visible, front) = unsafe {
         (
@@ -62,7 +63,7 @@ pub(super) fn toggle(hwnd: Hwnd) {
         return;
     }
     if !visible {
-        dock(hwnd);
+        dock(hwnd, place);
     }
     // SAFETY: valid window handle; the hot key gives this process the right to take the front.
     unsafe {
@@ -76,8 +77,27 @@ pub(super) fn toggle(hwnd: Hwnd) {
     }
 }
 
-/// Puts the hidden window over the top half of the work area.
-fn dock(hwnd: Hwnd) {
+/// The work area of the screen the mouse pointer is on.
+fn pointer_area() -> Option<Rect> {
+    let mut at = u32api::Point::default();
+    let mut info = u32api::MonitorInfo {
+        size: std::mem::size_of::<u32api::MonitorInfo>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `at` and `info` are live and of the types the calls fill in; `info.size` is set.
+    // `MonitorFromPoint` with this flag always answers a monitor.
+    let ok = unsafe {
+        u32api::GetCursorPos(&mut at) != 0
+            && u32api::GetMonitorInfoW(
+                u32api::MonitorFromPoint(at, u32api::MONITOR_DEFAULTTONEAREST),
+                &mut info,
+            ) != 0
+    };
+    ok.then_some(info.work)
+}
+
+/// The work area of the main screen.
+fn primary_area() -> Option<Rect> {
     let mut area = Rect::default();
     // SAFETY: for this action the pointer is a RECT the call fills in; `area` is live.
     let ok = unsafe {
@@ -88,10 +108,19 @@ fn dock(hwnd: Hwnd) {
             0,
         )
     } != 0;
-    if !ok || area.width() <= 0 || area.height() <= 0 {
+    ok.then_some(area)
+}
+
+/// Puts the hidden window at the top of the work area `place` names.
+fn dock(hwnd: Hwnd, place: Quake) {
+    let area = match place.monitor {
+        QuakeMonitor::Pointer => pointer_area().or_else(primary_area),
+        QuakeMonitor::Primary => primary_area(),
+    };
+    let Some(area) = area.filter(|a| a.width() > 0 && a.height() > 0) else {
         return;
-    }
-    let (x, y, w, h) = quake_rect((area.left, area.top, area.width(), area.height()));
+    };
+    let (x, y, w, h) = quake_rect((area.left, area.top, area.width(), area.height()), place);
     // SAFETY: valid window handle; the window gets WM_SIZE synchronously (no state borrow is
     // held by the caller).
     unsafe {

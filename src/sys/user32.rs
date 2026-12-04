@@ -198,6 +198,20 @@ pub struct Point {
     pub y: i32,
 }
 
+/// `MonitorFromPoint` flag: the nearest monitor when the point is on none.
+pub const MONITOR_DEFAULTTONEAREST: u32 = 2;
+
+/// `MONITORINFO`. `size` is the size of the structure, set by the caller.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MonitorInfo {
+    pub size: u32,
+    pub monitor: Rect,
+    /// The monitor without the taskbar.
+    pub work: Rect,
+    pub flags: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rect {
@@ -406,6 +420,8 @@ extern "system" {
     ) -> i32;
     pub fn SetCursor(cursor: Hcursor) -> Hcursor;
     pub fn GetCursorPos(point: *mut Point) -> Bool;
+    pub fn MonitorFromPoint(point: Point, flags: u32) -> *mut c_void;
+    pub fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> Bool;
     pub fn OpenClipboard(owner: Hwnd) -> Bool;
     pub fn CloseClipboard() -> Bool;
     pub fn EmptyClipboard() -> Bool;

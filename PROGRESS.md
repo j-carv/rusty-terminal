@@ -1400,3 +1400,8 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   com faixa; `dialogs.rs::frame` com barra de título. Realce sob o ponteiro: `App::hover` (evento `Moved`), `Painter::hot`;
   o modal passou a `MouseTracking::AnyEvent` e o `modal_mouse` não redesenha quando o movimento fica na mesma célula;
   o rusty-config liga o modo 1003. Goldens de `tests/golden_settings` e `tests/golden_modal` regenerados.
+- **Quake configurável.** `[window] quake_height|quake_width|quake_monitor` (`config::Quake`, `Window::quake()`,
+  `quake_rect(area, quake)` centraliza a largura); `Outcome::quake` leva o lugar; `quake.rs::dock` usa a área de
+  trabalho da tela do ponteiro (`MonitorFromPoint` + `GetMonitorInfoW`, bindings novos) ou da principal. Teste em
+  `tests/modal_window.rs` (troca o config com a janela aberta e confere o retângulo). Sem animação: precisa de
+  Windows real para validar. A validar no Windows real com dois monitores: W-6.8f.

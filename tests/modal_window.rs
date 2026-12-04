@@ -259,4 +259,22 @@ fn the_quake_key_hides_the_window_and_brings_it_down_from_the_top() {
     );
     assert_eq!(at.width(), area.width(), "over its whole width");
     assert_eq!(at.height(), area.height() / 2, "and half its height");
+    // A new place in the settings is where the next press brings it down.
+    let place = CONFIG.replace(
+        "rows = 30\n",
+        "rows = 30\nquake_height = 40\nquake_width = 50\n",
+    );
+    let config = std::env::temp_dir().join(format!("rterm-modal-{}.conf", std::process::id()));
+    std::fs::write(config, place).expect("write the config");
+    window.expect("rterm: config reloaded");
+    press(&window);
+    assert!(!visible(&window));
+    press(&window);
+    // SAFETY: the RECT is live; the window handle is valid.
+    unsafe { user32::GetWindowRect(window.hwnd, &mut at) };
+    assert_eq!(
+        (at.width(), at.height()),
+        (area.width() / 2, area.height() * 40 / 100)
+    );
+    assert_eq!(at.left, area.left + area.width() / 4, "centred");
 }

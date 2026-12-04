@@ -3,18 +3,18 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ ▢ Window ›                       ○ ○ ○ ○ ● ○ ○ ○ ○ ○ ○
-    Window                                           1/8
+    Window                                          1/11
   ▌   Columns  · on next launch  129x
       Rows  · on next launch    ━●─────────────  30 rows
       Padding                   ━●──────────────  8 px
       Icon                      ‹ Rusted iron ›
       Settings                  ‹ Panel in the window ›
+      Drop-down height          ━━━━━━●─────────  50 %
+      Drop-down width           ━━━━━━━━━━━━━━━●  100 %
+      Drop-down screen          ‹ Main screen ›
       Inline images                ●   On
       Image memory              ━━●─────────────  32 MB
       Header logo                Auto   Image   Text
-
-
-
    ──────────────────────────────────────────────────────
    Initial window width in columns (10 to 1000).
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -61,8 +61,8 @@ r1 c58-59 fg=#16181d bg=#16181d
 r2 c0 fg=#16181d bg=#16181d
 r2 c1-3 fg=#0f1115 bg=#0f1115
 r2 c4-9 fg=#d7dae0 bg=#0f1115 bold
-r2 c10-51 fg=#0f1115 bg=#0f1115
-r2 c52-56 fg=#8b93a1 bg=#0f1115
+r2 c10-50 fg=#0f1115 bg=#0f1115
+r2 c51-56 fg=#8b93a1 bg=#0f1115
 r2 c57-58 fg=#0f1115 bg=#0f1115
 r2 c59 fg=#16181d bg=#16181d
 r3 c0 fg=#16181d bg=#16181d
@@ -120,43 +120,62 @@ r7 c55-58 fg=#0f1115 bg=#0f1115
 r7 c59 fg=#16181d bg=#16181d
 r8 c0 fg=#16181d bg=#16181d
 r8 c1-5 fg=#0f1115 bg=#0f1115
-r8 c6-18 fg=#d7dae0 bg=#0f1115
-r8 c19-31 fg=#0f1115 bg=#0f1115
-r8 c32-36 fg=#16181d bg=#e8743b bold
-r8 c37-38 fg=#0f1115 bg=#0f1115
-r8 c39-40 fg=#d7dae0 bg=#0f1115
-r8 c41-58 fg=#0f1115 bg=#0f1115
+r8 c6-21 fg=#d7dae0 bg=#0f1115
+r8 c22-31 fg=#0f1115 bg=#0f1115
+r8 c32-37 fg=#e8743b bg=#0f1115
+r8 c38 fg=#e8743b bg=#0f1115 bold
+r8 c39-47 fg=#3b3f46 bg=#0f1115
+r8 c48-49 fg=#0f1115 bg=#0f1115
+r8 c50-53 fg=#d7dae0 bg=#0f1115 bold
+r8 c54-58 fg=#0f1115 bg=#0f1115
 r8 c59 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
 r9 c1-5 fg=#0f1115 bg=#0f1115
-r9 c6-17 fg=#d7dae0 bg=#0f1115
-r9 c18-31 fg=#0f1115 bg=#0f1115
-r9 c32-33 fg=#e8743b bg=#0f1115
-r9 c34 fg=#e8743b bg=#0f1115 bold
-r9 c35-47 fg=#3b3f46 bg=#0f1115
+r9 c6-20 fg=#d7dae0 bg=#0f1115
+r9 c21-31 fg=#0f1115 bg=#0f1115
+r9 c32-46 fg=#e8743b bg=#0f1115
+r9 c47 fg=#e8743b bg=#0f1115 bold
 r9 c48-49 fg=#0f1115 bg=#0f1115
 r9 c50-54 fg=#d7dae0 bg=#0f1115 bold
 r9 c55-58 fg=#0f1115 bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
 r10 c1-5 fg=#0f1115 bg=#0f1115
-r10 c6-16 fg=#d7dae0 bg=#0f1115
-r10 c17-31 fg=#0f1115 bg=#0f1115
-r10 c32-37 fg=#16181d bg=#e8743b bold
-r10 c38 fg=#0f1115 bg=#0f1115
-r10 c39-45 fg=#8b93a1 bg=#27292d
-r10 c46 fg=#0f1115 bg=#0f1115
-r10 c47-52 fg=#8b93a1 bg=#27292d
-r10 c53-58 fg=#0f1115 bg=#0f1115
+r10 c6-21 fg=#d7dae0 bg=#0f1115
+r10 c22-31 fg=#0f1115 bg=#0f1115
+r10 c32-46 fg=#d7dae0 bg=#0f1115
+r10 c47-58 fg=#0f1115 bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d
 r11 c0 fg=#16181d bg=#16181d
-r11 c1-58 fg=#0f1115 bg=#0f1115
+r11 c1-5 fg=#0f1115 bg=#0f1115
+r11 c6-18 fg=#d7dae0 bg=#0f1115
+r11 c19-31 fg=#0f1115 bg=#0f1115
+r11 c32-36 fg=#16181d bg=#e8743b bold
+r11 c37-38 fg=#0f1115 bg=#0f1115
+r11 c39-40 fg=#d7dae0 bg=#0f1115
+r11 c41-58 fg=#0f1115 bg=#0f1115
 r11 c59 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d
-r12 c1-58 fg=#0f1115 bg=#0f1115
+r12 c1-5 fg=#0f1115 bg=#0f1115
+r12 c6-17 fg=#d7dae0 bg=#0f1115
+r12 c18-31 fg=#0f1115 bg=#0f1115
+r12 c32-33 fg=#e8743b bg=#0f1115
+r12 c34 fg=#e8743b bg=#0f1115 bold
+r12 c35-47 fg=#3b3f46 bg=#0f1115
+r12 c48-49 fg=#0f1115 bg=#0f1115
+r12 c50-54 fg=#d7dae0 bg=#0f1115 bold
+r12 c55-58 fg=#0f1115 bg=#0f1115
 r12 c59 fg=#16181d bg=#16181d
 r13 c0 fg=#16181d bg=#16181d
-r13 c1-58 fg=#0f1115 bg=#0f1115
+r13 c1-5 fg=#0f1115 bg=#0f1115
+r13 c6-16 fg=#d7dae0 bg=#0f1115
+r13 c17-31 fg=#0f1115 bg=#0f1115
+r13 c32-37 fg=#16181d bg=#e8743b bold
+r13 c38 fg=#0f1115 bg=#0f1115
+r13 c39-45 fg=#8b93a1 bg=#27292d
+r13 c46 fg=#0f1115 bg=#0f1115
+r13 c47-52 fg=#8b93a1 bg=#27292d
+r13 c53-58 fg=#0f1115 bg=#0f1115
 r13 c59 fg=#16181d bg=#16181d
 r14 c0 fg=#16181d bg=#16181d
 r14 c1-2 fg=#0f1115 bg=#0f1115

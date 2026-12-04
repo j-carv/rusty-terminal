@@ -170,6 +170,40 @@ pub struct Window {
     pub icon: IconChoice,
     /// Where `Ctrl+,` opens the settings.
     pub settings_ui: SettingsUi,
+    /// Where the quake key brings the window down: percent of the height of the work area (20
+    /// to 100), percent of its width (30 to 100), and the screen.
+    pub quake_height: u32,
+    pub quake_width: u32,
+    pub quake_monitor: QuakeMonitor,
+}
+
+impl Window {
+    /// The place the window takes when the quake key brings it down.
+    pub fn quake(&self) -> Quake {
+        Quake {
+            height: self.quake_height,
+            width: self.quake_width,
+            monitor: self.quake_monitor,
+        }
+    }
+}
+
+/// `[window] quake_*` together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quake {
+    /// Percent of the height of the work area (20 to 100).
+    pub height: u32,
+    /// Percent of its width (30 to 100), centred.
+    pub width: u32,
+    pub monitor: QuakeMonitor,
+}
+
+/// The screen the quake key brings the window down on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuakeMonitor {
+    Primary,
+    /// The one the mouse pointer is on.
+    Pointer,
 }
 
 /// `[scrollback]`: history kept above the screen.
@@ -631,6 +665,9 @@ impl Default for Config {
                 padding: 8,
                 icon: IconChoice::Rusted,
                 settings_ui: SettingsUi::Modal,
+                quake_height: 50,
+                quake_width: 100,
+                quake_monitor: QuakeMonitor::Primary,
             },
             scrollback: Scrollback { lines: 10_000 },
             cursor: Cursor {
@@ -1389,6 +1426,19 @@ fn window_key(window: &mut Window, key: &str, v: &Value) -> Result<(), Problem> 
                 }
             }
         }
+        "quake_height" => window.quake_height = want_int(v, 20, 100)?,
+        "quake_width" => window.quake_width = want_int(v, 30, 100)?,
+        "quake_monitor" => {
+            window.quake_monitor = match want_text(v)?.as_str() {
+                "primary" => QuakeMonitor::Primary,
+                "pointer" => QuakeMonitor::Pointer,
+                other => {
+                    return Err(Problem::Invalid(format!(
+                        "unknown quake_monitor `{other}`, expected primary or pointer"
+                    )))
+                }
+            }
+        }
         _ => return Err(Problem::Unknown),
     }
     Ok(())
@@ -1706,10 +1756,12 @@ pub fn parse_action(name: &str) -> Result<Action, String> {
     Ok(action)
 }
 
-/// Where the window goes when the quake key brings it down: the whole width of the work area
-/// `(x, y, w, h)` and the upper half of its height.
-pub fn quake_rect((x, y, w, h): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
-    (x, y, w, (h / 2).max(1))
+/// Where the window goes when the quake key brings it down: at the top of the work area
+/// `(x, y, w, h)`, centred, with the percents of its width and height `quake` asks for.
+pub fn quake_rect((x, y, w, h): (i32, i32, i32, i32), quake: Quake) -> (i32, i32, i32, i32) {
+    let part = |all: i32, percent: u32| (all * percent.min(100) as i32 / 100).max(1);
+    let width = part(w, quake.width);
+    (x + (w - width) / 2, y, width, part(h, quake.height))
 }
 
 #[cfg(test)]
@@ -1929,8 +1981,24 @@ title = "PS 7"
             Some(chord("ctrl+alt+space"))
         );
         // The top half of the work area, at its place on the screen.
-        assert_eq!(quake_rect((0, 0, 1920, 1040)), (0, 0, 1920, 520));
-        assert_eq!(quake_rect((-1280, 20, 1280, 700)), (-1280, 20, 1280, 350));
+        let half = Config::default().window.quake();
+        assert_eq!(quake_rect((0, 0, 1920, 1040), half), (0, 0, 1920, 520));
+        assert_eq!(
+            quake_rect((-1280, 20, 1280, 700), half),
+            (-1280, 20, 1280, 350)
+        );
+    }
+
+    #[test]
+    fn the_quake_place_is_set_in_the_window_section() {
+        let cfg = ok("[window]\nquake_height = 40\nquake_width = 60\nquake_monitor = pointer\n");
+        let quake = cfg.window.quake();
+        assert_eq!(
+            (quake.height, quake.width, quake.monitor),
+            (40, 60, QuakeMonitor::Pointer)
+        );
+        // 60% of the width, centred; 40% of the height, from the top.
+        assert_eq!(quake_rect((100, 20, 1000, 800), quake), (300, 20, 600, 320));
     }
 
     #[test]

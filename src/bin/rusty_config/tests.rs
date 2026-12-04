@@ -419,8 +419,8 @@ fn navigation_between_sidebar_and_panel() {
     assert_eq!(app.cats[app.cat].label(), "Window");
     run(&mut app, "l,end");
     assert_eq!(
-        app.sel, 7,
-        "the Window page has eight rows (the header logo is the last)"
+        app.sel, 10,
+        "the Window page has eleven rows (the header logo is the last)"
     );
     run(&mut app, "home,left");
     // Rows 0 is a slider here, so left adjusts instead of leaving the panel.
@@ -892,7 +892,7 @@ fn the_logo_setting_toggles_the_picture_without_orphans() {
     // Window screen, then the last row (Header logo). Enter cycles auto, image, text, auto.
     let frames = presented(
         &mut app,
-        "5,down,down,down,down,down,down,down",
+        "5,down,down,down,down,down,down,down,down,down,down",
         &mut presenter,
     );
     feed_all(&mut term, &frames);

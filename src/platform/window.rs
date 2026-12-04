@@ -203,8 +203,8 @@ struct Outcome {
     menu: Option<(i32, i32)>,
     /// Show a context menu (modal too; see `popup.rs`).
     popup: Option<popup::Popup>,
-    /// The quake key was pressed: hide the window or bring it down (`quake.rs`).
-    quake: bool,
+    /// The quake key was pressed: hide the window or bring it down to this place (`quake.rs`).
+    quake: Option<crate::core::config::Quake>,
     /// Paint synchronously now (`UpdateWindow`).
     update: bool,
     /// Destroy the window (child exited, measurement done).
@@ -495,7 +495,7 @@ impl State {
             WM_MODS => self.on_mods_changed(),
             WM_MENU_ACTION => self.run_menu_entry(wparam),
             u32api::WM_HOTKEY => Outcome {
-                quake: true,
+                quake: Some(self.config.window.quake()),
                 ..Outcome::handled()
             },
             u32api::WM_MEASUREITEM => self.measure_menu_entry(lparam),
@@ -1188,7 +1188,7 @@ impl State {
             Action::OpenSettings => Some(self.open_settings()),
             Action::CommandPalette => Some(self.open_commands()),
             Action::ToggleQuake => Some(Outcome {
-                quake: true,
+                quake: Some(self.config.window.quake()),
                 ..Outcome::handled()
             }),
             Action::SplitVertical
@@ -1476,8 +1476,8 @@ fn run_deferred(hwnd: Hwnd, outcome: &Outcome) {
     if let Some((x, y)) = outcome.menu {
         frame::show_system_menu(hwnd, x, y);
     }
-    if outcome.quake {
-        quake::toggle(hwnd);
+    if let Some(place) = outcome.quake {
+        quake::toggle(hwnd, place);
     }
     if let Some(menu) = &outcome.popup {
         popup::show(hwnd, menu);
