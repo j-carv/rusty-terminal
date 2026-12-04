@@ -173,7 +173,7 @@ jobs:
           {
             echo "**Status:** validado sob Wine 9 (build cruzado no Linux). A validacao em Windows real ainda esta pendente: veja o [roteiro de validacao](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_SHA/docs/WINDOWS-CHECKLIST.md)."
             echo
-            echo "**Licenca:** o repositorio ainda nao tem licenca; nenhuma permissao de uso, copia ou redistribuicao e concedida."
+            echo "**Licenca:** MIT (arquivo LICENSE)."
             echo
             if [ -f "dist/rusty-${VERSION}-windows-x64.msi" ]; then
               echo "**Instalador:** \`rusty-${VERSION}-windows-x64.msi\` e o recomendado: por usuario, sem administrador, com desinstalacao pelo Windows. O \`.zip\` traz o \`scripts\\install.ps1\`. O MSI nao e assinado (o SmartScreen pode avisar). Ver docs/INSTALL.md."
