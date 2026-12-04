@@ -54,6 +54,10 @@ cada entrada fica na seção do release que a publica.
 
 ### Alterado
 
+- **Prompt do Rusty com a cara do site.** O tema padrão (`rusty`) agora são blocos ligados por setas: caminho em
+  laranja, git com contadores e, só quando importam, a duração e o código de saída; o `❯` fica na linha de baixo.
+  As setas são desenhadas pelo próprio terminal, sem Nerd Font. O visual antigo, de uma linha sem fundos, continua
+  disponível como tema `quiet` (`theme = "quiet"` no `prompt.ini`).
 - **Abas sem serrilhado.** Os cantos arredondados (abas, botões da faixa, barra de rolagem) agora suavizam todos os
   pixels por onde o arco passa, e a linha laranja da aba ativa virou uma barra própria na parte reta do topo, em vez
   de ser cortada em degraus pelos cantos.

@@ -25,7 +25,7 @@ mkdir -p "$OUT" "$DEMO_DIR"
 win() { winepath -w "$1" 2>/dev/null; }
 
 themes=("$@")
-[ ${#themes[@]} -gt 0 ] || themes=(rusty full powerline minimal)
+[ ${#themes[@]} -gt 0 ] || themes=(rusty quiet full powerline minimal)
 
 cargo build -p rusty-prompt --release --target x86_64-pc-windows-gnu >/dev/null 2>&1
 rustc --edition 2021 --target x86_64-pc-windows-gnu -C opt-level=z -C panic=abort \

@@ -83,8 +83,8 @@ A Windows terminal that fits in a small file and doesn't pull anything else in:
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots/m14-prompt-rusty.png" width="100%" alt="rusty prompt: path, branch with asterisk, duration, error code and cursor">
-      <br><sub><b>rusty-prompt</b> (default theme): one line. Branch and changes show up; duration and errors appear only when they matter.</sub>
+      <img src="docs/screenshots/m14-prompt-rusty.png" width="100%" alt="rusty prompt: arrow blocks for path, git, duration and error code, and the cursor on the line below">
+      <br><sub><b>rusty-prompt</b> (default theme): blocks joined by arrows. Path and git always; duration and errors only when they matter.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/screenshots/config-tui-main.png" width="100%" alt="rusty-config with the RUSTY pixel-art wordmark and the Font category">
@@ -155,7 +155,7 @@ working branch, but is not here.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | `rusty-config` | ready | TUI with ten categories, shortcut capture, search, and INI editing that keeps comments. Real interaction was not tested under Wine |
-| `rusty-prompt` | ready | Git read directly from `.git`, without a `git` process. Themes `rusty`, `powerline`, `full` and `minimal` |
+| `rusty-prompt` | ready | Git read directly from `.git`, without a `git` process. Themes `rusty`, `quiet`, `powerline`, `full` and `minimal` |
 | `rusty-utils` | ready | 42 native Unix commands (`ls`, `grep`, `sed`, `find`, `diff`, `less`...), without WSL, MSYS or third-party binaries |
 | PowerShell integration | validate | `shell/rusty-init.ps1`: OSC 133 and 7, PSReadLine with prediction, `z` by frecency. Not yet run on Windows |
 | Per-user installer | validate | No administrator and no COM. Start Menu shortcut, "Open in Rusty" in Explorer, optional PATH |
@@ -395,9 +395,9 @@ tabs put the `bin\` folder at the front of PATH. The full list and the differenc
 [docs/UNIX.md](docs/UNIX.md). `grep` uses its own regex engine, without catastrophic backtracking. The
 differential tests against GNU coreutils 9.4 run on Linux.
 
-**`rusty-prompt`** is Rusty's prompt. The default theme is one line: path, branch with `*` when there are
-changes, duration only above 5 s, error code only when it is non-zero, and `❯`. The `powerline`, `full`
-and `minimal` themes are described in [docs/PROMPT.md](docs/PROMPT.md). The PowerShell integration
+**`rusty-prompt`** is Rusty's prompt. The default theme is blocks joined by arrows: path, git with
+counters, duration only above 2 s and error code only when it is non-zero, with `❯` on the line below. The
+`quiet` (one line, no backgrounds), `powerline`, `full` and `minimal` themes are described in [docs/PROMPT.md](docs/PROMPT.md). The PowerShell integration
 (`shell/rusty-init.ps1`) has not yet been tested on real Windows.
 
 ## Build and tests

@@ -8,23 +8,21 @@ Nada aqui usa ou copia o Oh My Posh, o Starship ou o gitstatus: é uma implement
 
 ## O que o prompt mostra por padrão
 
-O tema padrão (`rusty`) é **uma linha só e calma**: caminho encurtado (laranja-ferrugem), branch do git (cinza) e `❯`. Só
-aparece algo a mais quando importa:
+O tema padrão (`rusty`) são **blocos ligados por setas** na primeira linha e o `❯` na segunda:
 
-| Situação | O que aparece |
+| Bloco | O que mostra |
 | --- | --- |
-| Alterações no repositório | um `*` âmbar colado ao nome da branch (vermelho quando há conflitos); sem contagens |
-| À frente / atrás do upstream | só a seta (`⇡`, `⇣` ou as duas), sem número |
-| Merge, rebase etc. em andamento | `merging`, `rebasing 2/5`... (âmbar) |
-| Comando que durou mais de 5 s | a duração, em cinza (`14s`) |
-| Último comando falhou | `✗ 101` em vermelho, e o `❯` também fica vermelho |
-| Sessão SSH | `usuário@máquina` em cinza antes do caminho |
-| Processo elevado (admin) | uma `★` pequena antes do caminho |
+| Caminho (laranja-ferrugem) | a pasta, encurtada |
+| Git (cinza escuro) | a branch, `✓` quando limpa, e os contadores: `⇡2` à frente, `⇣1` atrás, `+3` no stage, `~2` alterados, `-1` apagados, `?4` novos, `≡2` no stash; o bloco fica vinho durante merge/rebase com conflito |
+| Duração (âmbar) | só quando o comando passou de 2 s (`14s`) |
+| Código de saída (vermelho) | só quando o último comando falhou (`✗ 101`); o `❯` também fica vermelho |
+| `usuário@máquina` | só numa sessão SSH |
+| `★` (âmbar) | só num processo elevado (admin) |
 
-Sem hora, sem marcadores de linguagem/venv, sem contadores; uma linha em branco separa os prompts (`blank_line = false` a
-remove). Como a linha de entrada pertence ao shell, não existe lado
-direito numa linha só: a duração e o código de saída aparecem logo depois do git, antes do `❯`. Quem quiser tudo
-(contadores, hora, venv/node/rust, jobs) escolhe o tema `full` em `prompt.ini` (`theme = "full"`).
+Sem hora e sem ícones Nerd Font: a única coisa fora do Unicode padrão é a seta U+E0B0, que o Rusty desenha sozinho,
+com qualquer fonte. Uma linha em branco separa os prompts (`blank_line = false` a remove). Quem prefere o visual
+antigo, uma linha só e sem fundos, escolhe o tema `quiet` em `prompt.ini` (`theme = "quiet"`); quem quer tudo (hora,
+venv/node/rust, jobs) escolhe o `full`.
 
 ## Segmentos disponíveis
 
@@ -37,7 +35,7 @@ quando falhou.
 | `path` | Diretório atual: home vira `~`, no Windows mostra o drive (`C:/...`), segmentos do meio são encurtados (`~/s/r/rusty-terminal`) só até caber em `max_length`, e o caminho encolhe sozinho em janelas estreitas. |
 | `git` | Branch (ou `@sha` destacado), `⇡` à frente / `⇣` atrás do upstream (`⇅` quando longe demais para contar), operação em andamento (`merging`, `rebasing 2/5`, `cherry-picking`, `reverting`, `bisecting`), contagens de staged `+N`, modificados `~N`, apagados `-N`, não rastreados `?N`, conflitos `!N`, stash `≡N`, e `✓` quando está limpo. `…` quando o orçamento de tempo estourou. Com `detail = false` (tema `rusty`) vira a versão silenciosa: branch, um `*` colado a ela quando há qualquer alteração e setas sem número. |
 | `status` | `✗ código` quando o último comando falhou (códigos do Windows grandes aparecem em hexadecimal). |
-| `duration` | Duração do último comando quando passa do limite do tema (`threshold_ms`: 5 s no `rusty`, 2 s nos outros): `850ms`, `2.5s`, `14s`, `2m 05s`, `1h 02m`. |
+| `duration` | Duração do último comando quando passa do limite do tema (`threshold_ms`: 5 s no `quiet`, 2 s nos outros): `850ms`, `2.5s`, `14s`, `2m 05s`, `1h 02m`. |
 | `time` | Hora local (`HH:MM`). |
 | `user` | `usuário@máquina`, só em sessões SSH. |
 | `admin` | `★ admin` quando o processo está elevado (Windows); no `rusty` só a `★`. |
@@ -120,10 +118,13 @@ rusty-prompt print --theme powerline --status 1 --duration-ms 14200 --shell pwsh
 
 | Tema | Visual |
 | --- | --- |
-| `rusty` (padrão) | Uma linha silenciosa, sem fundos: caminho, git (`*` e setas) e `❯`; duração (> 5 s) e código de saída só quando existem. Só Unicode padrão. |
+| `rusty` (padrão) | Blocos ligados por setas na primeira linha (caminho em laranja-ferrugem, git com contadores e, só quando importam, duração acima de 2 s e código de saída) e `❯` na segunda. Sem ícones Nerd Font: a única coisa fora do Unicode padrão é a seta U+E0B0, que o Rusty desenha sozinho. Em outro terminal ela precisa de uma fonte com Powerline (a Cascadia Code tem). |
+| `quiet` | O padrão antigo: uma linha silenciosa, sem fundos: caminho, git (`*` e setas) e `❯`; duração (> 5 s) e código de saída só quando existem. Só Unicode padrão. |
 | `full` | O visual completo: blocos planos laranja-ferrugem com borda de meia célula, contadores do git, venv/node/rust, jobs, duração (> 2 s), código de saída e hora à direita. Só Unicode padrão, fica bom sem Nerd Font. |
 | `powerline` | Setas U+E0B0–E0B3 e ícones Nerd Font. Em outros terminais precisa de uma Nerd Font instalada; o Rusty vai desenhar as setas nativamente. |
 | `minimal` | Uma linha, sem fundos, só Unicode padrão, com os contadores do git. |
+
+![quiet](screenshots/m14-prompt-quiet.png)
 
 ![full](screenshots/m14-prompt-full.png)
 
@@ -186,7 +187,7 @@ demais seções sobrepõem chaves do tema escolhido (por exemplo `[path]` com `m
 
 ```ini
 [prompt]
-theme = "rusty"           # nome ou caminho: rusty (padrão), full, powerline, minimal
+theme = "rusty"           # nome ou caminho: rusty (padrão), quiet, full, powerline, minimal
 color = truecolor         # truecolor | 256 | none
 git = true                # false: nunca lê o git
 git_budget_ms = 150       # tempo máximo para contar arquivos; depois disso aparece "…"

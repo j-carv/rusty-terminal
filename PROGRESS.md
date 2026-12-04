@@ -1409,3 +1409,6 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   `round_rect`; a linha de destaque da aba ativa é um retângulo próprio entre os cantos. `rusty-init.ps1`: setas em
   `HistorySearchBackward/Forward` e `rhistory` (`Install-Module PSReadLine` para o usuário, sob pedido). Não testado
   num PowerShell real daqui (sem pwsh no container): conferir no Windows.
+- **Tema padrão do prompt.** `prompt/themes/rusty.theme` passou a ser o de blocos com setas (estilo `powerline`, sem
+  ícones de uso privado além de U+E0B0, duração e código de saída à esquerda); o antigo virou `quiet.theme`. Testes:
+  `default_theme_is_arrow_blocks_over_the_prompt_character` e o do `quiet`. Capturas `m14-prompt*.png` refeitas.

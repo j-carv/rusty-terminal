@@ -1,24 +1,29 @@
-# Rusty: the default theme. One quiet line: path, git branch and the prompt character.
-# Extras show up only when they matter: a dirty marker, an ahead/behind arrow, a duration over 5 s and a
-# failed exit code. Everything else (counters, time, language markers) lives in the `full` theme.
+# Rusty: the default theme. Arrow-joined blocks on the first line (path, git branch and, when they
+# matter, how long the command took and its exit code), the prompt character on the second.
+# Only the Powerline arrow U+E0B0 is outside standard Unicode, and Rusty draws it itself, so no
+# Nerd Font is needed. For a single quiet line with no backgrounds, use the `quiet` theme.
 # Palette: Rusty Dark (bg #16181D, text #D7DAE0, accent rust-orange #E8743B).
 
 [theme]
-description = "Quiet one-liner: path, git branch, prompt character (standard Unicode)"
-style = plain
-gap = " "
+description = "Arrow blocks: path, git, duration and exit code; prompt character below"
+style = powerline
 blank_line = true
-newline = false
-left = "admin user path git"
-# One line has no room on its right (the shell owns the input), so these follow the git segment.
-right = "duration status"
+newline = true
+left = "admin user path git duration status"
+right = ""
 
 [colors]
+dark = #16181D
 text = #D7DAE0
 muted = #8B93A1
 accent = #E8743B
+surface = #2D323D
+surface2 = #3A404D
+green = #7BC96F
 amber = #E9B44C
 red = #E5534B
+blue = #6CB6FF
+alert = #7A2A2E
 
 [char]
 symbol = "\u{276f}"
@@ -27,34 +32,47 @@ fg_error = red
 transient = "{char} "
 
 [path]
-fg = accent
+fg = dark
+bg = accent
+bold = true
 style = short
-max_length = 36
+max_length = 40
 separator = "/"
 
 [git]
-fg = muted
-detail = false            # branch, one dirty marker and an arrow when ahead/behind; no counters
-dirty = "*"
-fg_dirty = amber
+fg = text
+bg = surface
+bg_dirty = surface
+bg_alert = alert
+fg_staged = green
+fg_modified = amber
+fg_deleted = red
+fg_untracked = blue
 fg_conflicted = red
-fg_ahead = muted
-fg_behind = muted
+fg_ahead = green
+fg_behind = amber
 fg_state = amber
-fg_unknown = muted
+fg_stash = muted
+fg_clean = green
 
 [user]
-fg = muted
+fg = text
+bg = surface2
 
 [admin]
-fg = amber
-text = "\u{2605}"          # a tiny star, only when the process is elevated
+fg = dark
+bg = amber
+bold = true
+text = "\u{2605}"
 
 [duration]
-fg = muted
-threshold_ms = 5000
+fg = dark
+bg = amber
+threshold_ms = 2000
 
 [status]
-fg = red
+fg = dark
+bg = red
+bold = true
 fail_icon = "\u{2717}"
 show_ok = false

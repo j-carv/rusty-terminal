@@ -1,0 +1,60 @@
+# Quiet: one calm line: path, git branch and the prompt character.
+# Extras show up only when they matter: a dirty marker, an ahead/behind arrow, a duration over 5 s and a
+# failed exit code. Everything else (counters, time, language markers) lives in the `full` theme.
+# Palette: Rusty Dark (bg #16181D, text #D7DAE0, accent rust-orange #E8743B).
+
+[theme]
+description = "Quiet one-liner: path, git branch, prompt character (standard Unicode)"
+style = plain
+gap = " "
+blank_line = true
+newline = false
+left = "admin user path git"
+# One line has no room on its right (the shell owns the input), so these follow the git segment.
+right = "duration status"
+
+[colors]
+text = #D7DAE0
+muted = #8B93A1
+accent = #E8743B
+amber = #E9B44C
+red = #E5534B
+
+[char]
+symbol = "\u{276f}"
+fg_ok = accent
+fg_error = red
+transient = "{char} "
+
+[path]
+fg = accent
+style = short
+max_length = 36
+separator = "/"
+
+[git]
+fg = muted
+detail = false            # branch, one dirty marker and an arrow when ahead/behind; no counters
+dirty = "*"
+fg_dirty = amber
+fg_conflicted = red
+fg_ahead = muted
+fg_behind = muted
+fg_state = amber
+fg_unknown = muted
+
+[user]
+fg = muted
+
+[admin]
+fg = amber
+text = "\u{2605}"          # a tiny star, only when the process is elevated
+
+[duration]
+fg = muted
+threshold_ms = 5000
+
+[status]
+fg = red
+fail_icon = "\u{2717}"
+show_ok = false

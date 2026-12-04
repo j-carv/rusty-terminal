@@ -450,10 +450,51 @@ mod tests {
         }
     }
 
-    /// The default theme is a calm single line; extras appear only when they matter.
+    /// The default theme: arrow-joined blocks on the first line, the prompt character on the
+    /// second; the duration and the exit code are blocks of their own, only when they matter.
     #[test]
-    fn default_theme_is_a_quiet_one_liner() {
-        let t = Theme::load_builtin("rusty", None).unwrap().unwrap();
+    fn default_theme_is_arrow_blocks_over_the_prompt_character() {
+        let t = Theme::load_builtin(crate::theme::DEFAULT, None)
+            .unwrap()
+            .unwrap();
+        let first = RenderOpts {
+            first: true,
+            ..opts(ColorMode::TrueColor)
+        };
+        let plain = |f: &Facts| strip_ansi(&render(&t, f, &first));
+        let mut f = facts();
+        f.status = 0;
+        f.duration_ms = Some(1999);
+        let arrow = '\u{e0b0}';
+        let lines = |f: &Facts| plain(f).lines().map(str::to_string).collect::<Vec<_>>();
+        let quick = lines(&f);
+        assert_eq!(quick.len(), 2, "{quick:?}");
+        assert!(quick[0].starts_with(&format!(" ~/src/rusty {arrow} main")));
+        assert_eq!(
+            quick[0].matches(arrow).count(),
+            2,
+            "path and git: {quick:?}"
+        );
+        assert_eq!(quick[1], "\u{276f} ");
+        // No glyph outside standard Unicode but the arrow, which Rusty draws itself.
+        let private = |c: char| ('\u{e000}'..='\u{f8ff}').contains(&c) && c != arrow;
+        assert!(!plain(&f).contains(private));
+        // A slow command and a failed one get a block each.
+        f.duration_ms = Some(14_000);
+        f.status = 101;
+        let slow = lines(&f);
+        assert_eq!(slow[0].matches(arrow).count(), 4, "{slow:?}");
+        assert!(slow[0].contains(" 14s ") && slow[0].contains(" \u{2717} 101 "));
+        // The path block is rust-orange with dark text; the character turns red on failure.
+        let raw = render(&t, &f, &first);
+        assert!(raw.contains("38;2;22;24;29;48;2;232;116;59m ~/src/rusty"));
+        assert!(raw.contains("1;38;2;229;83;75m\u{276f}"));
+    }
+
+    /// The `quiet` theme is a calm single line; extras appear only when they matter.
+    #[test]
+    fn quiet_theme_is_a_one_liner() {
+        let t = Theme::load_builtin("quiet", None).unwrap().unwrap();
         let first = RenderOpts {
             first: true,
             ..opts(ColorMode::TrueColor)
