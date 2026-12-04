@@ -8,19 +8,19 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌   ▟▀▙     ▟▀▙
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
-    ◐ Theme & colors         Clipboard                                                       3/5
+    ◐ Theme & colors         Clipboard                                                       3/6
 
     ▦ ANSI palette             Smart Ctrl+C                          ●   On
 
     A Font           ◆1        Ctrl+V pastes                         ●   On
 
-    ▮ Cursor         ◆1    ▌   Programs can write                    ●   On
+    ▮ Cursor         ◆1    ▌   Safe paste                            ●   On
 
-    ▢ Window                   Programs can read                   ●     Off
+    ▢ Window                   Programs can write                    ●   On
 
-    ↕ Scrolling                Max OSC 52 size                    ━●─────────────  1000000 bytes
+    ↕ Scrolling                Programs can read                   ●     Off
 
-    ↗ Mouse & selection
+    ↗ Mouse & selection        Max OSC 52 size                    ━●─────────────  1000000 bytes
 
   ▌ ▣ Clipboard
 
@@ -28,7 +28,7 @@ cursor 29,99 pending-wrap
 
     › Shell
                             ─────────────────────────────────────────────────────────────────────
-    ≡ Profiles              Lets programs set the clipboard (OSC 52).
+    ≡ Profiles              Asks before pasting several lines; one line waits for Enter.
                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
                                                                                             ? help
 --- attrs
@@ -314,8 +314,8 @@ r13 c23-25 fg=#16181d bg=#16181d
 r13 c26 fg=#0f1115 bg=#0f1115
 r13 c27 fg=#e8743b bg=#5f3828
 r13 c28-30 fg=#0f1115 bg=#5f3828
-r13 c31-48 fg=#d7dae0 bg=#5f3828 bold
-r13 c49-65 fg=#0f1115 bg=#5f3828
+r13 c31-40 fg=#d7dae0 bg=#5f3828 bold
+r13 c41-65 fg=#0f1115 bg=#5f3828
 r13 c66-70 fg=#16181d bg=#e8743b bold
 r13 c71-72 fg=#0f1115 bg=#5f3828
 r13 c73-74 fg=#d7dae0 bg=#5f3828
@@ -331,12 +331,12 @@ r15 c5 fg=#16181d bg=#16181d
 r15 c6-11 fg=#8b93a1 bg=#16181d
 r15 c12-25 fg=#16181d bg=#16181d
 r15 c26-30 fg=#0f1115 bg=#0f1115
-r15 c31-47 fg=#d7dae0 bg=#0f1115
-r15 c48-65 fg=#0f1115 bg=#0f1115
-r15 c66-70 fg=#8b93a1 bg=#27292d bold
+r15 c31-48 fg=#d7dae0 bg=#0f1115
+r15 c49-65 fg=#0f1115 bg=#0f1115
+r15 c66-70 fg=#16181d bg=#e8743b bold
 r15 c71-72 fg=#0f1115 bg=#0f1115
-r15 c73-75 fg=#8b93a1 bg=#0f1115
-r15 c76-98 fg=#0f1115 bg=#0f1115
+r15 c73-74 fg=#d7dae0 bg=#0f1115
+r15 c75-98 fg=#0f1115 bg=#0f1115
 r15 c99 fg=#16181d bg=#16181d
 r16 c0-25 fg=#16181d bg=#16181d
 r16 c26-98 fg=#0f1115 bg=#0f1115
@@ -347,14 +347,12 @@ r17 c5 fg=#16181d bg=#16181d
 r17 c6-14 fg=#8b93a1 bg=#16181d
 r17 c15-25 fg=#16181d bg=#16181d
 r17 c26-30 fg=#0f1115 bg=#0f1115
-r17 c31-45 fg=#d7dae0 bg=#0f1115
-r17 c46-65 fg=#0f1115 bg=#0f1115
-r17 c66 fg=#e8743b bg=#0f1115
-r17 c67 fg=#e8743b bg=#0f1115 bold
-r17 c68-80 fg=#3b3f46 bg=#0f1115
-r17 c81-82 fg=#0f1115 bg=#0f1115
-r17 c83-95 fg=#d7dae0 bg=#0f1115 bold
-r17 c96-98 fg=#0f1115 bg=#0f1115
+r17 c31-47 fg=#d7dae0 bg=#0f1115
+r17 c48-65 fg=#0f1115 bg=#0f1115
+r17 c66-70 fg=#8b93a1 bg=#27292d bold
+r17 c71-72 fg=#0f1115 bg=#0f1115
+r17 c73-75 fg=#8b93a1 bg=#0f1115
+r17 c76-98 fg=#0f1115 bg=#0f1115
 r17 c99 fg=#16181d bg=#16181d
 r18 c0-25 fg=#16181d bg=#16181d
 r18 c26-98 fg=#0f1115 bg=#0f1115
@@ -364,7 +362,15 @@ r19 c4 fg=#8b93a1 bg=#16181d
 r19 c5 fg=#16181d bg=#16181d
 r19 c6-22 fg=#8b93a1 bg=#16181d
 r19 c23-25 fg=#16181d bg=#16181d
-r19 c26-98 fg=#0f1115 bg=#0f1115
+r19 c26-30 fg=#0f1115 bg=#0f1115
+r19 c31-45 fg=#d7dae0 bg=#0f1115
+r19 c46-65 fg=#0f1115 bg=#0f1115
+r19 c66 fg=#e8743b bg=#0f1115
+r19 c67 fg=#e8743b bg=#0f1115 bold
+r19 c68-80 fg=#3b3f46 bg=#0f1115
+r19 c81-82 fg=#0f1115 bg=#0f1115
+r19 c83-95 fg=#d7dae0 bg=#0f1115 bold
+r19 c96-98 fg=#0f1115 bg=#0f1115
 r19 c99 fg=#16181d bg=#16181d
 r20 c0-25 fg=#16181d bg=#16181d
 r20 c26-98 fg=#0f1115 bg=#0f1115
@@ -412,8 +418,8 @@ r27 c5 fg=#16181d bg=#16181d
 r27 c6-13 fg=#8b93a1 bg=#16181d
 r27 c14-25 fg=#16181d bg=#16181d
 r27 c26-27 fg=#0f1115 bg=#0f1115
-r27 c28-68 fg=#8b93a1 bg=#0f1115
-r27 c69-98 fg=#0f1115 bg=#0f1115
+r27 c28-87 fg=#8b93a1 bg=#0f1115
+r27 c88-98 fg=#0f1115 bg=#0f1115
 r27 c99 fg=#16181d bg=#16181d
 r28 c0-25 fg=#16181d bg=#16181d
 r28 c26-98 fg=#0f1115 bg=#16181d

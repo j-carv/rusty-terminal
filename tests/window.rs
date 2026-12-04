@@ -698,12 +698,16 @@ fn right_click_pastes_the_clipboard_into_the_child() {
     let deadline = Instant::now() + Duration::from_secs(25);
     let mut echoed = None;
     while echoed.is_none() && Instant::now() < deadline {
-        // Windows line ends in the clipboard become the Enter the child is waiting for.
+        // The line end after the last line is not pasted (safe paste, `core::paste`): the
+        // line waits for the Enter pressed after it.
         set_clipboard(owner, "PASTED123\r\n");
         // A click without a drag leaves nothing selected, so the right click pastes.
         click_left(hwnd, 400, 400, 1);
         right_click(hwnd, 400, 400);
         std::thread::sleep(Duration::from_millis(600));
+        post(hwnd, user32::WM_KEYDOWN, 0x0D, key_lparam(0x1C, false));
+        post(hwnd, user32::WM_KEYUP, 0x0D, key_lparam(0x1C, true));
+        std::thread::sleep(Duration::from_millis(300));
         let budget = Duration::from_secs(3);
         echoed = sweep_copy(hwnd, owner, (14, 3), budget, |t| t.contains("GOT:"));
     }

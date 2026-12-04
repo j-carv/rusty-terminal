@@ -15,6 +15,7 @@ pub mod layout;
 pub mod menu;
 pub mod modal;
 pub mod mods;
+pub mod paste;
 pub mod scrollback;
 pub mod search;
 pub mod selection;

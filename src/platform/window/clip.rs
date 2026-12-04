@@ -3,6 +3,8 @@
 //! * Copy puts the selection on the clipboard with CRLF line ends (`Selection::text`).
 //! * Paste goes through `core::input::encode_paste` (bracketed when the program asked for it,
 //!   line ends turned into CR), clears the selection and returns the view to the live screen.
+//! * Safe paste (`[clipboard] safe_paste`, rules in `core::paste`): the line end after the
+//!   last line is not sent, and text with several lines is shown first (`suggest.rs`).
 //! * Smart `Ctrl+C`: with a selection it copies and clears it, otherwise the key reaches the
 //!   program (an interrupt). `Ctrl+V` pastes. Both can be turned off (`[clipboard]`), and a
 //!   binding of the same chord in `[keys]` wins over them.
@@ -14,10 +16,11 @@ use super::{Outcome, State};
 use crate::core::chan;
 use crate::core::config::{Config, RightClick};
 use crate::core::input::{self, Mods};
+use crate::core::paste;
 use crate::core::selection::LineEnding;
 use crate::platform::clipboard::{self, Osc52};
 use crate::platform::keyboard::{self, KeyEvent};
-use crate::sys::user32::Hwnd;
+use crate::sys::user32::{self as u32api, Hwnd};
 use std::sync::Mutex;
 
 const VK_C: u32 = 0x43;
@@ -28,6 +31,8 @@ const MAX_OSC52_PER_BATCH: usize = 8;
 
 /// Held by the thread that reads the clipboard for a paste.
 static READING: Mutex<()> = Mutex::new(());
+/// Text of a paste that asks first, on its way from the reading thread to the window.
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
 
 /// What the smart `Ctrl+C` / `Ctrl+V` keys remember between messages.
 #[derive(Default)]
@@ -113,6 +118,7 @@ impl State {
         // the session holds what is typed after the paste back until the paste is sent.
         let (tx, rx) = chan::channel();
         let (hwnd, modes) = (self.hwnd as usize, self.input_modes());
+        let (safe, pane) = (self.config.clipboard.safe_paste, self.cur);
         let reader = std::thread::Builder::new()
             .name("paste".into())
             .spawn(move || {
@@ -120,15 +126,43 @@ impl State {
                 // Even asking what the clipboard holds can wait for its owner. One reader at a
                 // time: the system hands out the clipboard's memory to one of them.
                 let _one = READING.lock().unwrap_or_else(|e| e.into_inner());
-                if let Ok(Some(text)) = clipboard::get_text(hwnd as Hwnd) {
-                    bytes.reserve(text.len());
-                    input::encode_paste(&text, &modes, &mut bytes);
+                match clipboard::get_text(hwnd as Hwnd) {
+                    Ok(Some(text)) if safe && paste::asks(&text, modes.bracketed_paste) => {
+                        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(text);
+                        // SAFETY: PostMessageW is thread-safe; a destroyed window just fails.
+                        unsafe {
+                            u32api::PostMessageW(
+                                hwnd as Hwnd,
+                                super::WM_PASTE_ASK,
+                                pane as usize,
+                                0,
+                            )
+                        };
+                    }
+                    Ok(Some(text)) => {
+                        let text = match safe {
+                            true => super::suggest::paste_text(&text, &modes),
+                            false => &text,
+                        };
+                        bytes.reserve(text.len());
+                        input::encode_paste(text, &modes, &mut bytes);
+                    }
+                    _ => {}
                 }
                 let _ = tx.send(bytes);
             });
         if reader.is_ok() {
             // A write error means the child is gone; the exit notification closes the window.
             let _ = self.session.pty.write_input_later(rx);
+        }
+    }
+
+    /// The reading thread found a paste that asks first: pane `id` shows the question.
+    pub(super) fn on_paste_ask(&mut self, id: u32) -> Outcome {
+        let text = ASKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match text {
+            Some(text) => self.paste_ask(id, text),
+            None => Outcome::handled(),
         }
     }
 
