@@ -7,6 +7,10 @@ cada entrada fica na seção do release que a publica.
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Licença MIT** (`LICENSE`). O `.zip` do release passa a levar o arquivo.
+
 ## [0.1.0-alpha.6] - 2026-12-04
 
 O maior release até aqui: instalador com janela, paleta de comandos, sugestões de comando, modo Quake e tela de
