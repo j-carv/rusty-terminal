@@ -9,7 +9,20 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
-- **Licença MIT** (`LICENSE`). O `.zip` do release passa a levar o arquivo.
+- **Licença MIT** (`LICENSE`). O `.zip` e o instalador passam a levar o arquivo, junto com as licenças do Luau e do
+  Lua (`docs\LICENSE-luau.txt`, `docs\LICENSE-lua.txt`), que acompanham o `rusty-luau.dll`.
+
+### Alterado
+
+- **O modo Quake voltou a ter esse nome nas Configurações:** o atalho é "Quake: show or hide" (era "Show or hide from
+  anywhere") e as opções da janela são "Quake height", "Quake width" e "Quake screen" (eram "Drop-down ..."). As
+  chaves do arquivo não mudam.
+
+### Corrigido
+
+- Documentação: a tabela de recursos dos READMEs dizia que a paleta de comandos, o modo Quake, as imagens e o
+  `?9001` não existiam; o `docs/INSTALL.md` punha a configuração em `%LOCALAPPDATA%\Rusty` (ela fica em
+  `%APPDATA%\Rusty\rusty.conf`).
 
 ## [0.1.0-alpha.6] - 2026-12-04
 
