@@ -428,3 +428,46 @@ rusty.log("palette " .. tostring(rusty.ui.palette.add({ id = "hi", title = "Say 
         "a cancelled timer ran; mods.log: {log}"
     );
 }
+
+#[test]
+fn a_status_segment_shows_under_the_panes_and_a_click_runs_its_function() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("status");
+    sb.write_mod(
+        "bar",
+        "",
+        r#"
+rusty.ui.status.segment({ id = "ping", text = "ping", on_click = function() rusty.log("segment clicked") end })
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("bar");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    // The first segment starts at cell 2 and has 4 cells: x = 30 is inside it for any cell
+    // width from 6 to 12 pixels; the bar is the last rows of the client area.
+    let (x, y) = (30_i32, client.height() - 4);
+    let at = ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize;
+    // SAFETY: valid window handle; plain mouse messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_MOUSEMOVE, 0, at);
+        user32::PostMessageW(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+        user32::PostMessageW(hwnd, user32::WM_LBUTTONUP, 0, at);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    assert!(
+        log.contains("segment clicked"),
+        "mods.log: {log}; stderr: {stderr}"
+    );
+}

@@ -83,6 +83,9 @@ pub struct ChromeMetrics {
     pub search_margin: u32,
     /// Corner radius of the search box.
     pub search_radius: u32,
+    /// Height of the status bar under the body, in pixels as they are (not scaled): 0 while no
+    /// mod shows a segment. The window sets it from the cell height.
+    pub footer_h: u32,
 }
 
 impl Default for ChromeMetrics {
@@ -118,6 +121,7 @@ impl Default for ChromeMetrics {
             search_h: 40,
             search_margin: 12,
             search_radius: 8,
+            footer_h: 0,
         }
     }
 }
@@ -164,6 +168,7 @@ impl ChromeMetrics {
             search_h: s(self.search_h),
             search_margin: s(self.search_margin),
             search_radius: s(self.search_radius),
+            footer_h: self.footer_h,
         }
     }
 
@@ -667,14 +672,23 @@ pub fn ellipsize<'a>(text: &'a str, max_w: i32, measure: &dyn Fn(&str) -> i32) -
     Cow::Owned(cut(lo))
 }
 
-/// Area below the strip: where panes live and where the scrollbar floats.
+/// Area below the strip and above the status bar: where panes live and where the scrollbar
+/// floats.
 pub fn body_rect(width: u32, height: u32, m: &ChromeMetrics) -> Rect {
+    let top = m.strip_h.min(height);
     rect(
         0,
-        m.strip_h.min(height),
+        top,
         width,
-        height.saturating_sub(m.strip_h),
+        height.saturating_sub(top).saturating_sub(m.footer_h),
     )
+}
+
+/// The status bar along the bottom edge (empty while `footer_h` is 0).
+pub fn footer_rect(width: u32, height: u32, m: &ChromeMetrics) -> Rect {
+    let body = body_rect(width, height, m);
+    let top = body.y + body.h;
+    rect(0, top, width, m.footer_h.min(height.saturating_sub(top)))
 }
 
 /// Body area minus the padding on all four sides (empty if the window is too small).

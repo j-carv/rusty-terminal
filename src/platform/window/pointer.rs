@@ -207,6 +207,9 @@ impl State {
         if let Some(outcome) = self.strip_button(button, down, at) {
             return outcome;
         }
+        if let Some(outcome) = self.status_button(button, down, at) {
+            return outcome;
+        }
         if let Some(outcome) = self.pane_button(button, down, at) {
             return outcome;
         }

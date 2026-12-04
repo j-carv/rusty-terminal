@@ -17,6 +17,7 @@
 
 use super::luau::{self as ffi, Engine, Failure, HostFn, Vm};
 use crate::core::mods::actions::{Action, Permission, Permissions, Refusal};
+use crate::core::mods::color::ModColor;
 use crate::core::mods::env::{self, Clock};
 use crate::core::mods::events::{Event, EventKind, PaneId, Subscriptions, Verdict};
 use crate::core::mods::limits::{
@@ -25,6 +26,7 @@ use crate::core::mods::limits::{
 };
 use crate::core::mods::manifest::{self, Manifest};
 use crate::core::mods::settings::Setting;
+use crate::core::mods::status;
 use crate::core::mods::store::{Store, StoreError, Value as StoredValue};
 use crate::core::mods::value::{self, Value};
 use std::cell::{Cell, RefCell};
@@ -67,6 +69,8 @@ const KEYS_BIND: u32 = 28;
 const KEYS_UNBIND: u32 = 29;
 const PALETTE_ADD: u32 = 30;
 const PALETTE_REMOVE: u32 = 31;
+const STATUS_SEGMENT: u32 = 32;
+const STATUS_REMOVE: u32 = 33;
 
 /// The most timers, key bindings and palette entries one mod may hold.
 const TIMERS_MAX: usize = 64;
@@ -87,7 +91,7 @@ const PRINT: u32 = 0xFFFF_FFF1;
 const WARN: u32 = 0xFFFF_FFF2;
 
 /// The API a mod sees, as dotted paths and their ids. Every path is a function.
-const API: [(&str, u32); 31] = [
+const API: [(&str, u32); 33] = [
     ("rusty.on", ON),
     ("rusty.off", OFF),
     ("rusty.log", LOG),
@@ -119,6 +123,8 @@ const API: [(&str, u32); 31] = [
     ("rusty.keys.unbind", KEYS_UNBIND),
     ("rusty.ui.palette.add", PALETTE_ADD),
     ("rusty.ui.palette.remove", PALETTE_REMOVE),
+    ("rusty.ui.status.segment", STATUS_SEGMENT),
+    ("rusty.ui.status.remove", STATUS_REMOVE),
 ];
 
 /// The functions the window answers (`platform/window/mods_api.rs`): the name after `rusty.`,
@@ -309,6 +315,8 @@ enum What {
     Key(String),
     /// A palette entry, by its id.
     Palette(String),
+    /// The click on a status bar segment, by its id.
+    Status(String),
 }
 
 /// One `rusty.on` subscription.
@@ -1099,6 +1107,8 @@ impl Host {
             KEYS_UNBIND => keys_unbind(ctx, &args)?,
             PALETTE_ADD => palette_add(ctx, &args)?,
             PALETTE_REMOVE => palette_remove(ctx, &args)?,
+            STATUS_SEGMENT => status_segment(ctx, &args)?,
+            STATUS_REMOVE => status_remove(ctx, &args)?,
             REQUIRE => require(ctx, &args)?,
             PRINT => {
                 ctx.log("info", &joined(&args));
@@ -1436,6 +1446,70 @@ fn palette_remove(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
     }
     ask(ctx, "palette.remove", vec![Value::Str(entry.clone())])?;
     Ok(Value::Bool(drop_callbacks(ctx, same)))
+}
+
+/// `rusty.ui.status.segment({ id, text, color?, align?, tooltip?, on_click? })`: adds (or
+/// replaces) a segment of the status bar.
+fn status_segment(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #1 to 'rusty.ui.status.segment' ({what})");
+    let opts = args.first();
+    let (Some(Value::Str(segment)), Some(Value::Str(text))) =
+        (field(opts, "id"), field(opts, "text"))
+    else {
+        return Err(bad("a table with `id` and `text` expected"));
+    };
+    if segment.is_empty() || segment.len() > status::ID_MAX {
+        return Err(bad("`id` must have 1 to 64 bytes"));
+    }
+    if env::width(text) > status::TEXT_CELLS_MAX || text.contains(['\n', '\r']) {
+        return Err(bad("`text` must be one line of at most 64 cells"));
+    }
+    let color = match field(opts, "color") {
+        None | Some(Value::Nil) => Value::Nil,
+        Some(Value::Str(name)) if ModColor::parse(name).is_some() => Value::Str(name.clone()),
+        _ => return Err(bad("`color` must be a theme name or #rrggbb")),
+    };
+    let right = match field(opts, "align") {
+        None | Some(Value::Nil) => false,
+        Some(Value::Str(side)) if side == "left" || side == "right" => side == "right",
+        _ => return Err(bad("`align` must be \"left\" or \"right\"")),
+    };
+    match field(opts, "tooltip") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Str(tip)) if tip.chars().count() <= status::TOOLTIP_MAX => {}
+        _ => return Err(bad("`tooltip` must be a string of at most 200 characters")),
+    }
+    let click = match field(opts, "on_click") {
+        None | Some(Value::Nil) => None,
+        Some(Value::Function(handle)) => Some(*handle),
+        _ => return Err(bad("`on_click` must be a function")),
+    };
+    let same = |c: &Callback| matches!(&c.what, What::Status(id) if id == segment);
+    let next = ctx.next_callback + 1;
+    let asked = vec![
+        Value::Str(segment.clone()),
+        Value::Str(text.clone()),
+        color,
+        Value::Bool(right),
+        click.map_or(Value::Nil, |_| Value::Number(f64::from(next))),
+    ];
+    ask(ctx, "status.segment", asked)?;
+    drop_callbacks(ctx, same);
+    if let Some(handle) = click {
+        add_callback(ctx, handle, What::Status(segment.clone()));
+    }
+    Ok(Value::Bool(true))
+}
+
+/// `rusty.ui.status.remove(id)`: false when this mod has no such segment.
+fn status_remove(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let segment = text_arg(args, 0, "rusty.ui.status.remove")?.to_string();
+    let found = ask(ctx, "status.remove", vec![Value::Str(segment.clone())])?;
+    drop_callbacks(
+        ctx,
+        |c| matches!(&c.what, What::Status(id) if *id == segment),
+    );
+    Ok(found)
 }
 
 fn store_set(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {

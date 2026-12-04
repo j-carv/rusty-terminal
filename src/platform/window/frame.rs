@@ -44,6 +44,8 @@ pub(super) struct ChromeState {
     pub maximized: bool,
     /// The strip must be painted into the back buffer before the next blit.
     pub strip_dirty: bool,
+    /// The status bar must be painted again.
+    pub status_dirty: bool,
     /// First visible tab while the tabs overflow the strip.
     pub scroll: usize,
     /// A tab is held: a click, or (after a few pixels) a drag to reorder.
@@ -148,6 +150,7 @@ impl ChromeState {
             nc_tracking: false,
             maximized: false,
             strip_dirty: true,
+            status_dirty: true,
             scroll: 0,
             drag: None,
             wheel: WheelAccumulator::default(),

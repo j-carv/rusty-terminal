@@ -23,6 +23,9 @@ cada entrada fica na seção do release que a publica.
   ou a cada intervalo (param com a janela sem foco, a menos que o mod peça `background`); `rusty.keys.bind` liga uma
   tecla a uma função do mod, sem nunca tomar uma tecla do seu `[keys]`; `rusty.ui.palette.add` põe um item do mod
   na paleta de comandos (`Ctrl+Shift+P`). Sem mod com timer, nenhum timer existe.
+- **Mods: barra de status.** `rusty.ui.status.segment` e `rusty.ui.status.remove` põem texto colorido numa faixa
+  fina sob os painéis, à esquerda ou à direita, com um clique opcional que roda uma função do mod. A faixa só existe
+  enquanto algum mod tem segmento; sem mods, a janela não muda.
 - **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
   faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
   quando o arquivo é salvo, sem reiniciar.

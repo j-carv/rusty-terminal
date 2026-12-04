@@ -33,8 +33,10 @@ use std::ptr::{null, null_mut};
 
 mod menu;
 mod search;
+mod status;
 mod suggest;
 pub use search::SearchView;
+pub use status::StatusText;
 
 /// Families tried for the strip text (the first one installed wins).
 const TEXT_FAMILIES: [&str; 4] = [

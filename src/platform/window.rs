@@ -72,6 +72,7 @@ mod reload;
 mod scrollbar;
 mod search;
 mod shellint;
+mod status;
 mod suggest;
 mod tabs;
 
@@ -938,8 +939,12 @@ impl State {
     /// Redraws what changed into the back buffer: the strip, the dividers and the dirty rows of
     /// every visible pane.
     fn render_dirty(&mut self) {
+        let status = self.chrome.status_dirty || self.chrome.strip_dirty;
         if self.chrome.strip_dirty {
             self.paint_strip();
+        }
+        if status {
+            self.status_paint();
         }
         // While the settings modal is open the body is not repainted (its backdrop is kept).
         if self.modal_open() {

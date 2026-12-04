@@ -854,3 +854,20 @@ fn the_field_scrolls_to_keep_the_caret_in_view() {
     assert_eq!(field_scroll(51, 90, 90, 100), 0);
     assert_eq!(field_scroll(0, 0, 0, 100), 0);
 }
+
+#[test]
+fn the_status_bar_takes_the_bottom_of_the_body() {
+    let mut m = m96();
+    let plain = body_rect(800, 600, &m);
+    assert_eq!(footer_rect(800, 600, &m).h, 0);
+    m.footer_h = 20;
+    let body = body_rect(800, 600, &m);
+    assert_eq!(body.y, plain.y);
+    assert_eq!(body.h, plain.h - 20);
+    let bar = footer_rect(800, 600, &m);
+    assert_eq!((bar.x, bar.y, bar.w, bar.h), (0, body.y + body.h, 800, 20));
+    assert_eq!(bar.y + bar.h, 600);
+    // A window too short for both: the bar takes what is left and the body nothing.
+    assert_eq!(body_rect(800, 40, &m).h, 0);
+    assert_eq!(footer_rect(800, 40, &m).h, 8);
+}

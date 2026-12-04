@@ -402,6 +402,8 @@ nomes e dizem isso no topo do `init.luau`.
 | `rusty.keys.bind(tecla, fn)` | boolean | Sintaxe do `[keys]` (`"ctrl+alt+k"`). Tecla que está no `[keys]` ou em outro mod: erro (D12). Até 32 por mod. `fn` roda como gesto. |
 | `rusty.keys.unbind(tecla)` | boolean | `false` se este mod não tinha essa tecla. |
 | `rusty.ui.palette.add({ id, title, run })` | boolean | Item na paleta de comandos (`Ctrl+Shift+P`), mostrado como "mod: título". Mesmo `id` substitui. Título até 80 caracteres; até 64 itens por mod. `run` roda como gesto. |
+| `rusty.ui.status.segment({ id, text, color?, align?, tooltip?, on_click? })` | boolean | Segmento na barra de status (faixa no rodapé, só existe com ao menos um). `text` uma linha de até 64 células; `color` é um nome do tema ou `#rrggbb`; `align` `"left"` (padrão) ou `"right"`; até 16 por mod. Mesmo `id` substitui e mantém a posição. `on_click` roda como gesto. `tooltip` é aceito e ignorado. |
+| `rusty.ui.status.remove(id)` | boolean | `false` se o mod não tem esse segmento. |
 | `rusty.ui.palette.remove(id)` | boolean | `false` se o item não existe. |
 | `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
 | `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
@@ -477,7 +479,8 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
   pede o contrário; fica para a fase 2b).
 - **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
   testes em `tests/mods_window.rs` leem essas linhas.
-- **Ainda falta.** Barra de status, overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
+- **Barra de status.** Aparece sob os painéis só enquanto algum mod tem segmento; o corpo da janela encolhe a altura de uma linha de texto. Cada lado cresce da sua borda, na ordem de inclusão; o que não cabe não é mostrado. Um segmento cuja função de clique falha é removido.
+- **Ainda falta.** Decoração de abas, overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
   `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
 
 ### 9.1 Convenções
@@ -698,7 +701,7 @@ Colar é `rusty.action("paste")`, que não exige permissão.
 
 ### 9.9 Interface
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> **Registrado** (9.0), menos `tooltip`, que é aceito e ignorado.
 
 #### Barra de status
 
@@ -1023,7 +1026,7 @@ Cada pasta em [`docs/mods-examples/`](mods-examples/) tem `mod.ini` e `init.luau
 
 | Exemplo | O que mostra | Permissões | APIs principais |
 | --- | --- | --- | --- |
-| [`git-branch`](mods-examples/git-branch/) | Segmento com a branch do git da aba focada (lê `.git/HEAD`). Duas configurações. | `fs_read` | `fs.find_up`, `fs.kind`, `fs.read`, `pane.info`, `ui.status.segment`, eventos de foco e de cwd |
+| [`git-branch`](mods-examples/git-branch/) | Segmento com a branch do git da aba focada (lê `.git/HEAD`). Duas configurações. | `fs_read` | `fs.find_up`, `fs.kind`, `fs.read`, `pane.info`, `ui.status.segment` (já existe), eventos de foco e de cwd |
 | [`clock`](mods-examples/clock/) | Relógio na barra de status com timer explícito. Duas configurações. | nenhuma | `time.now`, `time.format`, `timer.every`, `config_reloaded` |
 | [`copy-last-output`](mods-examples/copy-last-output/) | Item de paleta que copia a última saída sem linhas vazias nas bordas. | `clipboard` | `ui.palette.add`, `pane.last_output`, `clipboard.set`, `notify` |
 | [`auto-tab-title`](mods-examples/auto-tab-title/) | Título da aba: nome do programa enquanto roda, nome da pasta quando ocioso. | nenhuma | `pane.process_name`, `tab.set_title`, `timer.after`, `str.truncate`, `path.basename` |

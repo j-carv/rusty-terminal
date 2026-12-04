@@ -31,7 +31,7 @@ mod chrome;
 mod glyphs_gdi;
 mod images;
 mod shade;
-pub use chrome::{SearchView, StripView};
+pub use chrome::{SearchView, StatusText, StripView};
 
 /// Last-resort family, present on every Windows.
 const LAST_RESORT_FONT: &str = "Courier New";
@@ -274,6 +274,8 @@ pub struct Renderer {
     padding_cfg: u32,
     /// Chrome sizes at the current DPI (no title strip for off-screen screenshots).
     metrics: ChromeMetrics,
+    /// The status bar is shown: `metrics.footer_h` is its height (see [`Renderer::set_footer`]).
+    footer_on: bool,
     /// Colours of the title strip, caption buttons and scrollbar.
     palette: Palette,
     ui: chrome::UiFonts,
@@ -367,6 +369,7 @@ impl Renderer {
             dpi: 96,
             padding_cfg: config.window.padding,
             metrics: ChromeMetrics::default(),
+            footer_on: false,
             palette: crate::platform::theme::chrome_palette(&config.colors),
             ui: chrome::UiFonts::default(),
             fonts: [null_mut(); 4],
@@ -436,6 +439,7 @@ impl Renderer {
         if self.surface_kind == Surface::Dib {
             self.metrics.strip_h = 0;
         }
+        self.metrics.footer_h = self.footer_height();
         self.thick = scale(1, self.dpi).max(1);
         self.make_ui_fonts();
         self.relayout();
@@ -449,6 +453,27 @@ impl Renderer {
     /// Chrome sizes at the current DPI.
     pub fn metrics(&self) -> &ChromeMetrics {
         &self.metrics
+    }
+
+    /// The height the status bar has while it is shown: one text row and a little air.
+    fn footer_height(&self) -> u32 {
+        if self.footer_on && self.surface_kind != Surface::Dib {
+            self.cell_h.max(1) as u32 + 2 * scale(3, self.dpi) as u32
+        } else {
+            0
+        }
+    }
+
+    /// Shows or hides the status bar. True when that changed the body: the caller then lays the
+    /// panes out again.
+    pub fn set_footer(&mut self, on: bool) -> bool {
+        if self.footer_on == on {
+            return false;
+        }
+        self.footer_on = on;
+        self.metrics.footer_h = self.footer_height();
+        self.relayout();
+        true
     }
 
     /// Chrome colours of the current theme.
@@ -525,7 +550,10 @@ impl Renderer {
         let pad = self.metrics.padding as i32;
         (
             cols as i32 * self.cell_w + 2 * pad,
-            self.metrics.strip_h as i32 + rows as i32 * self.cell_h + 2 * pad,
+            self.metrics.strip_h as i32
+                + rows as i32 * self.cell_h
+                + 2 * pad
+                + self.metrics.footer_h as i32,
         )
     }
 

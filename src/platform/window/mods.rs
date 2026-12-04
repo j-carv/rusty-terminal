@@ -25,6 +25,7 @@ use crate::core::mods::events::{
     CommandEnd, Event, EventKind, KeyPress, PaneCwd, PaneRef, PaneSize, PaneTitle, SelectionChange,
     Verdict,
 };
+use crate::core::mods::status::Segment;
 use crate::core::shellui::ShellEvent;
 use crate::platform::keyboard::{self, KeyEvent};
 use crate::platform::mods::host::{Ask, Host, Notice, Options, Request};
@@ -79,6 +80,8 @@ pub(super) struct ModsState {
     pub(super) binds: Vec<Bind>,
     /// The entries the mods added to the command palette (`rusty.ui.palette.add`).
     pub(super) palette: Vec<PaletteEntry>,
+    /// The segments the mods put in the status bar (`rusty.ui.status.segment`).
+    pub(super) status: Vec<Segment>,
     /// What the command palette last listed of `palette`: the mod and callback of each row.
     offered: Vec<(String, u32)>,
     /// `TIMER_MODS` is set.
@@ -122,6 +125,7 @@ impl ModsState {
             gesture: false,
             binds: Vec::new(),
             palette: Vec::new(),
+            status: Vec::new(),
             offered: Vec::new(),
             timer: false,
             queue: VecDeque::new(),
@@ -186,6 +190,7 @@ impl State {
     pub(super) fn mods_restart(&mut self) {
         self.mods = None;
         self.mods_start();
+        self.status_sync();
     }
 
     /// `WM_MODS`: a file in the mods folder changed.
@@ -302,7 +307,7 @@ impl State {
     }
 
     /// Runs callback `callback` of mod `who` as something the user did. False when it is gone.
-    fn mods_invoke(&mut self, who: &str, callback: u32) -> bool {
+    pub(super) fn mods_invoke(&mut self, who: &str, callback: u32) -> bool {
         let ran = self.mods_call(true, |host, ask| host.invoke_with(who, callback, ask));
         self.mods_drain();
         ran == Some(true)

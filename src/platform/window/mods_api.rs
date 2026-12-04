@@ -125,6 +125,8 @@ impl State {
             "keys.unbind" => self.api_keys_unbind(who, args),
             "palette.add" => self.api_palette_add(who, args),
             "palette.remove" => self.api_palette_remove(who, args),
+            "status.segment" => self.api_status_segment(who, args),
+            "status.remove" => self.api_status_remove(who, args),
             _ => Err("not part of this version of the mod API".into()),
         };
         match &answer {

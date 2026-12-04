@@ -780,3 +780,57 @@ end)\n";
     }
     assert!(log.contains("bound in [keys]"), "{log}");
 }
+
+#[test]
+fn status_segments_are_checked_and_asked_of_the_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("status");
+    let init = "rusty.on('tab_opened', function()
+  rusty.ui.status.segment({ id = 'a', text = 'hello', color = 'accent', align = 'right', tooltip = 'tip', on_click = function() rusty.log('clicked') end })
+  rusty.ui.status.segment({ id = 'b', text = 'plain' })
+  rusty.log('color ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'x', color = 'pink' })))
+  rusty.log('align ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'x', align = 'middle' })))
+  rusty.log('wide ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = string.rep('x', 65) })))
+  rusty.log('lines ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'a\\nb' })))
+  rusty.log('noid ' .. tostring(pcall(rusty.ui.status.segment, { text = 'x' })))
+  rusty.log('removed ' .. tostring(rusty.ui.status.remove('a')))
+end)\n";
+    folder.write("bar", "", init);
+    let mut host = folder.host();
+    host.enable(&["bar"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let segments: Vec<_> = asked
+        .iter()
+        .filter(|(n, _)| n == "status.segment")
+        .collect();
+    assert_eq!(segments.len(), 2, "{asked:?}");
+    let first = &segments[0].1;
+    assert_eq!(first[0], Value::Str("a".into()));
+    assert_eq!(first[2], Value::Str("accent".into()));
+    assert_eq!(first[3], Value::Bool(true));
+    assert!(matches!(first[4], Value::Number(_)), "{first:?}");
+    assert_eq!(segments[1].1[4], Value::Nil);
+    let log = folder.log_text();
+    for line in [
+        "color false",
+        "align false",
+        "wide false",
+        "lines false",
+        "noid false",
+        "removed true",
+    ] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    // The segment that was removed no longer has a click function.
+    let Value::Number(id) = first[4] else {
+        unreachable!()
+    };
+    assert!(!host.invoke_with("bar", id as u32, &mut agree));
+}
