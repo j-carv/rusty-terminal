@@ -72,13 +72,17 @@ fica em branco sob o escurecimento), porque o terminal não consegue escurecê-l
 
 ## Telas e controles
 
+Visual: nada de molduras de linha. A coluna de categorias fica solta sobre a página, o painel e os diálogos são
+superfícies preenchidas (o diálogo tem uma barra de título) e o que está sob o ponteiro do mouse fica realçado
+(linhas, categorias e botões); o host manda o movimento do mouse (modo 1003) para isso.
+
 Categorias (só aparecem as que têm chaves no `config.rs`): Theme & colors, ANSI palette, Font, Cursor, Window, Scrolling,
 Mouse & selection, Clipboard, Shortcuts, Shell. Cada linha mostra o rótulo, o valor e `◆` quando difere do padrão; a categoria mostra quantas linhas mudaram.
 A descrição (uma linha) aparece só para a configuração com foco.
 
 | Controle | Onde | Teclas |
 | --- | --- | --- |
-| Interruptor `●━━` / `━━●` | Cursor › Blink | `←`/`→` desliga/liga, `Enter`/`Space` alterna |
+| Interruptor (pílula cinza com o botão à esquerda, laranja com o botão à direita) | Cursor › Blink | `←`/`→` desliga/liga, `Enter`/`Space` alterna |
 | Slider `━━●────  12 pt` | Font › Size, Window, Scrolling › History | `←`/`→` um passo, `Shift+←/→` ou `PgUp/PgDn` passo grande, `Enter` digita o valor exato, clique/arrasto |
 | Chips `Block Bar Underline` | Cursor › Shape | `←`/`→`/`Space` trocam, clique escolhe (se não couberem, `‹ Copy or paste ›`) |
 | Cor `▐████▌ #e8743b` | Theme & colors, ANSI palette | `Enter` abre o editor (R, G, B com degradê, campo hex, amostra) |

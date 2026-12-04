@@ -78,7 +78,6 @@ impl Hits {
         self.0.push((rect, hit));
     }
 
-    /// The topmost region under a cell: the one drawn last.
     /// The topmost region recorded for `hit`.
     pub fn find(&self, hit: Hit) -> Option<Rect> {
         self.0
@@ -88,6 +87,7 @@ impl Hits {
             .map(|(r, _)| *r)
     }
 
+    /// The topmost region under a cell: the one drawn last.
     pub fn at(&self, col: usize, row: usize) -> Option<(Rect, Hit)> {
         self.0
             .iter()
@@ -204,6 +204,9 @@ pub struct App {
     revert: bool,
     /// The slider row being dragged with the mouse.
     drag: Option<usize>,
+    /// The cell the pointer was last seen on (hosts that report motion): what is under it is
+    /// drawn highlighted.
+    pub hover: Option<(usize, usize)>,
 }
 
 impl App {
@@ -234,6 +237,7 @@ impl App {
             flush: false,
             revert: false,
             drag: None,
+            hover: None,
         };
         app.resolve_logo();
         app
@@ -947,6 +951,7 @@ impl App {
             }
             MouseKind::Drag(Button::Left) => self.drag_to(hit, m.col),
             MouseKind::Up(_) => self.drag = None,
+            MouseKind::Moved => self.hover = Some((m.col, m.row)),
             _ => {}
         }
     }

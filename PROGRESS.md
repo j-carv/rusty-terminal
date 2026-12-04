@@ -1395,3 +1395,8 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   `tests/settings_sync.rs` recusou (um `Kind::Text` tem de aceitar qualquer texto), e virou uma ação de atalho.
   Teste em `tests/modal_window.rs` (`WM_HOTKEY` postado: esconde, processo vivo, volta com o retângulo da metade de
   cima). Limite: só o monitor principal. A validar no Windows real: W-6.8f.
+- **Visual das Configurações sem molduras.** `ui/view.rs`: `card` (superfície preenchida, última linha de meia altura
+  com `▀`), barra lateral sem caixa (dois por linha quando `h >= 2 * itens`), `detail_rule`, interruptor em pílula, toast
+  com faixa; `dialogs.rs::frame` com barra de título. Realce sob o ponteiro: `App::hover` (evento `Moved`), `Painter::hot`;
+  o modal passou a `MouseTracking::AnyEvent` e o `modal_mouse` não redesenha quando o movimento fica na mesma célula;
+  o rusty-config liga o modo 1003. Goldens de `tests/golden_settings` e `tests/golden_modal` regenerados.

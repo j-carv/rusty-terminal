@@ -15,9 +15,9 @@ const PICTURE_QUERY_WAIT: Duration = Duration::from_millis(250);
 
 /// Enter: alternate screen, hidden cursor, no auto-wrap, mouse press/drag/wheel in SGR form.
 pub const ENTER: &[u8] =
-    b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[0m\x1b[2J";
+    b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[0m\x1b[2J";
 /// Leave: the exact opposite of [`ENTER`], plus a reset of colours.
-pub const LEAVE: &[u8] = b"\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
+pub const LEAVE: &[u8] = b"\x1b[?1006l\x1b[?1003l\x1b[?1000l\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l";
 
 /// An open terminal session.
 pub struct Session {

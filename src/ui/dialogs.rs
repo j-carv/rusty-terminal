@@ -67,18 +67,17 @@ impl Painter<'_> {
         }
     }
 
-    /// The box of a dialog with its title in the top border. Returns the rectangle.
+    /// The surface of a dialog with its title bar. Returns the rectangle.
     pub(super) fn frame(&mut self, r: Rect, title: &str) -> Rect {
         let ui = self.ui;
-        self.buf.rounded_box(r, ui.accent, ui.panel);
+        self.buf.fill(r, ui.panel);
+        self.buf.fill(Rect::new(r.x, r.y, r.w, 1), ui.hover);
         self.hits.push(r, Hit::Dialog);
-        let line = Style::new(ui.accent).on(ui.panel);
-        self.buf.set(r.x + 2, r.y, ' ', line);
+        self.buf
+            .set(r.x, r.y, '▌', Style::new(ui.accent).on(ui.hover));
         let shown = ellipsize(title, r.w.saturating_sub(8));
-        let used = self
-            .buf
-            .text(r.x + 3, r.y, &shown, Style::new(ui.fg).bold().on(ui.panel));
-        self.buf.set(r.x + 3 + used, r.y, ' ', line);
+        self.buf
+            .text(r.x + 3, r.y, &shown, Style::new(ui.fg).bold().on(ui.hover));
         r
     }
 
@@ -90,13 +89,16 @@ impl Painter<'_> {
         let mut x = (r.right() - 2).saturating_sub(total).max(r.x + 1);
         for (i, label) in labels.iter().enumerate() {
             let text = format!("  {label}  ");
+            let at = Rect::new(x, y, text.chars().count(), 1);
             let style = if i == selected {
                 Style::new(ui.on_accent).on(ui.accent).bold()
+            } else if self.hot(at) {
+                Style::new(ui.fg).on(blend(ui.fg, ui.panel, 60))
             } else {
                 Style::new(ui.fg).on(blend(ui.fg, ui.panel, 30))
             };
             let used = self.buf.text(x, y, &text, style);
-            self.hits.push(Rect::new(x, y, used, 1), Hit::Button(i));
+            self.hits.push(at, Hit::Button(i));
             x += used + 1;
         }
     }
@@ -490,10 +492,7 @@ impl Painter<'_> {
     fn search_description(&mut self, s: &SearchState) {
         let ui = self.ui;
         let d = self.layout.detail;
-        let line = Style::new(ui.border).on(ui.panel);
-        self.buf.set(d.x, d.y, '├', line);
-        self.buf.hline(d.x + 1, d.y, d.w - 2, '─', line);
-        self.buf.set(d.right() - 1, d.y, '┤', line);
+        self.detail_rule();
         if let Some(hit) = s.hits.get(s.nav.sel) {
             let help = SETTINGS[hit.index].help;
             let text = ellipsize(help, d.w.saturating_sub(4));

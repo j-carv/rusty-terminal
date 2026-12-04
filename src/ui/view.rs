@@ -74,6 +74,18 @@ impl Painter<'_> {
         matches!(self.app.mode, Mode::Browse | Mode::Edit(_))
     }
 
+    /// Whether the pointer rests on `r`.
+    pub(super) fn hot(&self, r: Rect) -> bool {
+        self.app
+            .hover
+            .is_some_and(|(col, row)| r.contains(col, row))
+    }
+
+    /// The background of what the pointer rests on, over `base`.
+    pub(super) fn hot_bg(&self, base: Rgb) -> Rgb {
+        blend(self.ui.hover, base, 150)
+    }
+
     fn page(&mut self) {
         self.header();
         self.banner();
@@ -135,37 +147,27 @@ impl Painter<'_> {
 
     // ----- navigation -----------------------------------------------------------------------
 
-    fn frame_color(&self, focused: bool) -> Rgb {
-        if focused {
-            self.ui.accent
-        } else {
-            self.ui.border
-        }
-    }
-
     fn sidebar(&mut self) {
         let Some(r) = self.layout.sidebar else {
             return;
         };
         let ui = self.ui;
         let focused = self.browsing() && self.app.focus == Focus::Sidebar;
-        self.buf.rounded_box(r, self.frame_color(focused), ui.panel);
-        // The whole box answers the wheel, even between items.
+        // The whole column answers the wheel, even between items.
         self.hits.push(r, Hit::Category(self.app.cat));
         let count = self.app.cats.len();
-        // Two rows per item when they fit; with one row less than a full blank row of padding the
-        // first item sits right under the border (a 22-row box under the 7-row wordmark).
-        let spaced = r.h >= 2 * count + 2;
-        let step = if spaced { 2 } else { 1 };
-        let top = r.y + if r.h > 2 * count + 2 { 2 } else { 1 };
+        // The column has no frame: the items sit on the page, with a blank row between them when
+        // they fit. The first one is level with the title of the panel.
+        let step = if r.h >= 2 * count { 2 } else { 1 };
         for (i, cat) in self.app.cats.iter().enumerate() {
-            let y = top + i * step;
+            let y = r.y + i * step;
             let item = Rect::new(r.x + 1, y, r.w - 2, 1);
             let selected = i == self.app.cat;
             let bg = match (selected, focused) {
                 (true, true) => ui.selection,
                 (true, false) => ui.hover,
-                _ => ui.panel,
+                _ if self.browsing() && self.hot(item) => self.hot_bg(ui.bg),
+                _ => ui.bg,
             };
             self.buf.tint(item, bg);
             self.hits.push(item, Hit::Category(i));
@@ -234,15 +236,13 @@ impl Painter<'_> {
         let r = self.layout.panel;
         let searching = matches!(self.app.mode, Mode::Search(_));
         let focused = self.app.focus == Focus::Panel && self.browsing() || searching;
-        self.buf.rounded_box(r, self.frame_color(focused), ui.panel);
+        self.card(r);
         let cat = self.app.cats[self.app.cat];
         let title = if searching { "Search" } else { cat.label() };
-        let line = Style::new(self.frame_color(focused)).on(ui.panel);
-        self.buf.set(r.x + 2, r.y, ' ', line);
-        let used = self
-            .buf
-            .text(r.x + 3, r.y, title, Style::new(ui.fg).bold().on(ui.panel));
-        self.buf.set(r.x + 3 + used, r.y, ' ', line);
+        // The title says where the keys go: bright when the panel has the focus.
+        let color = if focused { ui.fg } else { ui.muted };
+        self.buf
+            .text(r.x + 3, r.y, title, Style::new(color).bold().on(ui.panel));
         if let Mode::Search(s) = &self.app.mode {
             self.search_body(s);
             return;
@@ -257,6 +257,14 @@ impl Painter<'_> {
         }
         self.rows(&rows);
         self.description(&rows);
+    }
+
+    /// A surface of the panel colour with no outline; its last row is half a row tall.
+    fn card(&mut self, r: Rect) {
+        let ui = self.ui;
+        self.buf.fill(r, ui.panel);
+        let edge = Style::new(ui.panel).on(ui.bg);
+        self.buf.hline(r.x, r.bottom() - 1, r.w, '▀', edge);
     }
 
     fn rows(&mut self, rows: &[&'static Setting]) {
@@ -294,12 +302,13 @@ impl Painter<'_> {
         let list = self.layout.list;
         let selected = index == self.app.sel;
         let focused = selected && self.app.focus == Focus::Panel && self.browsing();
+        let row = Rect::new(list.x, y, list.w, 1);
         let bg = match (selected, focused) {
             (true, true) => ui.selection,
             (true, false) => ui.hover,
+            _ if self.browsing() && self.hot(row) => self.hot_bg(ui.panel),
             _ => ui.panel,
         };
-        let row = Rect::new(list.x, y, list.w, 1);
         self.buf.tint(row, bg);
         self.hits.push(row, Hit::Row(index));
         if selected {
@@ -366,14 +375,19 @@ impl Painter<'_> {
         self.detail_line(&text, color);
     }
 
+    /// A thin rule under the list, short of the edges of the panel.
+    pub(super) fn detail_rule(&mut self) {
+        let d = self.layout.detail;
+        let line = Style::new(self.ui.border).on(self.ui.panel);
+        self.buf
+            .hline(d.x + 2, d.y, d.w.saturating_sub(4), '─', line);
+    }
+
     /// The rule under the list and one line of text below it.
     pub(super) fn detail_line(&mut self, text: &str, color: Rgb) {
         let ui = self.ui;
         let d = self.layout.detail;
-        let line = Style::new(ui.border).on(ui.panel);
-        self.buf.set(d.x, d.y, '├', line);
-        self.buf.hline(d.x + 1, d.y, d.w - 2, '─', line);
-        self.buf.set(d.right() - 1, d.y, '┤', line);
+        self.detail_rule();
         let room = d.w.saturating_sub(4);
         self.buf.text(
             d.x + 2,
@@ -414,18 +428,22 @@ impl Painter<'_> {
         }
     }
 
-    /// `━━●  On` / `●━━  Off`.
+    /// A switch: the knob at the right end of an accent pill when on, at the left end of a grey
+    /// one when off.
     fn toggle(&mut self, r: Rect, on: bool, bg: Rgb) {
         let ui = self.ui;
-        let (knob, color, word) = if on {
-            ("━━●", ui.accent, "On")
+        let (pill, knob, word) = if on {
+            ("   ● ", Style::new(ui.on_accent).on(ui.accent), "On")
         } else {
-            ("●━━", ui.muted, "Off")
+            (
+                " ●   ",
+                Style::new(ui.muted).on(blend(ui.fg, bg, 30)),
+                "Off",
+            )
         };
-        self.buf
-            .text(r.x, r.y, knob, Style::new(color).bold().on(bg));
+        self.buf.text(r.x, r.y, pill, knob.bold());
         let text = Style::new(if on { ui.fg } else { ui.muted });
-        self.buf.text(r.x + 5, r.y, word, text);
+        self.buf.text(r.x + 7, r.y, word, text);
     }
 
     /// `━━━━●────  12 pt`.
@@ -605,8 +623,12 @@ impl Painter<'_> {
         let text = ellipsize(&toast.text, w.saturating_sub(10).min(70));
         let width = text.chars().count() + 4;
         let r = Rect::new(w - width - 2, h - 5, width, 3);
-        self.buf.rounded_box(r, color, ui.panel);
+        // A raised surface with a bar of the colour of the message on its left edge.
+        self.buf.fill(r, ui.hover);
+        for y in r.y..r.bottom() {
+            self.buf.set(r.x, y, '▌', Style::new(color).on(ui.hover));
+        }
         self.buf
-            .text(r.x + 2, r.y + 1, &text, Style::new(ui.fg).on(ui.panel));
+            .text(r.x + 2, r.y + 1, &text, Style::new(ui.fg).on(ui.hover));
     }
 }

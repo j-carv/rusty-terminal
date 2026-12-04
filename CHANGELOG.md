@@ -54,6 +54,11 @@ cada entrada fica na seção do release que a publica.
 
 ### Alterado
 
+- **Visual das Configurações** (`Ctrl+,`): saem as molduras de linha. O painel e os diálogos viram superfícies
+  preenchidas (diálogos com barra de título), a lista de categorias fica solta e com respiro entre os itens, o
+  interruptor liga/desliga virou uma pílula, os avisos ganharam uma faixa colorida e a linha, a categoria ou o botão
+  sob o mouse fica realçado.
+
 - O texto passa a ser suavizado em tons de cinza (`antialias = grayscale`) em vez de ClearType. O ClearType do GDI só
   suaviza na horizontal, e as letras saíam com degraus nas curvas e diagonais (relato do usuário: "bem serrilhado").
   Uma fonte que recusa cinza no tamanho pedido (tabela `gasp`: Courier New, Lucida Console) continua em ClearType.

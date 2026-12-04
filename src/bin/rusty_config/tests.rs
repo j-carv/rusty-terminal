@@ -565,9 +565,9 @@ fn click(app: &mut App, col: usize, row: usize) {
 fn clicking_categories_rows_and_toggles() {
     let mut app = screen("", (100, 30), "");
     app.render();
-    // The eleven sidebar items sit one per row starting at row 8 (7-row wordmark above the
-    // panels; two rows apart they would not fit in the 22 rows of the box).
-    click(&mut app, 8, 8 + 3);
+    // The eleven sidebar items sit two rows apart starting at row 7, right under the 7-row
+    // wordmark: the column has no frame, so they fill its 22 rows.
+    click(&mut app, 8, 7 + 2 * 3);
     assert_eq!(app.cats[app.cat].label(), "Cursor");
     // The second row is the Blink toggle: its value area toggles it.
     app.render();
@@ -588,6 +588,24 @@ fn clicking_categories_rows_and_toggles() {
         .expect("underline chip");
     click(&mut app, chip, first);
     assert_eq!(app.store.plain(setting("cursor", "style")), "underline");
+}
+
+#[test]
+fn the_row_under_the_pointer_is_highlighted_until_a_dialog_covers_it() {
+    let mut app = screen("", (100, 30), "");
+    let list = app.layout().unwrap().list;
+    let (x, y) = (list.x + 6, list.y + 4);
+    let plain = app.render().cell(x, y).bg;
+    app.handle(mouse(MouseKind::Moved, x, y));
+    let hot = app.render().cell(x, y).bg;
+    assert_ne!(hot, plain, "the row under the pointer changes colour");
+    assert_eq!(app.sel, 0, "hovering selects nothing");
+    // The selected row keeps its own colour under the pointer.
+    let selected = app.render().cell(x, list.y).bg;
+    app.handle(mouse(MouseKind::Moved, x, list.y));
+    assert_eq!(app.render().cell(x, list.y).bg, selected);
+    // Moving away puts the first colour back.
+    assert_eq!(app.render().cell(x, y).bg, plain);
 }
 
 #[test]

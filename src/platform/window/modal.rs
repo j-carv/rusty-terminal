@@ -94,11 +94,11 @@ pub(super) struct ModalState {
     log: bool,
 }
 
-/// How the app hears the mouse: button-event tracking (drags, no hover) in SGR encoding, the
-/// form `ui::decode` reads.
+/// How the app hears the mouse: every motion (drags, and hover for the highlight under the
+/// pointer) in SGR encoding, the form `ui::decode` reads.
 fn mouse_modes() -> InputModes {
     InputModes {
-        mouse_tracking: MouseTracking::ButtonEvent,
+        mouse_tracking: MouseTracking::AnyEvent,
         mouse_encoding: MouseEncoding::Sgr,
         ..InputModes::default()
     }
@@ -716,21 +716,21 @@ impl State {
         self.modal_mouse(kind, col, row, held)
     }
 
-    /// Motion over the panel: reported as a drag while a button is held.
+    /// Motion over the panel: reported as a drag while a button is held, else as a plain move
+    /// (one report per cell: `encode_mouse` drops the repeats).
     pub(super) fn modal_motion(&mut self, at: (i32, i32)) -> Outcome {
         let (x, y) = (at.0.max(0) as u32, at.1.max(0) as u32);
         let Some(modal) = self.modal.as_ref() else {
             return Outcome::handled();
         };
-        let Some(button) = modal.held else {
-            return Outcome::handled();
-        };
+        let held = modal.held;
         if !panel_contains(&modal.panel, x, y) {
             return Outcome::handled();
         }
         let (cw, ch) = self.renderer.cell_size();
         let (col, row) = panel_cell(&modal.panel, cw.max(1) as u32, ch.max(1) as u32, x, y);
-        self.modal_mouse(MouseKind::Drag(button), col, row, Some(button))
+        let kind = held.map_or(MouseKind::Move, MouseKind::Drag);
+        self.modal_mouse(kind, col, row, held)
     }
 
     /// The wheel over the panel: one report per notch.
@@ -777,9 +777,11 @@ impl State {
             modal.last_mouse = None;
         }
         modal.held = held;
-        if encode_mouse(&event, &modes, &mut modal.last_mouse, &mut bytes) {
-            modal.session.input(&bytes);
+        // Motion inside the same cell is not reported, so there is nothing new to draw.
+        if !encode_mouse(&event, &modes, &mut modal.last_mouse, &mut bytes) {
+            return Outcome::handled();
         }
+        modal.session.input(&bytes);
         self.modal_pump()
     }
 
