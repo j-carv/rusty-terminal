@@ -428,6 +428,7 @@ impl State {
             Action::SendText { pane, text } => self.mods_send_text(&who, pane, &text),
             Action::Notify(text) => {
                 self.mods_done(&who, &format!("notify {text}"));
+                self.toast_show(&who, &text);
                 self.mods_attention();
             }
             // The host API (dll/exports.rs) sends only the three kinds above; the bridge turns

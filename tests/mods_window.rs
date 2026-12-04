@@ -512,3 +512,36 @@ rusty.log("cleared again " .. tostring(rusty.ui.tab.clear(tab)))
         );
     }
 }
+
+#[test]
+fn a_notification_shows_a_toast_and_its_timer_goes_with_it() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("toast");
+    sb.write_mod("loud", "", "rusty.notify('hello there')\n");
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("loud");
+    let child = start(&sb, &config, 4500, &[]);
+    let _hwnd = wait_for_window(&child);
+    let stderr = stderr_of(child);
+    assert!(
+        stderr.contains("notify loud: hello there"),
+        "stderr: {stderr}"
+    );
+    // Debug builds log every SetTimer: the toast's one-shot timer (id 12) was armed.
+    assert!(
+        stderr.contains("SetTimer id=12"),
+        "no toast timer; stderr: {stderr}"
+    );
+    // ...and it was killed when the toast went (the window lived longer than the toast).
+    assert!(
+        stderr.contains("KillTimer id=12"),
+        "the toast timer stayed; stderr: {stderr}"
+    );
+}

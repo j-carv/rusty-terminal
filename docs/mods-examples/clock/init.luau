@@ -28,14 +28,9 @@ end
 
 rusty.on("startup", start)
 
-rusty.on("config_reloaded", function(ev)
-    for _, key in ev.changed do
-        if string.find(key, "mods.clock.", 1, true) == 1 then
-            start()
-            return
-        end
-    end
-end)
+-- The event does not say what changed yet (docs/MODS.md, 9.0), so the clock starts again on
+-- every reload; that only re-reads its two settings.
+rusty.on("config_reloaded", start)
 
 rusty.on("shutdown", function()
     if timer then

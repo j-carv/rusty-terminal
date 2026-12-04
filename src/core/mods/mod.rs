@@ -13,5 +13,6 @@ pub mod manifest;
 pub mod settings;
 pub mod status;
 pub mod store;
+pub mod toast;
 pub mod value;
 pub mod widgets;

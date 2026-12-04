@@ -28,6 +28,8 @@ cada entrada fica na seção do release que a publica.
   enquanto algum mod tem segmento; sem mods, a janela não muda.
 - **Mods: decoração de abas.** `rusty.ui.tab.decorate` põe uma faixa colorida, um ícone curto e um emblema curto
   numa aba (por exemplo, o número de erros); `rusty.ui.tab.clear` tira. As marcas somem com a aba.
+- **Mods: aviso na tela.** `rusty.notify` agora mostra um toast de uma linha no canto do painel por alguns segundos,
+  além de piscar a barra de tarefas com a janela em segundo plano.
 - **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
   faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
   quando o arquivo é salvo, sem reiniciar.

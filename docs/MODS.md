@@ -330,7 +330,7 @@ mods devem ignorar o que não conhecem.
 | `command_finished` | OSC 133;D: o comando terminou. | `pane`, `tab`, `exit_code: number?`, `duration_ms: number?` |
 | `key` | Tecla pressionada, antes de atalhos e codificação. Ver seção 7. | `key: string`, `ctrl: boolean`, `alt: boolean`, `shift: boolean`, `repeat: boolean`, `text: string?` |
 | `selection_changed` | Seleção mudou (ou foi apagada). | `pane`, `tab`, `active: boolean`, `chars: number` |
-| `config_reloaded` | `rusty.conf` foi recarregado com sucesso. | `changed: {string}` (chaves como `font.size` ou `mods.clock.format`) |
+| `config_reloaded` | `rusty.conf` foi recarregado com sucesso. | nenhum por enquanto (`changed: {string}` é alvo da fase 2) |
 | `output_line` | Linha nova de saída de um painel. **Só entregue se o mod assinou.** | `pane`, `tab`, `text: string` (sem cores), `dropped: number` |
 
 Notas:
@@ -471,9 +471,11 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
 - **Pedidos executados** (os que o host produz hoje): `rusty.action(nome)` pela tabela real de ações
   (`config::parse_action`; nome desconhecido é recusado com aviso), `rusty.pane.send_text(texto, painel)` para o painel
   focado ou para um painel em segundo plano, e `rusty.notify(texto)`.
-- **Aviso ao usuário.** A janela não tem caixa de aviso (toast): `rusty.notify` e os avisos do host (mod desativado,
-  dados danificados) viram o pisca da barra de tarefas enquanto a janela não está em primeiro plano, e uma linha em
-  stderr. Toda recusa vai para stderr. O host também grava `%LOCALAPPDATA%\Rusty\mods.log`.
+- **Aviso ao usuário.** `rusty.notify` mostra um toast: uma linha ("mod: texto", só a primeira linha do texto, até 80
+  células) num quadro no canto inferior direito do painel em frente, por 3 a 8 segundos (mais tempo para texto mais
+  longo); um aviso novo substitui o anterior. O timer do toast é de um disparo só e existe apenas enquanto o toast está
+  na tela. Além disso, `rusty.notify` e os avisos do host (mod desativado, dados danificados) fazem a barra de tarefas
+  piscar enquanto a janela não está em primeiro plano, e escrevem uma linha em stderr. Toda recusa vai para stderr. O host também grava `%LOCALAPPDATA%\Rusty\mods.log`.
 - **Recarga.** Uma alteração em `[mods] enabled` reinicia os mods. Uma alteração numa pasta de mod (ou na pasta
   `mods\`) reinicia todos depois de 150 ms de silêncio. A observação usa uma thread por pasta, não recursiva, porque a
   observação recursiva (`bWatchSubtree`) não avisa de arquivos em subpastas sob Wine. Reiniciar = `shutdown` dos
@@ -483,7 +485,7 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
   testes em `tests/mods_window.rs` leem essas linhas.
 - **Barra de status.** Aparece sob os painéis só enquanto algum mod tem segmento; o corpo da janela encolhe a altura de uma linha de texto. Cada lado cresce da sua borda, na ordem de inclusão; o que não cabe não é mostrado. Um segmento cuja função de clique falha é removido.
 - **Ainda falta.** Overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
-  `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
+  `output_line` (não é disparado), fusão de `resize`, e as opções de `rusty.notify` (`title`, `level`, `pane`).
 
 ### 9.1 Convenções
 

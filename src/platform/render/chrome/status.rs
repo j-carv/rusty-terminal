@@ -67,3 +67,19 @@ impl Renderer {
         }
     }
 }
+
+impl Renderer {
+    /// Paints a toast: `line` in a box against the right edge of the pane, on `row`.
+    pub fn paint_toast(&mut self, line: &str, row: usize) {
+        let p = self.palette;
+        let font = self.fonts[0];
+        let (cw, ch) = self.cell_size();
+        let cells = crate::core::mods::env::width(line) as i32 + 2;
+        let (_, y) = self.origin(row, 0);
+        let right = (self.pane.x + self.pane.w) as i32 - cw;
+        let (x, w) = ((right - cells * cw).max(self.pane.x as i32), cells * cw);
+        self.fill_px((x, y, w, ch), p.hover);
+        self.fill_px((x, y, self.thick.max(1) * 2, ch), p.accent);
+        self.draw_text(font, (x + cw, y), line, p.foreground);
+    }
+}
