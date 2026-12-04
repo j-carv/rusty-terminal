@@ -131,8 +131,8 @@ working branch, but is not here.
 | OSC 9 and OSC 777 (notifications) | ready | A notice when a long command finishes while the window is unfocused |
 | Kitty keyboard protocol | ready | Per-screen flag stack, as in the kitty protocol |
 | Keyboard: AltGr, IME, function keys, numpad | validate | IME via imm32, loaded dynamically. 134 end-to-end key cases under Wine (`scripts/demo/check-keys.sh`) |
-| win32-input-mode (`?9001`) | not on this branch | In progress in `wip/win32-input-mode` |
-| Images: kitty graphics protocol and sixel | not on this branch | In progress in `wip/terminal-images-v2` |
+| win32-input-mode (`?9001`) | validate | Combined keys and PSReadLine get the whole key event |
+| Images: kitty graphics protocol and sixel | validate | `[graphics] enabled` (on by default) and `memory_mb` (32 by default) |
 
 ### Window and interface
 
@@ -148,7 +148,10 @@ working branch, but is not here.
 | Clickable links | ready | `Ctrl+click` on URLs and on `path:line:col`, with a configurable editor |
 | Window icons | ready | `[window] icon = "rusted"` (default) or `"forged"` |
 | Configuration hot reload | ready | Directory monitoring (`FindFirstChangeNotification`), no polling. An invalid config keeps the previous one |
-| Quake mode, window opacity, command palette | not implemented | On the list of QoL ideas, not in the code |
+| Command palette | ready | `Ctrl+Shift+P`: tabs, profiles, detected shells, WSL, SSH hosts and every action |
+| Quake mode | validate | Global key (`toggle_quake`, no key by default) with configurable height, width and screen |
+| Command suggestions | validate | With the Rusty prompt: the rest of the command dimmed and up to 10 commands already used |
+| Drag and drop, window opacity | not implemented | Drag and drop is approved (`IDropTarget`) but not in the code yet |
 
 ### Shell and tools
 
@@ -462,14 +465,12 @@ is in [PROGRESS.md](PROGRESS.md); known blockers are in [BLOCKED.md](BLOCKED.md)
 | M13 | Unix commands (`rusty-utils`) | done; the PowerShell installation scripts have not been run |
 | M14 | prompt and integration | prompt ready; PowerShell integration not yet run |
 
-**In progress on other branches** (not on this branch):
+**Mods in Luau:** phase 1 is in the code (engine, events, `rusty.action`, `rusty.pane.send_text`, `rusty.notify`,
+`rusty.store`). Phase 2b (palette, status bar, timers, regex and the mods' `[setting.*]` settings) does not exist
+yet; the examples in `docs/mods-examples/` were written for it and, apart from `hello`, do not run today
+(see [docs/MODDING.en.md](docs/MODDING.en.md), section 9.1).
 
-- `wip/win32-input-mode`: `?9001` mode for PSReadLine and combined keys. The green gate and validation are
-  still missing.
-- `wip/terminal-images-v2`: images in the terminal (kitty graphics protocol and sixel) and a high-resolution
-  logo in `rusty-config`.
-- `wip/luau-mods`: mods in Luau. Phase 1 (engine and API) is in progress and unverified; hooking it into the
-  window comes later.
+Work happens on the `develop` branch; `main` only receives what is ready.
 
 **Main next step:** run the [real Windows validation checklist](docs/WINDOWS-CHECKLIST.md) (items `W-x.y`),
 which covers `verify.ps1`, `bench.ps1`, the installer, keyboard, IME, DPI, and the tools vim, less, fzf,

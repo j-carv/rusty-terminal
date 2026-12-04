@@ -55,8 +55,8 @@ entra no `SHA256SUMS.txt`.
   código de produto).
 - Remove os arquivos, o item "Open in Rusty", o atalho do Menu Iniciar, a entrada do PATH e a chave `HKCU\Software\Rusty`.
   A pasta `%LOCALAPPDATA%\Programs\Rusty` some se ficar vazia.
-- **Não remove** os dados do usuário: `%LOCALAPPDATA%\Rusty` (configuração, `z.txt`, `prompt.ini`, temas, dados dos mods)
-  e `%APPDATA%\Rusty\mods`. É igual ao `uninstall.ps1`.
+- **Não remove** os dados do usuário: `%APPDATA%\Rusty` (a configuração, `rusty.conf`, e os mods, em `mods\`) e
+  `%LOCALAPPDATA%\Rusty` (`z.txt`, `prompt.ini`, temas do prompt, dados e log dos mods). É igual ao `uninstall.ps1`.
 
 ### Escolher o que instalar (features)
 
@@ -267,7 +267,7 @@ Menu Iniciar e da Área de Trabalho, as entradas do PATH, o bloco `rusty-prompt`
 (`bin\`, `rusty-unix.ps1`), `bin\rusty-prompt.exe`, `shell\`, `rterm.exe`, `rusty-config.exe`, `rusty-luau.dll`, `rusty_mods.dll`, `rusty_ui.dll` e `uninstall.ps1`
 da pasta de instalação (a pasta só se ficar vazia). Roda sem erro se nada estiver instalado. `-InstallDir` precisa ser repetido
 se foi usado na instalação (exceto ao rodar a cópia instalada). Os dados do usuário em `%LOCALAPPDATA%\Rusty` (`z.txt`,
-`prompt.ini`, `themes`, configuração, dados dos mods) e os mods em `%APPDATA%\Rusty\mods` nunca são tocados.
+`prompt.ini`, `themes`, dados dos mods) e em `%APPDATA%\Rusty` (a configuração, `rusty.conf`, e os mods, em `mods\`) nunca são tocados.
 
 ## Alternativa com arquivos `.reg`
 

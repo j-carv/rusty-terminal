@@ -48,7 +48,6 @@ WORK = os.path.join(ROOT, "target", "msi-check")
 EXCLUDED = {
     "scripts/install.ps1": "o MSI substitui o instalador .ps1 (docs/INSTALL.md, 'Convivencia com o install.ps1')",
     "scripts/uninstall.ps1": "o desinstalador do MSI e 'Aplicativos' ou msiexec /x",
-    "LICENSE": "a licenca (MIT) vai no zip e no repositorio; o MSI nao a instala",
 }
 # Destino de cada arquivo do pacote, relativo a pasta de instalacao. Espelha scripts/install.ps1: rusty-prompt.exe
 # vai para bin\, rusty-unix.ps1 para a raiz. Os demais ficam no mesmo caminho do zip (docs\, shell\, mods-template).
@@ -67,6 +66,7 @@ INSTALL_PATH = {
 # configuracao). Todas tem de ir no MSI, na feature Main (ver docs/INSTALL.md, "Escolher o que instalar").
 REQUIRED_DLLS = ["rusty-luau.dll", "rusty_mods.dll", "rusty_ui.dll"]
 REQUIRED_DOCS = [
+    "LICENSE", "docs/LICENSE-luau.txt", "docs/LICENSE-lua.txt",
     "docs/INSTALL.md", "docs/MODDING.md", "docs/MODDING.en.md", "docs/MODS.md", "docs/WINDOWS-CHECKLIST.md",
     "docs/mods-template/hello/init.luau", "docs/mods-template/hello/mod.ini",
 ]
@@ -143,8 +143,6 @@ def staged_tree():
         for dirpath, _, names in os.walk(os.path.join(ROOT, sub)):
             for n in names:
                 files.add(os.path.relpath(os.path.join(dirpath, n), ROOT).replace(os.sep, "/"))
-    if os.path.exists(os.path.join(ROOT, "LICENSE")):
-        files.add("LICENSE")
     return sorted(files)
 
 
@@ -361,8 +359,7 @@ def static_checks(root, text):
     check("wxs: toda Source esta no layout do pacote", not missing, str(missing[:5]))
     not_in = [t for t in tree if t not in refs and t not in EXCLUDED and not t.startswith("docs/mods-examples/")]
     check("pacote: todo arquivo do pacote entra no MSI, ou esta em EXCLUDED", not not_in, str(not_in[:5]))
-    check("EXCLUDED: cada entrada existe no pacote ou e a licenca ausente",
-          all(e in tree or e == "LICENSE" for e in EXCLUDED))
+    check("EXCLUDED: cada entrada existe no pacote", all(e in tree for e in EXCLUDED))
     check("docs: INSTALL, MODDING (pt e en), MODS, WINDOWS-CHECKLIST e o exemplo hello estao no MSI",
           all(d in refs for d in REQUIRED_DOCS), str([d for d in REQUIRED_DOCS if d not in refs]))
 
@@ -439,7 +436,7 @@ def dynamic_checks(root, text):
         return
     shutil.rmtree(WORK, ignore_errors=True)
     stage = os.path.join(WORK, "stage")
-    rels = [r for r in staged_tree() if not r.startswith("scripts/") and r != "LICENSE" and not r.startswith("docs/mods-examples/")]
+    rels = [r for r in staged_tree() if not r.startswith("scripts/") and not r.startswith("docs/mods-examples/")]
     for rel in rels:
         path = os.path.join(stage, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)

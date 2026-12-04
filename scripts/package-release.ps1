@@ -114,7 +114,10 @@ $files = @(
     @("$root\docs\WINDOWS-CHECKLIST.md", 'docs\WINDOWS-CHECKLIST.md'),
     @("$root\docs\MODS.md", 'docs\MODS.md'),
     @("$root\docs\MODDING.md", 'docs\MODDING.md'),
-    @("$root\docs\MODDING.en.md", 'docs\MODDING.en.md')
+    @("$root\docs\MODDING.en.md", 'docs\MODDING.en.md'),
+    @("$root\LICENSE", 'LICENSE'),
+    @("$root\vendor\luau\LICENSE.txt", 'docs\LICENSE-luau.txt'),
+    @("$root\vendor\luau\lua_LICENSE.txt", 'docs\LICENSE-lua.txt')
 )
 foreach ($pair in $files) {
     if (-not (Test-Path -LiteralPath $pair[0] -PathType Leaf)) { Fail "falta $($pair[0])" }
@@ -122,11 +125,6 @@ foreach ($pair in $files) {
 }
 Copy-Item -LiteralPath "$root\docs\mods-examples" -Destination "$Pkg\docs\mods-examples" -Recurse
 Copy-Item -LiteralPath "$root\docs\mods-template" -Destination "$Pkg\docs\mods-template" -Recurse
-if (Test-Path -LiteralPath "$root\LICENSE" -PathType Leaf) {
-    Copy-Item -LiteralPath "$root\LICENSE" -Destination "$Pkg\LICENSE"
-} else {
-    Write-Host 'package-release: AVISO: sem LICENSE no repositorio; o pacote sai sem licenca (ver README, Licenca)'
-}
 
 $date = $when.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
 $info = @("Rusty $Version", "commit: $commit", "data: $date", "alvo: $Win (MinGW-w64)")

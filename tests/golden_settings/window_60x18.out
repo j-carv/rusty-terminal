@@ -9,9 +9,9 @@ cursor 17,59 pending-wrap
       Padding                   ━●──────────────  8 px
       Icon                      ‹ Rusted iron ›
       Settings                  ‹ Panel in the window ›
-      Drop-down height          ━━━━━━●─────────  50 %
-      Drop-down width           ━━━━━━━━━━━━━━━●  100 %
-      Drop-down screen          ‹ Main screen ›
+      Quake height              ━━━━━━●─────────  50 %
+      Quake width               ━━━━━━━━━━━━━━━●  100 %
+      Quake screen              ‹ Main screen ›
       Inline images                ●   On
       Image memory              ━━●─────────────  32 MB
       Header logo                Auto   Image   Text
@@ -121,8 +121,8 @@ r7 c55-58 fg=#0f1115 bg=#0f1115
 r7 c59 fg=#16181d bg=#16181d
 r8 c0 fg=#16181d bg=#16181d
 r8 c1-5 fg=#0f1115 bg=#0f1115
-r8 c6-21 fg=#d7dae0 bg=#0f1115
-r8 c22-31 fg=#0f1115 bg=#0f1115
+r8 c6-17 fg=#d7dae0 bg=#0f1115
+r8 c18-31 fg=#0f1115 bg=#0f1115
 r8 c32-37 fg=#e8743b bg=#0f1115
 r8 c38 fg=#e8743b bg=#0f1115 bold
 r8 c39-47 fg=#3b3f46 bg=#0f1115
@@ -132,8 +132,8 @@ r8 c54-58 fg=#0f1115 bg=#0f1115
 r8 c59 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
 r9 c1-5 fg=#0f1115 bg=#0f1115
-r9 c6-20 fg=#d7dae0 bg=#0f1115
-r9 c21-31 fg=#0f1115 bg=#0f1115
+r9 c6-16 fg=#d7dae0 bg=#0f1115
+r9 c17-31 fg=#0f1115 bg=#0f1115
 r9 c32-46 fg=#e8743b bg=#0f1115
 r9 c47 fg=#e8743b bg=#0f1115 bold
 r9 c48-49 fg=#0f1115 bg=#0f1115
@@ -142,8 +142,8 @@ r9 c55-58 fg=#0f1115 bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
 r10 c1-5 fg=#0f1115 bg=#0f1115
-r10 c6-21 fg=#d7dae0 bg=#0f1115
-r10 c22-31 fg=#0f1115 bg=#0f1115
+r10 c6-17 fg=#d7dae0 bg=#0f1115
+r10 c18-31 fg=#0f1115 bg=#0f1115
 r10 c32-46 fg=#d7dae0 bg=#0f1115
 r10 c47-58 fg=#0f1115 bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d

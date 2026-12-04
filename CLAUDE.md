@@ -8,6 +8,7 @@ Emulador de terminal para Windows em Rust. O plano completo está em PLAN.md.
   - **Única exceção aprovada pelo usuário (2026-11-03): `IDropTarget` do OLE para arrastar e soltar com indicador ao vivo.**
     Escrita à mão (vtable `#[repr(C)]`, sem crates) em `src/sys/ole.rs` + `src/platform/dnd.rs`, só `OleInitialize`/`RegisterDragDrop`/`RevokeDragDrop`/`ReleaseStgMedium`
     e a leitura de `CF_HDROP`; carregada de forma dinâmica (`ole32.dll` via `GetProcAddress`) e só inicializada quando `[window] drag_drop = true` (padrão). Qualquer outro uso de COM continua proibido.
+    **Ainda não implementado:** em 2026-12-04 não há `src/sys/ole.rs`, `src/platform/dnd.rs` nem a chave `drag_drop` no código.
 - Bindings Win32 escritos à mão em src/sys/. Todo unsafe fica em src/sys/ ou src/platform/, com comentário // SAFETY:.
 - O núcleo (src/core/) não chama Win32 e não usa unsafe.
 - Nunca enfraqueça, pule ou apague um teste para fazer o verify passar.
