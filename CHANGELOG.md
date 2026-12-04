@@ -30,6 +30,10 @@ cada entrada fica na seção do release que a publica.
   numa aba (por exemplo, o número de erros); `rusty.ui.tab.clear` tira. As marcas somem com a aba.
 - **Mods: aviso na tela.** `rusty.notify` agora mostra um toast de uma linha no canto do painel por alguns segundos,
   além de piscar a barra de tarefas com a janela em segundo plano.
+- **Mods: leitura de arquivos.** Com a permissão `fs_read`, `rusty.fs.read`, `rusty.fs.kind` e `rusty.fs.find_up`
+  leem arquivos da pasta do mod e da pasta de projeto de cada painel aberto (a pasta do painel e as de cima até a que
+  tem `.git`); fora de um projeto, só os arquivos direto na pasta do painel, sem subpastas. Nada fora disso. Só leitura. O exemplo `git-branch` (branch do git na barra de status) passa a
+  funcionar.
 - **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
   faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
   quando o arquivo é salvo, sem reiniciar.

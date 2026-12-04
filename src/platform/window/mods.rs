@@ -82,6 +82,8 @@ pub(super) struct ModsState {
     pub(super) palette: Vec<PaletteEntry>,
     /// The segments the mods put in the status bar (`rusty.ui.status.segment`).
     pub(super) status: Vec<Segment>,
+    /// The folder of the mods (each mod is in a folder of its name), for `rusty.fs`.
+    pub(super) mods_dir: std::path::PathBuf,
     /// What the command palette last listed of `palette`: the mod and callback of each row.
     offered: Vec<(String, u32)>,
     /// `TIMER_MODS` is set.
@@ -126,6 +128,7 @@ impl ModsState {
             binds: Vec::new(),
             palette: Vec::new(),
             status: Vec::new(),
+            mods_dir: mods_dir.clone(),
             offered: Vec::new(),
             timer: false,
             queue: VecDeque::new(),

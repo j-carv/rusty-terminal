@@ -8,6 +8,7 @@ pub mod actions;
 pub mod color;
 pub mod env;
 pub mod events;
+pub mod fs;
 pub mod limits;
 pub mod manifest;
 pub mod settings;

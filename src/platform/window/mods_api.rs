@@ -129,6 +129,9 @@ impl State {
             "status.remove" => self.api_status_remove(who, args),
             "tab.decorate" => self.api_tab_decorate(who, args),
             "tab.clear" => self.api_tab_clear(who, args),
+            "fs.read" => self.api_fs_read(who, args),
+            "fs.kind" => self.api_fs_kind(who, args),
+            "fs.find_up" => self.api_fs_find_up(who, args),
             _ => Err("not part of this version of the mod API".into()),
         };
         match &answer {

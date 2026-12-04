@@ -134,7 +134,7 @@ const API: [(&str, u32); 35] = [
 /// The functions the window answers (`platform/window/mods_api.rs`): the name after `rusty.`,
 /// which is also the name the window gets, and the permission the call needs. The arguments
 /// go as the mod gave them; the window checks them.
-const WINDOW_API: [(&str, Option<Permission>); 20] = [
+const WINDOW_API: [(&str, Option<Permission>); 23] = [
     ("tab.open", Some(Permission::Spawn)),
     ("tab.close", None),
     ("tab.focus", None),
@@ -155,6 +155,9 @@ const WINDOW_API: [(&str, Option<Permission>); 20] = [
     ("clipboard.set", Some(Permission::Clipboard)),
     ("open_url", None),
     ("search.open", None),
+    ("fs.read", Some(Permission::FsRead)),
+    ("fs.kind", Some(Permission::FsRead)),
+    ("fs.find_up", Some(Permission::FsRead)),
 ];
 
 /// Every function of the API, as `rusty.` paths (the tests and `rusty.api.has` read it).

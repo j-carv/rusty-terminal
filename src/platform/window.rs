@@ -59,6 +59,7 @@
 
 mod clip;
 mod frame;
+mod fs_api;
 mod idmap;
 mod links;
 mod modal;

@@ -53,7 +53,7 @@ especificação, que pedem confirmação. Cada uma aparece também no ponto do t
 
 | # | Decisão | Motivo |
 | --- | --- | --- |
-| D1 | **`fs_read` lê também as pastas de projeto** dos painéis abertos: o cwd de cada painel e os ancestrais até o primeiro diretório com `.git`. Sem `.git`, só o próprio cwd. Além da pasta do mod. | O pedido pede o exemplo "git-branch" lendo `.git/HEAD`, que está fora da pasta do mod. Com escopo só na pasta do mod, o exemplo não existe. **Precisa de confirmação.** |
+| D1 | **`fs_read` lê também as pastas de projeto** dos painéis abertos: o cwd de cada painel e os ancestrais até o primeiro diretório com `.git`. Sem `.git`, só o próprio cwd. Além da pasta do mod. | O pedido pede o exemplo "git-branch" lendo `.git/HEAD`, que está fora da pasta do mod. Com escopo só na pasta do mod, o exemplo não existe. **Confirmado pelo usuário em 2026-12-04.** |
 | D2 | **`rusty.pane.send_text` exige `spawn`.** | Texto digitado num shell executa comandos. Tratar como "executar" é o sentido mais honesto da permissão. |
 | D3 | **`rusty.open_url` só funciona a partir de um gesto do usuário** (item de paleta, item de menu, tecla, clique, ação de overlay). De timer, de evento ou de `spawn` é recusado. | Sem isso, um mod poderia abrir páginas sem o usuário ver. |
 | D4 | **As configurações do mod são declaradas no `mod.ini`** (`[setting.<chave>]`), não no código Lua. | O `rusty-config` precisa desenhar a tela de configurações sem rodar Lua. O código declara só o uso. |
@@ -406,6 +406,9 @@ nomes e dizem isso no topo do `init.luau`.
 | `rusty.ui.status.remove(id)` | boolean | `false` se o mod não tem esse segmento. |
 | `rusty.ui.tab.decorate(aba, { color?, icon?, badge? })` | boolean | Marca uma aba: `color` (nome do tema ou `#rrggbb`) vira uma faixa na borda de baixo; `icon` (até 2 células) aparece antes do título; `badge` (até 4 células) depois dele. Uma decoração por aba por mod (a nova substitui); com mais de um mod, vale a última. `false` se a aba não existe. |
 | `rusty.ui.tab.clear(aba)` | boolean | Tira a decoração deste mod; `false` se não havia. |
+| `rusty.fs.read(caminho)` | texto | Exige `fs_read`. Até 256 KB (maior: erro `file too large`); bytes que não são UTF-8 viram U+FFFD. Caminho relativo parte da pasta do painel focado. Fora do escopo (D1, 9.6): erro `outside the allowed folders`. Não existe: erro. |
+| `rusty.fs.kind(caminho)` | `"file"`, `"dir"` ou nil | Exige `fs_read`. nil quando não existe ou está fora do escopo. |
+| `rusty.fs.find_up(nome, de?)` | caminho ou nil | Exige `fs_read`. Procura `nome` (só nome, sem `\\`, `/`, `:` ou `..`) em `de` (padrão: pasta do painel focado) e nos ancestrais até a pasta com `.git`; sem `.git`, só em `de`. Até 32 níveis. `de` fora do escopo: erro. |
 | `rusty.ui.palette.remove(id)` | boolean | `false` se o item não existe. |
 | `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
 | `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
@@ -484,7 +487,8 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
 - **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
   testes em `tests/mods_window.rs` leem essas linhas.
 - **Barra de status.** Aparece sob os painéis só enquanto algum mod tem segmento; o corpo da janela encolhe a altura de uma linha de texto. Cada lado cresce da sua borda, na ordem de inclusão; o que não cabe não é mostrado. Um segmento cuja função de clique falha é removido.
-- **Ainda falta.** Overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
+- **Arquivos.** O escopo de `fs_read` é calculado a cada chamada: a pasta do mod e a pasta de projeto de cada painel aberto naquele momento (ou só os arquivos direto na pasta do painel, fora de um projeto; ver 9.6). O caminho é canonicalizado (links e junções resolvidos) antes do teste, então um link não leva para fora.
+- **Ainda falta.** Overlays, `rusty.spawn`, temas, destaques,
   `output_line` (não é disparado), fusão de `resize`, e as opções de `rusty.notify` (`title`, `level`, `pane`).
 
 ### 9.1 Convenções
@@ -627,13 +631,15 @@ rusty.env(name: string) -> string?
 
 ### 9.6 Arquivos, caminhos e `require`
 
-> **Nesta fase:** só `require`, que já funciona (ver 9.0). O resto desta seção é fase 2.
+> **Registrado** (9.0), com uma diferença: as falhas de `rusty.fs.read` são erros Lua (use `pcall`), não `nil, motivo`.
 
 Permissão `fs_read`. Escopo (decisão D1):
 
 - a pasta do mod (`rusty.mod.dir`), e
-- para cada painel aberto: o cwd dele e os ancestrais até o primeiro diretório que contém `.git` (inclusive). Sem `.git`,
-  só o cwd.
+- para cada painel aberto: a pasta do projeto dele, isto é, o cwd e os ancestrais até o primeiro diretório que contém
+  `.git` (inclusive), com tudo o que está abaixo dela. Sem `.git`, só os arquivos que estão direto no cwd, sem as
+  subpastas: um shell parado na pasta do usuário não abre a pasta do usuário inteira. Um projeto cuja raiz é a raiz de
+  um disco ou a própria pasta do usuário (um repositório de dotfiles, por exemplo) conta como sem `.git`.
 
 O host canonicaliza o caminho (resolve `..`, prefixos `\\?\` e junções/links simbólicos) **antes** de testar o escopo.
 Fora do escopo: `nil, "outside the allowed folders"`.
@@ -1030,7 +1036,7 @@ Cada pasta em [`docs/mods-examples/`](mods-examples/) tem `mod.ini` e `init.luau
 
 | Exemplo | O que mostra | Permissões | APIs principais |
 | --- | --- | --- | --- |
-| [`git-branch`](mods-examples/git-branch/) | Segmento com a branch do git da aba focada (lê `.git/HEAD`). Duas configurações. | `fs_read` | `fs.find_up`, `fs.kind`, `fs.read`, `pane.info`, `ui.status.segment` (já existe), eventos de foco e de cwd |
+| [`git-branch`](mods-examples/git-branch/) | Segmento com a branch do git da aba focada (lê `.git/HEAD`). Duas configurações. | `fs_read` | `fs.find_up`, `fs.kind`, `fs.read`, `pane.info`, `ui.status.segment`, eventos de foco e de cwd |
 | [`clock`](mods-examples/clock/) | Relógio na barra de status com timer explícito. Duas configurações. | nenhuma | `time.now`, `time.format`, `timer.every`, `config_reloaded` |
 | [`copy-last-output`](mods-examples/copy-last-output/) | Item de paleta que copia a última saída sem linhas vazias nas bordas. | `clipboard` | `ui.palette.add`, `pane.last_output`, `clipboard.set`, `notify` |
 | [`auto-tab-title`](mods-examples/auto-tab-title/) | Título da aba: nome do programa enquanto roda, nome da pasta quando ocioso. | nenhuma | `pane.process_name`, `tab.set_title`, `timer.after`, `str.truncate`, `path.basename` |
@@ -1063,7 +1069,7 @@ Itens que dependem de decisão ou de trabalho fora deste documento.
   `[mods.<nome>]`, e o `tests/settings_sync.rs` precisa ser ajustado para não reclamar delas.
 - **P5. Processo em primeiro plano.** `rusty.pane.process_name` precisa de captura de processos (Toolhelp32) com
   bindings escritos à mão em `src/sys/`. É uma API nova do Win32, com `// SAFETY:`.
-- **P6. Escopo de `fs_read` (decisão D1).** Confirmar que as pastas de projeto dos painéis entram no escopo, como descrito.
+- **P6. Escopo de `fs_read` (decisão D1).** Resolvido: confirmado pelo usuário em 2026-12-04 e implementado (9.6).
 - **P7. Leitura do texto dos painéis.** Decidido: exige a permissão `pane_text` (núcleo: `Permission::PaneText`,
   `EventKind::missing`). Confirmar.
 - **P8. Abrir URL sem gesto (decisão D3).** Confirmar a restrição.

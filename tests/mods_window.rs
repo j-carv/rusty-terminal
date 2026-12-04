@@ -545,3 +545,72 @@ fn a_notification_shows_a_toast_and_its_timer_goes_with_it() {
         "the toast timer stayed; stderr: {stderr}"
     );
 }
+
+#[test]
+fn a_mod_reads_files_of_the_project_of_a_pane_and_nothing_outside() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("fs");
+    // A project with `.git`, the pane in a folder below it, and a file outside every scope.
+    let repo = sb.root.join("repo");
+    let deep = repo.join("src").join("deep");
+    fs::create_dir_all(repo.join(".git")).expect("repo");
+    fs::create_dir_all(&deep).expect("deep");
+    fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    fs::write(sb.root.join("secret.txt"), "no").expect("secret");
+    let secret = sb.root.join("secret.txt");
+    let init = format!(
+        r#"
+rusty.keys.bind("f9", function()
+    local git = rusty.fs.find_up(".git")
+    rusty.log("found " .. tostring(git ~= nil))
+    rusty.log("kind " .. tostring(rusty.fs.kind(git)))
+    rusty.log("head " .. rusty.fs.read(rusty.path.join(git, "HEAD")))
+    rusty.log("own " .. tostring(#rusty.fs.read(rusty.path.join(rusty.mod.info().dir, "mod.ini")) > 0))
+    local ok, why = pcall(rusty.fs.read, [[{}]])
+    rusty.log("secret " .. tostring(ok) .. " " .. tostring(why))
+    rusty.log("secret kind " .. tostring(rusty.fs.kind([[{}]])))
+    rusty.log("up " .. tostring(pcall(rusty.fs.find_up, "..")))
+end)
+"#,
+        secret.display(),
+        secret.display()
+    );
+    sb.write_mod("reader", "permissions = fs_read\n", &init);
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("reader");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    let cwd = format!("\x1b]9;9;{}\x07", deep.display());
+    feed_active_tab(hwnd, cwd.as_bytes());
+    std::thread::sleep(Duration::from_millis(300));
+    const VK_F9: usize = 0x78;
+    // SAFETY: valid window handle; plain key messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, VK_F9, 0);
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, VK_F9, 0);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "found true",
+        "kind dir",
+        "head ref: refs/heads/main",
+        "own true",
+        "secret false",
+        "outside the allowed folders",
+        "secret kind nil",
+        "up false",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+}

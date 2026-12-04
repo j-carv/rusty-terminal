@@ -874,3 +874,26 @@ end)\n";
         assert!(log.contains(line), "missing `{line}` in:\n{log}");
     }
 }
+
+#[test]
+fn reading_files_needs_the_fs_read_permission() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("nofs");
+    let init = "rusty.on('tab_opened', function()
+  rusty.log('read ' .. tostring(pcall(rusty.fs.read, 'C:\\\\x.txt')))
+end)\n";
+    folder.write("nofs", "", init);
+    let mut host = folder.host();
+    host.enable(&["nofs"]);
+    let mut asked: Vec<String> = Vec::new();
+    let mut ask = |_who: &str, name: &str, _args: &[Value]| {
+        asked.push(name.to_string());
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    assert!(asked.is_empty(), "the window was asked: {asked:?}");
+    let log = folder.log_text();
+    assert!(log.contains("read false"), "{log}");
+}
