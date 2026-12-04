@@ -12,7 +12,7 @@ Zero crates. Win32 e GDI escritos à mão. Sem GPU, sem COM, sem webview, sem ru
 [![Windows](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078d4)](#instalação)
 [![Dependências](https://img.shields.io/badge/depend%C3%AAncias-0%20crates-2ea043)](#por-que-rusty)
 [![Binário](https://img.shields.io/badge/bin%C3%A1rio-%3C%201%20MB-8957e5)](#métricas)
-[![Licença](https://img.shields.io/badge/licen%C3%A7a-pendente-lightgrey)](#licença)
+[![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](#licença)
 
 Identidade: ferro enferrujado e ferro forjado incandescente. Fundo grafite (`#16181D`) com acento
 laranja-ferrugem (`#E8743B`), no tema padrão **Rusty Dark**.
@@ -302,7 +302,7 @@ Para conferir o download, compare a soma com `SHA256SUMS.txt`: `sha256sum -c SHA
 `Get-FileHash -Algorithm SHA256 <arquivo>` no PowerShell.
 
 **Pré-release:** a versão `0.1.0-alpha.1` está marcada como pré-release. O build foi validado sob Wine 9; a validação em
-Windows real ainda está pendente (veja o [roteiro](docs/WINDOWS-CHECKLIST.md)). Não há licença ainda (veja
+Windows real ainda está pendente (veja o [roteiro](docs/WINDOWS-CHECKLIST.md)). A licença é a MIT (veja
 [Licença](#licença)). Tags com `-alpha`, `-beta` ou `-rc` saem como pré-release. O histórico de mudanças está em
 [CHANGELOG.md](CHANGELOG.md) e o processo de publicação em [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -508,8 +508,8 @@ Não afrouxe limites de RAM, não apague testes e não suba o limite de `scripts
 
 ## Licença
 
-**Pendente.** O repositório ainda não tem um arquivo `LICENSE`, e nenhuma licença foi escolhida. Até que
-isso seja feito, nenhuma permissão de uso, cópia ou redistribuição é concedida.
+[MIT](LICENSE). O Luau vendorizado em `vendor/luau/` tem a licença dele (MIT, `vendor/luau/LICENSE.txt` e
+`lua_LICENSE.txt`), e os dados Unicode em `data/` seguem a licença do Unicode.
 
 ## Agradecimentos
 

@@ -48,7 +48,7 @@ WORK = os.path.join(ROOT, "target", "msi-check")
 EXCLUDED = {
     "scripts/install.ps1": "o MSI substitui o instalador .ps1 (docs/INSTALL.md, 'Convivencia com o install.ps1')",
     "scripts/uninstall.ps1": "o desinstalador do MSI e 'Aplicativos' ou msiexec /x",
-    "LICENSE": "o repositorio ainda nao tem licenca; quando tiver, entra no .wxs",
+    "LICENSE": "a licenca (MIT) vai no zip e no repositorio; o MSI nao a instala",
 }
 # Destino de cada arquivo do pacote, relativo a pasta de instalacao. Espelha scripts/install.ps1: rusty-prompt.exe
 # vai para bin\, rusty-unix.ps1 para a raiz. Os demais ficam no mesmo caminho do zip (docs\, shell\, mods-template).
