@@ -1908,6 +1908,8 @@ fn paste_big(rounds: usize) -> (Vec<Duration>, usize, usize) {
     let mut spec = Spec::new(LONG);
     spec.feed = true;
     spec.input_log = true;
+    // The paste itself is what is measured here: no question first (`shell_ui.rs` has it).
+    spec.config = "[clipboard]\nsafe_paste = false\n".into();
     let mut rig = Rig::start(spec);
     // 5 MiB of lines, as copied from a log file.
     let line = "pasted line with some text, numbers 0123456789 and \u{e9}\u{4e2d}\r\n";

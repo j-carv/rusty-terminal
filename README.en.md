@@ -171,6 +171,7 @@ working branch, but is not here.
 | Crash log | validate | The panic hook writes `%LOCALAPPDATA%\Rusty\crash.log` and shows a dialog with the path |
 | Back-pressure on ConPTY output | ready | Queue capped at 1 MiB; the UI keeps responding during an output flood |
 | Paste without freezing | ready | Writing to the child process and reading the clipboard run on separate threads |
+| Safe paste | ready | Several lines: shows the text and asks (`Enter` pastes, `Esc` cancels). One line: waits for your `Enter`. `[clipboard] safe_paste` |
 | Stress tests | ready | 28 core tests and 14 window tests, with fixed seeds (`scripts/stress.sh` runs the full sizes) |
 | No timers with the window idle and unfocused | ready | Measured under Wine: no `WM_TIMER` over 10 s idle |
 

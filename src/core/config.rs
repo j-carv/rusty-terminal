@@ -327,6 +327,9 @@ pub struct Clipboard {
     pub smart_ctrl_c: bool,
     /// `Ctrl+V` pastes instead of reaching the program.
     pub ctrl_v_paste: bool,
+    /// Asks before pasting several lines and drops the line end after the last one
+    /// (`core::paste`).
+    pub safe_paste: bool,
     /// A program may set the clipboard with OSC 52.
     pub osc52_write: bool,
     /// A program may read the clipboard with OSC 52 (off by default: any program that can
@@ -685,6 +688,7 @@ impl Default for Config {
             clipboard: Clipboard {
                 smart_ctrl_c: true,
                 ctrl_v_paste: true,
+                safe_paste: true,
                 osc52_write: true,
                 osc52_read: false,
                 osc52_max_bytes: 1_000_000,
@@ -1501,6 +1505,7 @@ fn clipboard_key(clipboard: &mut Clipboard, key: &str, v: &Value) -> Result<(), 
     match key {
         "smart_ctrl_c" => clipboard.smart_ctrl_c = want_bool(v)?,
         "ctrl_v_paste" => clipboard.ctrl_v_paste = want_bool(v)?,
+        "safe_paste" => clipboard.safe_paste = want_bool(v)?,
         "osc52_write" => clipboard.osc52_write = want_bool(v)?,
         "osc52_read" => clipboard.osc52_read = want_bool(v)?,
         "osc52_max_bytes" => clipboard.osc52_max_bytes = want_int(v, 1, 16_777_216)?,

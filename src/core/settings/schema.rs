@@ -595,6 +595,16 @@ pub static SETTINGS: &[Setting] = &[
     ),
     setting(
         "clipboard",
+        "safe_paste",
+        Kind::Bool,
+        "true",
+        "Safe paste",
+        "Asks before pasting several lines; one line waits for Enter.",
+        Category::Clipboard,
+        Apply::Live,
+    ),
+    setting(
+        "clipboard",
         "osc52_write",
         Kind::Bool,
         "true",

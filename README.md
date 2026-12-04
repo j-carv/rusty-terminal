@@ -171,6 +171,7 @@ branch de trabalho, mas não está aqui.
 | Log de falhas | validar | Hook de pânico grava `%LOCALAPPDATA%\Rusty\crash.log` e mostra uma caixa com o caminho |
 | Contrapressão na saída do ConPTY | pronto | Fila limitada a 1 MiB; a UI continua respondendo durante uma enxurrada de saída |
 | Colar sem travar | pronto | A escrita no processo filho e a leitura do clipboard rodam em threads separadas |
+| Colagem segura | pronto | Várias linhas: mostra o texto e pergunta (`Enter` cola, `Esc` desiste). Uma linha: espera o seu `Enter`. `[clipboard] safe_paste` |
 | Testes de estresse | pronto | 28 testes de núcleo e 14 de janela, com sementes fixas (`scripts/stress.sh` roda os tamanhos cheios) |
 | Sem timers com a janela ociosa e sem foco | pronto | Medido sob Wine: nenhum `WM_TIMER` em 10 s ociosa |
 
