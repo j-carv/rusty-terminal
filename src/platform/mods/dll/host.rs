@@ -71,6 +71,8 @@ const PALETTE_ADD: u32 = 30;
 const PALETTE_REMOVE: u32 = 31;
 const STATUS_SEGMENT: u32 = 32;
 const STATUS_REMOVE: u32 = 33;
+const TAB_DECORATE: u32 = 34;
+const TAB_CLEAR: u32 = 35;
 
 /// The most timers, key bindings and palette entries one mod may hold.
 const TIMERS_MAX: usize = 64;
@@ -91,7 +93,7 @@ const PRINT: u32 = 0xFFFF_FFF1;
 const WARN: u32 = 0xFFFF_FFF2;
 
 /// The API a mod sees, as dotted paths and their ids. Every path is a function.
-const API: [(&str, u32); 33] = [
+const API: [(&str, u32); 35] = [
     ("rusty.on", ON),
     ("rusty.off", OFF),
     ("rusty.log", LOG),
@@ -125,6 +127,8 @@ const API: [(&str, u32); 33] = [
     ("rusty.ui.palette.remove", PALETTE_REMOVE),
     ("rusty.ui.status.segment", STATUS_SEGMENT),
     ("rusty.ui.status.remove", STATUS_REMOVE),
+    ("rusty.ui.tab.decorate", TAB_DECORATE),
+    ("rusty.ui.tab.clear", TAB_CLEAR),
 ];
 
 /// The functions the window answers (`platform/window/mods_api.rs`): the name after `rusty.`,
@@ -1109,6 +1113,8 @@ impl Host {
             PALETTE_REMOVE => palette_remove(ctx, &args)?,
             STATUS_SEGMENT => status_segment(ctx, &args)?,
             STATUS_REMOVE => status_remove(ctx, &args)?,
+            TAB_DECORATE => tab_decorate(ctx, &args)?,
+            TAB_CLEAR => tab_clear(ctx, &args)?,
             REQUIRE => require(ctx, &args)?,
             PRINT => {
                 ctx.log("info", &joined(&args));
@@ -1499,6 +1505,44 @@ fn status_segment(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
         add_callback(ctx, handle, What::Status(segment.clone()));
     }
     Ok(Value::Bool(true))
+}
+
+/// `rusty.ui.tab.decorate(tab, { color?, icon?, badge? })`: false when the tab does not exist.
+fn tab_decorate(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #2 to 'rusty.ui.tab.decorate' ({what})");
+    let Some(Value::Number(tab)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.ui.tab.decorate' (tab number expected)".into());
+    };
+    let opts = args.get(1);
+    let color = match field(opts, "color") {
+        None | Some(Value::Nil) => Value::Nil,
+        Some(Value::Str(name)) if ModColor::parse(name).is_some() => Value::Str(name.clone()),
+        _ => return Err(bad("`color` must be a theme name or #rrggbb")),
+    };
+    let short = |key: &str, max: usize| match field(opts, key) {
+        None | Some(Value::Nil) => Ok(Value::Nil),
+        Some(Value::Str(text)) if env::width(text) <= max && !text.contains(['\n', '\r']) => {
+            Ok(Value::Str(text.clone()))
+        }
+        _ => Err(bad(&format!(
+            "`{key}` must be one line of at most {max} cells"
+        ))),
+    };
+    let icon = short("icon", status::ICON_CELLS_MAX)?;
+    let badge = short("badge", status::BADGE_CELLS_MAX)?;
+    ask(
+        ctx,
+        "tab.decorate",
+        vec![Value::Number(*tab), color, icon, badge],
+    )
+}
+
+/// `rusty.ui.tab.clear(tab)`: takes this mod's decoration off the tab.
+fn tab_clear(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let Some(Value::Number(tab)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.ui.tab.clear' (tab number expected)".into());
+    };
+    ask(ctx, "tab.clear", vec![Value::Number(*tab)])
 }
 
 /// `rusty.ui.status.remove(id)`: false when this mod has no such segment.

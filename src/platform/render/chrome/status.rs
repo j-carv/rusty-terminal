@@ -5,7 +5,7 @@ use super::Renderer;
 use crate::core::chrome::footer_rect;
 use crate::core::config::Rgb;
 use crate::core::mods::color::ModColor;
-use crate::core::mods::status::Placed;
+use crate::core::mods::status::{Placed, TabDecor};
 
 /// What the bar shows of one segment.
 pub struct StatusText<'a> {
@@ -14,6 +14,11 @@ pub struct StatusText<'a> {
 }
 
 impl Renderer {
+    /// The decorations for the next strip painting.
+    pub fn set_tab_decor(&mut self, decor: Vec<Option<TabDecor>>) {
+        self.tab_decor = decor;
+    }
+
     /// The status bar's rectangle `(x, y, w, h)` in client pixels (empty while it is hidden).
     pub fn footer(&self) -> (i32, i32, i32, i32) {
         let (w, h) = (self.width.max(0) as u32, self.height.max(0) as u32);
@@ -28,7 +33,7 @@ impl Renderer {
     }
 
     /// The colour a mod's colour name stands for in the current theme.
-    fn mod_color(&self, color: Option<ModColor>) -> Rgb {
+    pub(super) fn mod_color(&self, color: Option<ModColor>) -> Rgb {
         let p = self.palette;
         match color {
             None | Some(ModColor::Muted) => p.muted,

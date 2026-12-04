@@ -834,3 +834,43 @@ end)\n";
     };
     assert!(!host.invoke_with("bar", id as u32, &mut agree));
 }
+
+#[test]
+fn tab_decorations_are_checked_and_asked_of_the_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("decor");
+    let init = "rusty.on('tab_opened', function()
+  rusty.ui.tab.decorate(7, { color = '#ff8800', icon = '!', badge = '12' })
+  rusty.log('color ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { color = 'pink' })))
+  rusty.log('icon ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { icon = 'abc' })))
+  rusty.log('badge ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { badge = '12345' })))
+  rusty.log('tab ' .. tostring(pcall(rusty.ui.tab.decorate, 'x', {})))
+  rusty.ui.tab.clear(7)
+end)\n";
+    folder.write("decor", "", init);
+    let mut host = folder.host();
+    host.enable(&["decor"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let names: Vec<&str> = asked.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["tab.decorate", "tab.clear"], "{asked:?}");
+    assert_eq!(
+        asked[0].1,
+        [
+            Value::Number(7.0),
+            Value::Str("#ff8800".into()),
+            Value::Str("!".into()),
+            Value::Str("12".into())
+        ]
+    );
+    let log = folder.log_text();
+    for line in ["color false", "icon false", "badge false", "tab false"] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+}

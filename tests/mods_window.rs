@@ -471,3 +471,44 @@ rusty.ui.status.segment({ id = "ping", text = "ping", on_click = function() rust
         "mods.log: {log}; stderr: {stderr}"
     );
 }
+
+#[test]
+fn a_mod_decorates_and_clears_a_tab() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("decor");
+    sb.write_mod(
+        "marks",
+        "",
+        r#"
+local tab = rusty.tab.focused()
+rusty.log("decorated " .. tostring(rusty.ui.tab.decorate(tab, { color = "warning", icon = "!", badge = "3" })))
+rusty.log("missing " .. tostring(rusty.ui.tab.decorate(9999, { badge = "1" })))
+rusty.log("cleared " .. tostring(rusty.ui.tab.clear(tab)))
+rusty.log("cleared again " .. tostring(rusty.ui.tab.clear(tab)))
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("marks");
+    let child = start(&sb, &config, 4000, &[]);
+    let _hwnd = wait_for_window(&child);
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "decorated true",
+        "missing false",
+        "cleared true",
+        "cleared again false",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+}

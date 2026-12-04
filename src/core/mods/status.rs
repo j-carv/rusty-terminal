@@ -12,6 +12,19 @@ pub const TOOLTIP_MAX: usize = 200;
 /// Empty cells between two segments of a side, and before the first one.
 pub const GAP: usize = 2;
 
+/// The widest icon and badge a mod may put on a tab, in cells.
+pub const ICON_CELLS_MAX: usize = 2;
+pub const BADGE_CELLS_MAX: usize = 4;
+
+/// What a mod put on a tab (`rusty.ui.tab.decorate`): a colour band along its bottom edge, a
+/// short icon before the title and a short badge after it. Empty text is none.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TabDecor {
+    pub color: Option<ModColor>,
+    pub icon: String,
+    pub badge: String,
+}
+
 /// One segment of the bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {

@@ -189,6 +189,7 @@ impl State {
     /// `[mods] enabled`). The old host goes first, so its `shutdown` runs before the new `startup`.
     pub(super) fn mods_restart(&mut self) {
         self.mods = None;
+        self.tab_decor_clear_all();
         self.mods_start();
         self.status_sync();
     }

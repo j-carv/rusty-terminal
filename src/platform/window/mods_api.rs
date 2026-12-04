@@ -127,6 +127,8 @@ impl State {
             "palette.remove" => self.api_palette_remove(who, args),
             "status.segment" => self.api_status_segment(who, args),
             "status.remove" => self.api_status_remove(who, args),
+            "tab.decorate" => self.api_tab_decorate(who, args),
+            "tab.clear" => self.api_tab_clear(who, args),
             _ => Err("not part of this version of the mod API".into()),
         };
         match &answer {

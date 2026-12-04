@@ -3,8 +3,9 @@
 //! is `core::mods::status`; the painting is `render/chrome/status.rs`.
 
 use super::{Outcome, State};
+use crate::core::mods::color::ModColor;
 use crate::core::mods::env;
-use crate::core::mods::status::{self, Placed, Segment};
+use crate::core::mods::status::{self, Placed, Segment, TabDecor};
 use crate::core::mods::value::Value;
 use crate::platform::render::StatusText;
 use crate::sys::user32 as u32api;
@@ -157,6 +158,60 @@ impl State {
         }
         self.status_sync();
         Ok(Value::Bool(true))
+    }
+
+    /// `[tab, color|nil, icon|nil, badge|nil]`: mod `who` decorates a tab (false: no such tab).
+    pub(super) fn api_tab_decorate(&mut self, who: &str, args: &[Value]) -> Answer {
+        let [Value::Number(tab), color, icon, badge] = args else {
+            return Err("malformed question".into());
+        };
+        let text = |v: &Value| match v {
+            Value::Str(s) => s.clone(),
+            _ => String::new(),
+        };
+        let decor = TabDecor {
+            color: match color {
+                Value::Str(name) => ModColor::parse(name),
+                _ => None,
+            },
+            icon: text(icon),
+            badge: text(badge),
+        };
+        let Some(info) = self.tab_info_by_id(*tab as u32) else {
+            return Ok(Value::Bool(false));
+        };
+        info.decor.retain(|(w, _)| w != who);
+        info.decor.push((who.to_string(), decor));
+        self.invalidate_strip();
+        Ok(Value::Bool(true))
+    }
+
+    /// `[tab]`: takes the decoration of mod `who` off a tab.
+    pub(super) fn api_tab_clear(&mut self, who: &str, args: &[Value]) -> Answer {
+        let [Value::Number(tab)] = args else {
+            return Err("malformed question".into());
+        };
+        let Some(info) = self.tab_info_by_id(*tab as u32) else {
+            return Ok(Value::Bool(false));
+        };
+        let before = info.decor.len();
+        info.decor.retain(|(w, _)| w != who);
+        let found = info.decor.len() != before;
+        self.invalidate_strip();
+        Ok(Value::Bool(found))
+    }
+
+    fn tab_info_by_id(&mut self, id: u32) -> Option<&mut super::tabs::TabInfo> {
+        let index = self.tabs.tabs().iter().position(|t| t.id() == id)?;
+        let key = self.key_at(index)?;
+        self.info.get_mut(&key)
+    }
+
+    /// Every decoration goes (the mods restart).
+    pub(super) fn tab_decor_clear_all(&mut self) {
+        for info in self.info.values_mut() {
+            info.decor.clear();
+        }
     }
 
     /// `[id]`: removes that segment of mod `who`; whether it was there.

@@ -276,6 +276,8 @@ pub struct Renderer {
     metrics: ChromeMetrics,
     /// The status bar is shown: `metrics.footer_h` is its height (see [`Renderer::set_footer`]).
     footer_on: bool,
+    /// What the mods put on each tab, indexed like the strip's tabs.
+    tab_decor: Vec<Option<crate::core::mods::status::TabDecor>>,
     /// Colours of the title strip, caption buttons and scrollbar.
     palette: Palette,
     ui: chrome::UiFonts,
@@ -370,6 +372,7 @@ impl Renderer {
             padding_cfg: config.window.padding,
             metrics: ChromeMetrics::default(),
             footer_on: false,
+            tab_decor: Vec::new(),
             palette: crate::platform::theme::chrome_palette(&config.colors),
             ui: chrome::UiFonts::default(),
             fonts: [null_mut(); 4],

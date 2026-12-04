@@ -404,6 +404,8 @@ nomes e dizem isso no topo do `init.luau`.
 | `rusty.ui.palette.add({ id, title, run })` | boolean | Item na paleta de comandos (`Ctrl+Shift+P`), mostrado como "mod: título". Mesmo `id` substitui. Título até 80 caracteres; até 64 itens por mod. `run` roda como gesto. |
 | `rusty.ui.status.segment({ id, text, color?, align?, tooltip?, on_click? })` | boolean | Segmento na barra de status (faixa no rodapé, só existe com ao menos um). `text` uma linha de até 64 células; `color` é um nome do tema ou `#rrggbb`; `align` `"left"` (padrão) ou `"right"`; até 16 por mod. Mesmo `id` substitui e mantém a posição. `on_click` roda como gesto. `tooltip` é aceito e ignorado. |
 | `rusty.ui.status.remove(id)` | boolean | `false` se o mod não tem esse segmento. |
+| `rusty.ui.tab.decorate(aba, { color?, icon?, badge? })` | boolean | Marca uma aba: `color` (nome do tema ou `#rrggbb`) vira uma faixa na borda de baixo; `icon` (até 2 células) aparece antes do título; `badge` (até 4 células) depois dele. Uma decoração por aba por mod (a nova substitui); com mais de um mod, vale a última. `false` se a aba não existe. |
+| `rusty.ui.tab.clear(aba)` | boolean | Tira a decoração deste mod; `false` se não havia. |
 | `rusty.ui.palette.remove(id)` | boolean | `false` se o item não existe. |
 | `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
 | `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
@@ -480,7 +482,7 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
 - **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
   testes em `tests/mods_window.rs` leem essas linhas.
 - **Barra de status.** Aparece sob os painéis só enquanto algum mod tem segmento; o corpo da janela encolhe a altura de uma linha de texto. Cada lado cresce da sua borda, na ordem de inclusão; o que não cabe não é mostrado. Um segmento cuja função de clique falha é removido.
-- **Ainda falta.** Decoração de abas, overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
+- **Ainda falta.** Overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
   `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
 
 ### 9.1 Convenções

@@ -319,6 +319,7 @@ impl State {
             maximized: self.chrome.maximized,
             drag,
         };
+        self.renderer.set_tab_decor(self.tab_decorations());
         self.renderer.paint_strip(&view);
         self.chrome.strip_dirty = false;
     }
