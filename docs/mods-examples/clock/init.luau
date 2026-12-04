@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.timer.every, rusty.ui.status.segment are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.ui.status.segment is not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Clock segment on the right of the status bar.
 -- The timer is the only timer of this mod. It exists only while the mod is enabled,
@@ -21,7 +21,7 @@ end
 
 local function start()
     if timer then
-        timer:cancel()
+        rusty.timer.cancel(timer)
     end
     tick()
     local interval = if rusty.settings.get("show_seconds") then 1000 else 5000
@@ -41,7 +41,7 @@ end)
 
 rusty.on("shutdown", function()
     if timer then
-        timer:cancel()
+        rusty.timer.cancel(timer)
         timer = nil
     end
 end)

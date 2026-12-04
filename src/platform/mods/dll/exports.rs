@@ -42,6 +42,14 @@ pub const OP_STATE: u32 = 5;
 /// `OP_SETTINGS`: input is a list of `[mod, key, text]`, the `[mods.<name>]` values of the
 /// config; reply is `[mask]`. Sent before `OP_ENABLE` and again when the config changes.
 pub const OP_SETTINGS: u32 = 6;
+/// `OP_INVOKE`: input is `[mod, id]`, a callback the mod gave to a key or a palette entry;
+/// reply is `[mask, ran]`.
+pub const OP_INVOKE: u32 = 7;
+/// `OP_TIMERS`: no input; reply is `[mask, wait | nil, background wait | nil]`, the ms until
+/// the next timer of all and of those that run with the window not in front.
+pub const OP_TIMERS: u32 = 8;
+/// `OP_TICK`: input is `[focused]`; runs the timers that are due. Reply is `[mask]`.
+pub const OP_TICK: u32 = 9;
 
 /// One open host and the reply of its last call.
 pub struct Session {
@@ -170,6 +178,25 @@ impl Session {
             }
             OP_SETTINGS => {
                 self.host.set_settings(settings_from(input)?);
+                Vec::new()
+            }
+            OP_INVOKE => {
+                let Ok(Value::List(fields)) = value::decode(input) else {
+                    return None;
+                };
+                let [Value::Str(who), Value::Number(id)] = fields.as_slice() else {
+                    return None;
+                };
+                vec![Value::Bool(self.host.invoke_callback(who, *id as u32))]
+            }
+            OP_TIMERS => {
+                let (all, background) = self.host.timers();
+                let wait = |w: Option<u64>| w.map_or(Value::Nil, |ms| Value::Number(ms as f64));
+                vec![wait(all), wait(background)]
+            }
+            OP_TICK => {
+                let focused = matches!(value::decode(input), Ok(Value::List(f)) if f.first() == Some(&Value::Bool(true)));
+                self.host.tick(focused);
                 Vec::new()
             }
             OP_STATE => {

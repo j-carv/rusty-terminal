@@ -47,11 +47,12 @@ pub const ACTIONS: &[&str] = &[
 pub const GROUP_TAB: &str = "tab";
 pub const GROUP_PROFILE: &str = "profile";
 pub const GROUP_ACTION: &str = "action";
+pub const GROUP_MOD: &str = "mod";
 
 /// One row of the palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    /// [`GROUP_TAB`], [`GROUP_PROFILE`] or [`GROUP_ACTION`].
+    /// [`GROUP_TAB`], [`GROUP_PROFILE`], [`GROUP_MOD`] or [`GROUP_ACTION`].
     pub group: &'static str,
     /// A tab's title, a profile's name or an action's `[keys]` name.
     pub text: String,
@@ -62,12 +63,14 @@ pub struct Row {
 }
 
 /// The rows for a place with these tabs (their titles; `active` is the one in front), the
-/// profiles of the "+" menu and the `extras` found besides them (shells, `ssh` hosts). The
-/// other tabs come first, then what can be opened, then the actions.
+/// profiles of the "+" menu and the `extras` found besides them (shells, `ssh` hosts), and the
+/// entries the `mods` added ("mod: title"). The other tabs come first, then what can be
+/// opened, then the mods' entries, then the actions.
 pub fn rows(
     tabs: &[String],
     active: usize,
     (profiles, extras): (&[String], &[String]),
+    mods: &[String],
     keys: &KeyMap,
 ) -> Vec<Row> {
     let mut out = Vec::new();
@@ -103,6 +106,14 @@ pub fn rows(
         key: String::new(),
         command: Command::EditProfiles,
     });
+    for (i, text) in mods.iter().enumerate() {
+        out.push(Row {
+            group: GROUP_MOD,
+            text: text.clone(),
+            key: String::new(),
+            command: Command::Mod(i),
+        });
+    }
     for name in ACTIONS {
         if let Ok(action) = parse_action(name) {
             out.push(Row {
@@ -183,6 +194,7 @@ mod tests {
             &names(&["a", "b", "c"]),
             1,
             (&names(&["pwsh"]), &names(&["ssh vps"])),
+            &[],
             &keys,
         );
         let head: Vec<(&str, &str)> = list[..6].iter().map(|r| (r.group, &r.text[..])).collect();
@@ -206,9 +218,22 @@ mod tests {
     }
 
     #[test]
+    fn the_entries_of_the_mods_come_before_the_actions() {
+        let keys = Config::default().keys;
+        let mods = names(&["clock: Toggle seconds", "notes: New note"]);
+        let list = rows(&[], 0, (&[], &[]), &mods, &keys);
+        let at = list.iter().position(|r| r.group == GROUP_MOD).unwrap();
+        assert_eq!(list[at].text, "clock: Toggle seconds");
+        assert_eq!(list[at].command, Command::Mod(0));
+        assert_eq!(list[at + 1].command, Command::Mod(1));
+        assert_eq!(list[at + 2].group, GROUP_ACTION);
+        assert_eq!(list.len(), 1 + 2 + ACTIONS.len());
+    }
+
+    #[test]
     fn a_row_carries_the_key_bound_to_it() {
         let keys = Config::default().keys;
-        let list = rows(&[], 0, (&[], &[]), &keys);
+        let list = rows(&[], 0, (&[], &[]), &[], &keys);
         let key = |name: &str| list.iter().find(|r| r.text == name).unwrap().key.clone();
         assert_eq!(key("copy"), "Ctrl+Shift+C");
         assert_eq!(key("close_tab"), "", "not bound by default");
@@ -217,7 +242,7 @@ mod tests {
     #[test]
     fn the_text_goes_and_comes_back_with_tabs_and_line_ends_made_spaces() {
         let keys = Config::default().keys;
-        let list = rows(&names(&["x", "odd\ttitle\n"]), 0, (&[], &[]), &keys);
+        let list = rows(&names(&["x", "odd\ttitle\n"]), 0, (&[], &[]), &[], &keys);
         let (light, back) = decode(&encode(&list, true));
         assert!(light);
         assert_eq!(back.len(), list.len());

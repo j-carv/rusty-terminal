@@ -33,6 +33,8 @@ pub enum Command {
     Launch(usize),
     /// Open the settings on the page that creates and edits profiles.
     EditProfiles,
+    /// Run the entry at this place among the ones the mods added to the command palette.
+    Mod(usize),
 }
 
 /// One line of a menu.

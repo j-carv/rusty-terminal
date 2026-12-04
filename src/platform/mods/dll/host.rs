@@ -60,6 +60,24 @@ const STR_WIDTH: u32 = 21;
 const STR_TRUNCATE: u32 = 22;
 const SETTINGS_GET: u32 = 23;
 const API_HAS: u32 = 24;
+const TIMER_AFTER: u32 = 25;
+const TIMER_EVERY: u32 = 26;
+const TIMER_CANCEL: u32 = 27;
+const KEYS_BIND: u32 = 28;
+const KEYS_UNBIND: u32 = 29;
+const PALETTE_ADD: u32 = 30;
+const PALETTE_REMOVE: u32 = 31;
+
+/// The most timers, key bindings and palette entries one mod may hold.
+const TIMERS_MAX: usize = 64;
+const KEYS_MAX: usize = 32;
+const PALETTE_MAX: usize = 64;
+/// The shortest period of `rusty.timer.every` and the longest wait of either timer, in ms.
+const TIMER_EVERY_MIN: f64 = 250.0;
+const TIMER_MAX: f64 = 86_400_000.0;
+/// The most characters of a palette entry's title, and bytes of its id.
+const PALETTE_TITLE_MAX: usize = 80;
+const PALETTE_ID_MAX: usize = 64;
 /// The first id of [`WINDOW_API`]; entry `n` of it has id `WINDOW + n`.
 const WINDOW: u32 = 100;
 
@@ -69,7 +87,7 @@ const PRINT: u32 = 0xFFFF_FFF1;
 const WARN: u32 = 0xFFFF_FFF2;
 
 /// The API a mod sees, as dotted paths and their ids. Every path is a function.
-const API: [(&str, u32); 24] = [
+const API: [(&str, u32); 31] = [
     ("rusty.on", ON),
     ("rusty.off", OFF),
     ("rusty.log", LOG),
@@ -94,6 +112,13 @@ const API: [(&str, u32); 24] = [
     ("rusty.str.truncate", STR_TRUNCATE),
     ("rusty.settings.get", SETTINGS_GET),
     ("rusty.api.has", API_HAS),
+    ("rusty.timer.after", TIMER_AFTER),
+    ("rusty.timer.every", TIMER_EVERY),
+    ("rusty.timer.cancel", TIMER_CANCEL),
+    ("rusty.keys.bind", KEYS_BIND),
+    ("rusty.keys.unbind", KEYS_UNBIND),
+    ("rusty.ui.palette.add", PALETTE_ADD),
+    ("rusty.ui.palette.remove", PALETTE_REMOVE),
 ];
 
 /// The functions the window answers (`platform/window/mods_api.rs`): the name after `rusty.`,
@@ -259,6 +284,31 @@ struct Ctx {
     exe: ExeLink,
     /// The settings the mod declared, each with its current value.
     settings: Vec<(Setting, Value)>,
+    /// The functions the mod gave to a timer, a key or a palette entry.
+    callbacks: Vec<Callback>,
+    next_callback: u32,
+}
+
+/// A function of the mod that runs when its timer is due, its key is pressed or its palette
+/// entry is picked.
+struct Callback {
+    id: u32,
+    handle: u32,
+    what: What,
+}
+
+enum What {
+    /// Due at `due` (ms on the mod's clock); `every` is the period of a repeating one;
+    /// `background` keeps it running while the window is not in front.
+    Timer {
+        due: u64,
+        every: Option<u64>,
+        background: bool,
+    },
+    /// A key binding, by the chord as the mod wrote it.
+    Key(String),
+    /// A palette entry, by its id.
+    Palette(String),
 }
 
 /// One `rusty.on` subscription.
@@ -517,6 +567,8 @@ impl Host {
             reply: Vec::new(),
             exe: Rc::clone(&self.exe),
             settings,
+            callbacks: Vec::new(),
+            next_callback: 0,
         }));
         let user = Rc::as_ptr(&ctx).cast_mut().cast::<c_void>();
         let memory = manifest.memory_mb as usize * MB;
@@ -774,6 +826,128 @@ impl Host {
         self.mods[index].state = State::Disabled("closed".into());
     }
 
+    /// Runs callback `id` of mod `who` (a key binding or a palette entry). False when the mod
+    /// does not run or has no such callback.
+    pub fn invoke_callback(&mut self, who: &str, id: u32) -> bool {
+        let Some(index) = self.mods.iter().position(|m| m.name == who) else {
+            return false;
+        };
+        if !self.is_active(index) {
+            return false;
+        }
+        let handle = self.mods[index].runtime.as_ref().and_then(|runtime| {
+            let ctx = runtime.ctx.borrow();
+            let found = ctx.callbacks.iter().find(|c| c.id == id);
+            found
+                .filter(|c| !matches!(c.what, What::Timer { .. }))
+                .map(|c| c.handle)
+        });
+        let Some(handle) = handle else {
+            return false;
+        };
+        self.invoke(index, handle, &no_args());
+        true
+    }
+
+    /// How long until the next timer is due, in ms: of all the timers, and of those that run
+    /// in the background. `None` when there is none.
+    pub fn timers(&self) -> (Option<u64>, Option<u64>) {
+        let (mut all, mut background) = (None::<u64>, None::<u64>);
+        let earlier =
+            |slot: &mut Option<u64>, wait: u64| *slot = Some(slot.map_or(wait, |w| w.min(wait)));
+        for index in 0..self.mods.len() {
+            let Some(runtime) = self.mods[index]
+                .runtime
+                .as_ref()
+                .filter(|_| self.is_active(index))
+            else {
+                continue;
+            };
+            let ctx = runtime.ctx.borrow();
+            let now = ctx.now();
+            for callback in &ctx.callbacks {
+                if let What::Timer {
+                    due,
+                    background: bg,
+                    ..
+                } = callback.what
+                {
+                    let wait = due.saturating_sub(now);
+                    earlier(&mut all, wait);
+                    if bg {
+                        earlier(&mut background, wait);
+                    }
+                }
+            }
+        }
+        (all, background)
+    }
+
+    /// Runs the timers that are due. With the window not in front (`focused` false) only the
+    /// background ones run; the others wait and run once when it is back.
+    pub fn tick(&mut self, focused: bool) {
+        for index in 0..self.mods.len() {
+            for (id, handle) in self.due_timers(index, focused) {
+                if !self.is_active(index) {
+                    break;
+                }
+                if self.timer_fired(index, id) {
+                    self.invoke(index, handle, &no_args());
+                }
+            }
+        }
+    }
+
+    /// The (id, handle) of the timers of mod `index` that are due now.
+    fn due_timers(&self, index: usize, focused: bool) -> Vec<(u32, u32)> {
+        let Some(runtime) = self.mods[index]
+            .runtime
+            .as_ref()
+            .filter(|_| self.is_active(index))
+        else {
+            return Vec::new();
+        };
+        let ctx = runtime.ctx.borrow();
+        let now = ctx.now();
+        let due = |c: &&Callback| match c.what {
+            What::Timer {
+                due, background, ..
+            } => due <= now && (focused || background),
+            _ => false,
+        };
+        ctx.callbacks
+            .iter()
+            .filter(due)
+            .map(|c| (c.id, c.handle))
+            .collect()
+    }
+
+    /// Timer `id` of mod `index` is about to run: a repeating one gets its next time (from now:
+    /// a timer that waited does not catch up), a single one is forgotten. False when an earlier
+    /// timer of this round cancelled it.
+    fn timer_fired(&mut self, index: usize, id: u32) -> bool {
+        let Some(runtime) = self.mods[index].runtime.as_ref() else {
+            return false;
+        };
+        let mut ctx = runtime.ctx.borrow_mut();
+        let now = ctx.now();
+        let Some(at) = ctx.callbacks.iter().position(|c| c.id == id) else {
+            return false;
+        };
+        match &mut ctx.callbacks[at].what {
+            What::Timer {
+                due,
+                every: Some(period),
+                ..
+            } => *due = now + *period,
+            _ => {
+                let gone = ctx.callbacks.remove(at);
+                release_unused(&mut ctx, gone.handle);
+            }
+        }
+        true
+    }
+
     /// Host function dispatch: runs the call, and turns the answer into the encoded reply.
     fn serve(ctx: &mut Ctx, id: u32, input: &[u8]) -> Result<Vec<u8>, String> {
         let args = value::decode_args(input).map_err(|problem| format!("bad call: {problem}"))?;
@@ -918,6 +1092,13 @@ impl Host {
                 }
                 ask(ctx, name, args)?
             }
+            TIMER_AFTER => timer(ctx, &args, false)?,
+            TIMER_EVERY => timer(ctx, &args, true)?,
+            TIMER_CANCEL => timer_cancel(ctx, &args)?,
+            KEYS_BIND => keys_bind(ctx, &args)?,
+            KEYS_UNBIND => keys_unbind(ctx, &args)?,
+            PALETTE_ADD => palette_add(ctx, &args)?,
+            PALETTE_REMOVE => palette_remove(ctx, &args)?,
             REQUIRE => require(ctx, &args)?,
             PRINT => {
                 ctx.log("info", &joined(&args));
@@ -1074,15 +1255,187 @@ fn off(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
         return Ok(Value::Bool(false));
     };
     let removed = ctx.handlers.remove(at);
-    // The same function may still be subscribed to another event: then the handle stays.
-    if !ctx
-        .handlers
-        .iter()
-        .any(|handler| handler.handle == removed.handle)
-    {
-        ctx.released.push(removed.handle);
-    }
+    release_unused(ctx, removed.handle);
     Ok(Value::Bool(true))
+}
+
+/// Lets go of `handle` once the call returns, unless the same function is still subscribed to
+/// an event or held by a timer, a key or a palette entry.
+fn release_unused(ctx: &mut Ctx, handle: u32) {
+    let subscribed = ctx.handlers.iter().any(|h| h.handle == handle);
+    let held = ctx.callbacks.iter().any(|c| c.handle == handle);
+    if !subscribed && !held {
+        ctx.released.push(handle);
+    }
+}
+
+/// The encoded empty argument list, for a callback that takes nothing.
+fn no_args() -> Vec<u8> {
+    value::encode_args(&[]).unwrap_or_default()
+}
+
+fn function_arg(args: &[Value], at: usize, func: &str) -> Result<u32, String> {
+    match args.get(at) {
+        Some(Value::Function(handle)) => Ok(*handle),
+        _ => Err(format!(
+            "bad argument #{} to '{func}' (function expected)",
+            at + 1
+        )),
+    }
+}
+
+/// Field `key` of table `table` (`None` when the table is nil, empty or lacks it).
+fn field<'a>(table: Option<&'a Value>, key: &str) -> Option<&'a Value> {
+    match table {
+        Some(Value::Map(pairs)) => pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+        _ => None,
+    }
+}
+
+/// Keeps `handle` as a new callback and returns its id.
+fn add_callback(ctx: &mut Ctx, handle: u32, what: What) -> u32 {
+    ctx.next_callback += 1;
+    let id = ctx.next_callback;
+    ctx.callbacks.push(Callback { id, handle, what });
+    id
+}
+
+/// Forgets the callbacks `gone` picks, letting go of their functions.
+fn drop_callbacks(ctx: &mut Ctx, gone: impl Fn(&Callback) -> bool) -> bool {
+    let mut handles = Vec::new();
+    ctx.callbacks.retain(|callback| {
+        let keep = !gone(callback);
+        if !keep {
+            handles.push(callback.handle);
+        }
+        keep
+    });
+    for handle in &handles {
+        release_unused(ctx, *handle);
+    }
+    !handles.is_empty()
+}
+
+/// `rusty.timer.after(ms, fn, opts?)` and `rusty.timer.every(ms, fn, opts?)`: the timer's id.
+fn timer(ctx: &mut Ctx, args: &[Value], every: bool) -> Result<Value, String> {
+    let func = if every {
+        "rusty.timer.every"
+    } else {
+        "rusty.timer.after"
+    };
+    let least = if every { TIMER_EVERY_MIN } else { 0.0 };
+    let ms = match args.first() {
+        Some(Value::Number(n)) if *n >= least && *n <= TIMER_MAX => *n as u64,
+        _ => {
+            return Err(format!(
+                "bad argument #1 to '{func}' (milliseconds from {least} to {TIMER_MAX} expected)"
+            ))
+        }
+    };
+    let handle = function_arg(args, 1, func)?;
+    let background = matches!(field(args.get(2), "background"), Some(Value::Bool(true)));
+    let timers = ctx
+        .callbacks
+        .iter()
+        .filter(|c| matches!(c.what, What::Timer { .. }));
+    if timers.count() >= TIMERS_MAX {
+        return Err(format!("too many timers (at most {TIMERS_MAX})"));
+    }
+    let what = What::Timer {
+        due: ctx.now() + ms,
+        every: every.then_some(ms),
+        background,
+    };
+    Ok(Value::Number(f64::from(add_callback(ctx, handle, what))))
+}
+
+/// `rusty.timer.cancel(id)`: false when there is no such timer (any more).
+fn timer_cancel(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let Some(Value::Number(id)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.timer.cancel' (timer number expected)".into());
+    };
+    let gone = |c: &Callback| matches!(c.what, What::Timer { .. }) && f64::from(c.id) == *id;
+    Ok(Value::Bool(drop_callbacks(ctx, gone)))
+}
+
+/// `rusty.keys.bind(chord, fn)`: the window checks the chord and refuses one that `[keys]` or
+/// another mod has.
+fn keys_bind(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let chord = text_arg(args, 0, "rusty.keys.bind")?.to_string();
+    let handle = function_arg(args, 1, "rusty.keys.bind")?;
+    let keys = ctx
+        .callbacks
+        .iter()
+        .filter(|c| matches!(c.what, What::Key(_)));
+    if keys.count() >= KEYS_MAX {
+        return Err(format!("too many key bindings (at most {KEYS_MAX})"));
+    }
+    let id = ctx.next_callback + 1;
+    let asked = vec![Value::Str(chord.clone()), Value::Number(f64::from(id))];
+    // The window answers with the id this mod had on the same key, when it had one.
+    if let Value::Number(old) = ask(ctx, "keys.bind", asked)? {
+        drop_callbacks(ctx, |c| f64::from(c.id) == old);
+    }
+    add_callback(ctx, handle, What::Key(chord));
+    Ok(Value::Bool(true))
+}
+
+/// `rusty.keys.unbind(chord)`: false when this mod has no binding on that key.
+fn keys_unbind(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let chord = text_arg(args, 0, "rusty.keys.unbind")?.to_string();
+    match ask(ctx, "keys.unbind", vec![Value::Str(chord)])? {
+        Value::Number(id) => Ok(Value::Bool(drop_callbacks(ctx, |c| f64::from(c.id) == id))),
+        _ => Ok(Value::Bool(false)),
+    }
+}
+
+/// `rusty.ui.palette.add({ id, title, keywords?, run })`: an entry of the command palette.
+fn palette_add(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #1 to 'rusty.ui.palette.add' ({what})");
+    let opts = args.first();
+    let (Some(Value::Str(entry)), Some(Value::Str(title))) =
+        (field(opts, "id"), field(opts, "title"))
+    else {
+        return Err(bad("a table with `id`, `title` and `run` expected"));
+    };
+    let Some(Value::Function(handle)) = field(opts, "run") else {
+        return Err(bad("`run` must be a function"));
+    };
+    if entry.is_empty() || entry.len() > PALETTE_ID_MAX {
+        return Err(bad("`id` must have 1 to 64 bytes"));
+    }
+    if title.trim().is_empty() || title.chars().count() > PALETTE_TITLE_MAX {
+        return Err(bad("`title` must have 1 to 80 characters"));
+    }
+    let same = |c: &Callback| matches!(&c.what, What::Palette(id) if id == entry);
+    let entries = ctx
+        .callbacks
+        .iter()
+        .filter(|c| matches!(c.what, What::Palette(_)));
+    if !ctx.callbacks.iter().any(same) && entries.count() >= PALETTE_MAX {
+        return Err(format!("too many palette entries (at most {PALETTE_MAX})"));
+    }
+    let id = ctx.next_callback + 1;
+    let asked = vec![
+        Value::Str(entry.clone()),
+        Value::Str(title.clone()),
+        Value::Number(f64::from(id)),
+    ];
+    ask(ctx, "palette.add", asked)?;
+    drop_callbacks(ctx, same);
+    add_callback(ctx, *handle, What::Palette(entry.clone()));
+    Ok(Value::Bool(true))
+}
+
+/// `rusty.ui.palette.remove(id)`: false when this mod has no such entry.
+fn palette_remove(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let entry = text_arg(args, 0, "rusty.ui.palette.remove")?.to_string();
+    let same = |c: &Callback| matches!(&c.what, What::Palette(id) if *id == entry);
+    if !ctx.callbacks.iter().any(same) {
+        return Ok(Value::Bool(false));
+    }
+    ask(ctx, "palette.remove", vec![Value::Str(entry.clone())])?;
+    Ok(Value::Bool(drop_callbacks(ctx, same)))
 }
 
 fn store_set(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {

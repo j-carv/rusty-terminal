@@ -37,6 +37,21 @@ use std::path::Path;
 /// asking for more would otherwise keep the window busy for good).
 const ROUND_MAX: usize = 256;
 
+/// A key a mod bound: the chord, the mod, and the callback to run.
+pub(super) struct Bind {
+    pub chord: KeyChord,
+    pub who: String,
+    pub callback: u32,
+}
+
+/// An entry a mod added to the command palette.
+pub(super) struct PaletteEntry {
+    pub who: String,
+    pub id: String,
+    pub title: String,
+    pub callback: u32,
+}
+
 /// Something to carry out, in the order the mods made it.
 enum Job {
     /// A request, and whether a key press led to it (only a key press may open a link).
@@ -57,8 +72,17 @@ pub(super) struct ModsState {
     mask: u64,
     /// Events raised while a call into the mods ran.
     backlog: Vec<Event>,
-    /// The call that runs started from a key press (the gesture `rusty.open_url` needs).
+    /// The call that runs started from something the user did: a key press, a key a mod bound
+    /// or a palette entry (the gesture `rusty.open_url` needs).
     pub(super) gesture: bool,
+    /// The keys the mods bound (`rusty.keys.bind`).
+    pub(super) binds: Vec<Bind>,
+    /// The entries the mods added to the command palette (`rusty.ui.palette.add`).
+    pub(super) palette: Vec<PaletteEntry>,
+    /// What the command palette last listed of `palette`: the mod and callback of each row.
+    offered: Vec<(String, u32)>,
+    /// `TIMER_MODS` is set.
+    timer: bool,
     queue: VecDeque<Job>,
     /// A round is running: events raised by its requests add to the queue instead of nesting.
     draining: bool,
@@ -96,6 +120,10 @@ impl ModsState {
             mask: 0,
             backlog: Vec::new(),
             gesture: false,
+            binds: Vec::new(),
+            palette: Vec::new(),
+            offered: Vec::new(),
+            timer: false,
             queue: VecDeque::new(),
             draining: false,
             log,
@@ -225,7 +253,94 @@ impl State {
         for event in std::mem::take(&mut mods.backlog) {
             self.mods_dispatch(event, false);
         }
+        self.mods_arm_timer();
         Some(result)
+    }
+
+    /// Sets `TIMER_MODS` for the next timer a mod has, or stops it when there is none. With the
+    /// window not in front only the timers marked `background` count: the others wait, and
+    /// run once when the window is back.
+    pub(super) fn mods_arm_timer(&mut self) {
+        let (hwnd, focused) = (self.hwnd, self.mods_in_front());
+        let Some(mods) = self.mods.as_mut() else {
+            return;
+        };
+        let Some(host) = mods.host.as_mut() else {
+            return;
+        };
+        let (all, background) = host.timers();
+        match if focused { all } else { background } {
+            Some(wait) => {
+                let ms = u32::try_from(wait).unwrap_or(u32::MAX).max(1);
+                super::set_timer(hwnd, super::TIMER_MODS, ms);
+                mods.timer = true;
+            }
+            None if mods.timer => {
+                super::kill_timer(hwnd, super::TIMER_MODS);
+                mods.timer = false;
+            }
+            None => {}
+        }
+    }
+
+    /// The window has the focus and is not minimized: every timer of the mods runs.
+    fn mods_in_front(&self) -> bool {
+        // SAFETY: plain call on our own window.
+        self.focused && unsafe { u32api::IsIconic(self.hwnd) } == 0
+    }
+
+    /// `TIMER_MODS`: the timers that are due run, and the next one is awaited.
+    pub(super) fn on_mods_timer(&mut self) -> Outcome {
+        super::kill_timer(self.hwnd, super::TIMER_MODS);
+        if let Some(mods) = self.mods.as_mut() {
+            mods.timer = false;
+        }
+        let focused = self.mods_in_front();
+        self.mods_call(false, |host, ask| host.tick_with(focused, ask));
+        self.mods_drain();
+        Outcome::handled()
+    }
+
+    /// Runs callback `callback` of mod `who` as something the user did. False when it is gone.
+    fn mods_invoke(&mut self, who: &str, callback: u32) -> bool {
+        let ran = self.mods_call(true, |host, ask| host.invoke_with(who, callback, ask));
+        self.mods_drain();
+        ran == Some(true)
+    }
+
+    /// The entries of the mods for the command palette, as "mod: title". What each one runs is
+    /// kept for [`State::mods_palette_run`].
+    pub(super) fn mods_palette_rows(&mut self) -> Vec<String> {
+        let Some(mods) = self.mods.as_mut() else {
+            return Vec::new();
+        };
+        mods.offered = mods
+            .palette
+            .iter()
+            .map(|e| (e.who.clone(), e.callback))
+            .collect();
+        let row = |e: &PaletteEntry| format!("{}: {}", e.who, e.title);
+        mods.palette.iter().map(row).collect()
+    }
+
+    /// Row `index` of the mods' entries was picked in the command palette.
+    pub(super) fn mods_palette_run(&mut self, index: usize) {
+        let picked = self
+            .mods
+            .as_ref()
+            .and_then(|m| m.offered.get(index).cloned());
+        let Some((who, callback)) = picked else {
+            return;
+        };
+        if !self.mods_invoke(&who, callback) {
+            // The mod stopped since it added the entry: the entry goes.
+            if let Some(mods) = self.mods.as_mut() {
+                mods.palette
+                    .retain(|e| !(e.who == who && e.callback == callback));
+            }
+        }
+        self.invalidate_strip();
+        self.invalidate_dirty();
     }
 
     /// Passes `event` to the mods that subscribed to it, then carries out what they asked for.
@@ -358,7 +473,8 @@ impl State {
     /// The key handlers of the mods see a press before the terminal does. True when one of them
     /// consumed it, so the key goes nowhere.
     pub(super) fn mods_key(&mut self, ev: &KeyEvent) -> bool {
-        if ev.flags.released || !self.mods_listens(EventKind::Key) {
+        let bound = self.mods.as_ref().is_some_and(|m| !m.binds.is_empty());
+        if ev.flags.released || !(bound || self.mods_listens(EventKind::Key)) {
             return false;
         }
         let Some(key) = keyboard::chord_key(ev.vk) else {
@@ -371,7 +487,29 @@ impl State {
             key,
         };
         let pane = self.cur;
-        self.mods_dispatch(Event::Key(KeyPress { pane, chord }), true) == Verdict::Consume
+        if self.mods_dispatch(Event::Key(KeyPress { pane, chord }), true) == Verdict::Consume {
+            return true;
+        }
+        self.mods_bound_key(chord)
+    }
+
+    /// Runs the function a mod bound to `chord`, if one did. True when the key is used up.
+    fn mods_bound_key(&mut self, chord: KeyChord) -> bool {
+        let bound = self.mods.as_ref().and_then(|mods| {
+            let bind = mods.binds.iter().find(|b| b.chord == chord)?;
+            Some((bind.who.clone(), bind.callback))
+        });
+        let Some((who, callback)) = bound else {
+            return false;
+        };
+        if self.mods_invoke(&who, callback) {
+            return true;
+        }
+        // The mod stopped since it bound the key: the key is free again.
+        if let Some(mods) = self.mods.as_mut() {
+            mods.binds.retain(|b| b.chord != chord);
+        }
+        false
     }
 
     /// The selection of the focused pane changed since `before` (checked around each message).

@@ -5,8 +5,10 @@
 //! An answer runs inside a call into the mods (see `mods.rs`), so nothing here may call them:
 //! the events these answers raise wait in the backlog of that call.
 
+use super::mods::{Bind, PaletteEntry};
 use super::shellint::{lines_selection, output_selection};
 use super::State;
+use crate::core::config;
 use crate::core::grid::Grid;
 use crate::core::layout::Dir;
 use crate::core::mods::value::Value;
@@ -119,6 +121,10 @@ impl State {
             "clipboard.set" => self.api_clipboard_set(args),
             "open_url" => self.api_open_url(args),
             "search.open" => self.api_search_open(args),
+            "keys.bind" => self.api_keys_bind(who, args),
+            "keys.unbind" => self.api_keys_unbind(who, args),
+            "palette.add" => self.api_palette_add(who, args),
+            "palette.remove" => self.api_palette_remove(who, args),
             _ => Err("not part of this version of the mod API".into()),
         };
         match &answer {
@@ -401,6 +407,78 @@ impl State {
             Some(Link::Open(text)) => self.shell_open("url", &text, None),
             Some(Link::OpenPath(path)) => self.shell_open("path", &path, None),
             _ => return Err("not a link the terminal opens".into()),
+        }
+        Ok(Value::Bool(true))
+    }
+
+    /// `[chord, callback]`: binds the key for mod `who`. The answer is the callback the mod
+    /// had on that key before, or true.
+    fn api_keys_bind(&mut self, who: &str, args: &[Value]) -> Answer {
+        let (Some(Value::Str(text)), Some(Value::Number(callback))) = (args.first(), args.get(1))
+        else {
+            return Err("malformed question".into());
+        };
+        let chord = config::parse_chord(text)?;
+        if self.config.keys.get(&chord).is_some() {
+            return Err(format!("`{text}` is bound in [keys] of the config"));
+        }
+        let Some(mods) = self.mods.as_mut() else {
+            return Err("the mods are not running".into());
+        };
+        let before = mods.binds.iter().position(|b| b.chord == chord);
+        if let Some(other) = before.map(|at| &mods.binds[at]).filter(|b| b.who != who) {
+            return Err(format!("`{text}` is bound by the mod `{}`", other.who));
+        }
+        let old = before.map(|at| mods.binds.remove(at).callback);
+        mods.binds.push(Bind {
+            chord,
+            who: who.to_string(),
+            callback: *callback as u32,
+        });
+        Ok(old.map_or(Value::Bool(true), |id| Value::Number(f64::from(id))))
+    }
+
+    /// `[chord]`: the callback mod `who` had on that key, now free; false when it had none.
+    fn api_keys_unbind(&mut self, who: &str, args: &[Value]) -> Answer {
+        let Some(text) = text_arg(args, 0)? else {
+            return Err("argument 1 is not a string".into());
+        };
+        let chord = config::parse_chord(text)?;
+        let Some(mods) = self.mods.as_mut() else {
+            return Ok(Value::Bool(false));
+        };
+        let own = |b: &Bind| b.chord == chord && b.who == who;
+        match mods.binds.iter().position(own) {
+            Some(at) => number(mods.binds.remove(at).callback),
+            None => Ok(Value::Bool(false)),
+        }
+    }
+
+    /// `[id, title, callback]`: adds (or replaces) an entry of mod `who` in the command palette.
+    fn api_palette_add(&mut self, who: &str, args: &[Value]) -> Answer {
+        let [Value::Str(id), Value::Str(title), Value::Number(callback)] = args else {
+            return Err("malformed question".into());
+        };
+        let Some(mods) = self.mods.as_mut() else {
+            return Err("the mods are not running".into());
+        };
+        mods.palette.retain(|e| !(e.who == who && e.id == *id));
+        mods.palette.push(PaletteEntry {
+            who: who.to_string(),
+            id: id.clone(),
+            title: title.clone(),
+            callback: *callback as u32,
+        });
+        Ok(Value::Bool(true))
+    }
+
+    /// `[id]`: removes that entry of mod `who` from the command palette.
+    fn api_palette_remove(&mut self, who: &str, args: &[Value]) -> Answer {
+        let Some(id) = text_arg(args, 0)? else {
+            return Err("malformed question".into());
+        };
+        if let Some(mods) = self.mods.as_mut() {
+            mods.palette.retain(|e| !(e.who == who && e.id == id));
         }
         Ok(Value::Bool(true))
     }

@@ -675,3 +675,108 @@ rusty.log('list ' .. tostring(ok2) .. ' ' .. tostring(why2))\n";
     assert!(log.contains("no window"), "{log}");
     assert!(host.statuses()[0].active, "{:?}", host.statuses());
 }
+
+// ----- phase 2b: timers, bound keys and palette entries -----
+
+/// An answer for the questions these tests do not care about.
+fn agree(_who: &str, _name: &str, _args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Bool(true))
+}
+
+#[test]
+fn timers_run_when_due_and_only_the_background_ones_without_focus() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("timers");
+    let init = "rusty.timer.after(0, function() rusty.log('front ran') end)
+rusty.timer.after(0, function() rusty.log('back ran') end, { background = true })
+local id = rusty.timer.every(250, function() rusty.log('every ran') end)
+rusty.log('cancel ' .. tostring(rusty.timer.cancel(id)) .. ' ' .. tostring(rusty.timer.cancel(id)))
+rusty.log('short ' .. tostring(pcall(rusty.timer.every, 100, function() end)))\n";
+    folder.write("clock", "", init);
+    let mut host = folder.host();
+    host.enable(&["clock"]);
+    assert_eq!(host.timers(), (Some(0), Some(0)));
+    // Not in front: only the background timer runs, the other one waits.
+    host.tick_with(false, &mut agree);
+    let log = folder.log_text();
+    assert!(
+        log.contains("back ran") && !log.contains("front ran"),
+        "{log}"
+    );
+    assert_eq!(host.timers(), (Some(0), None));
+    host.tick_with(true, &mut agree);
+    let log = folder.log_text();
+    assert!(log.contains("front ran"), "{log}");
+    assert!(log.contains("cancel true false"), "{log}");
+    assert!(log.contains("short false"), "{log}");
+    assert!(!log.contains("every ran"), "{log}");
+    assert_eq!(host.timers(), (None, None));
+}
+
+#[test]
+fn a_repeating_timer_gets_its_next_time_after_it_runs() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("timer-every");
+    folder.write(
+        "beat",
+        "",
+        "rusty.timer.every(250, function() rusty.log('beat') end)\n",
+    );
+    let mut host = folder.host();
+    host.enable(&["beat"]);
+    std::thread::sleep(Duration::from_millis(300));
+    host.tick_with(true, &mut agree);
+    host.tick_with(true, &mut agree);
+    assert_eq!(folder.log_text().matches("[info] beat").count(), 1);
+    let (next, background) = host.timers();
+    assert!(next.is_some_and(|ms| ms > 100 && ms <= 250), "{next:?}");
+    assert_eq!(background, None);
+}
+
+#[test]
+fn a_bound_key_and_a_palette_entry_run_their_functions_when_the_window_says_so() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("callbacks");
+    let init = "rusty.on('tab_opened', function()
+  rusty.keys.bind('ctrl+alt+g', function() rusty.log('key ran') end)
+  rusty.ui.palette.add({ id = 'hi', title = 'Say hi', run = function() rusty.log('entry ran') end })
+  local ok, why = pcall(rusty.keys.bind, 'ctrl+c', function() end)
+  rusty.log('refused ' .. tostring(ok) .. ' ' .. tostring(why))
+  rusty.log('no title ' .. tostring(pcall(rusty.ui.palette.add, { id = 'x', run = function() end })))
+end)\n";
+    folder.write("binder", "", init);
+    let mut host = folder.host();
+    host.enable(&["binder"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        match args.first() {
+            Some(Value::Str(chord)) if chord == "ctrl+c" => Err("bound in [keys]".to_string()),
+            _ => Ok(Value::Bool(true)),
+        }
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let callback = |name: &str| {
+        let (_, args) = asked.iter().find(|(n, _)| n == name).expect(name);
+        match args.last() {
+            Some(Value::Number(id)) => *id as u32,
+            other => panic!("{name}: {other:?}"),
+        }
+    };
+    let (key, entry) = (callback("keys.bind"), callback("palette.add"));
+    assert!(host.invoke_with("binder", key, &mut agree));
+    assert!(host.invoke_with("binder", entry, &mut agree));
+    assert!(!host.invoke_with("binder", 999, &mut agree));
+    assert!(!host.invoke_with("nobody", key, &mut agree));
+    let log = folder.log_text();
+    for line in ["key ran", "entry ran", "refused false", "no title false"] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    assert!(log.contains("bound in [keys]"), "{log}");
+}

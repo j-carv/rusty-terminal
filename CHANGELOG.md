@@ -19,6 +19,10 @@ cada entrada fica na seção do release que a publica.
   (com a permissão `pane_text`), usa a área de transferência (permissão `clipboard`), abre a busca e, a partir de uma
   tecla, abre um link. A resposta vem na hora: `rusty.tab.open()` devolve o número da aba nova. Também chegaram
   `rusty.time.*`, `rusty.os.*`, `rusty.env`, `rusty.path.*`, `rusty.str.*` e `rusty.api.has`.
+- **Mods: timers, teclas e paleta.** `rusty.timer.after` e `rusty.timer.every` rodam uma função depois de um tempo
+  ou a cada intervalo (param com a janela sem foco, a menos que o mod peça `background`); `rusty.keys.bind` liga uma
+  tecla a uma função do mod, sem nunca tomar uma tecla do seu `[keys]`; `rusty.ui.palette.add` põe um item do mod
+  na paleta de comandos (`Ctrl+Shift+P`). Sem mod com timer, nenhum timer existe.
 - **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
   faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
   quando o arquivo é salvo, sem reiniciar.

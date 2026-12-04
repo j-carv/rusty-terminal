@@ -24,7 +24,7 @@ fn mods_dll() -> PathBuf {
 }
 
 /// The API the host registers in this phase, by path (`api_paths` in the mods DLL's host).
-const REGISTERED: [&str; 44] = [
+const REGISTERED: [&str; 51] = [
     "rusty.on",
     "rusty.off",
     "rusty.log",
@@ -69,6 +69,13 @@ const REGISTERED: [&str; 44] = [
     "rusty.clipboard.set",
     "rusty.open_url",
     "rusty.search.open",
+    "rusty.timer.after",
+    "rusty.timer.every",
+    "rusty.timer.cancel",
+    "rusty.keys.bind",
+    "rusty.keys.unbind",
+    "rusty.ui.palette.add",
+    "rusty.ui.palette.remove",
 ];
 
 /// The phrase an example uses to say it needs functions this phase lacks.

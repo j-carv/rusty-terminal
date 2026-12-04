@@ -394,8 +394,15 @@ nomes e dizem isso no topo do `init.luau`.
 | `rusty.pane.selection(painel?)` | texto ou nil | Exige `pane_text`. |
 | `rusty.clipboard.get()` | texto ou nil | Exige `clipboard`. |
 | `rusty.clipboard.set(texto)` | boolean | Exige `clipboard`. Até 1 MB; acima disso é erro. |
-| `rusty.open_url(url)` | boolean | Só dentro de um handler de `key` (gesto, D3); fora dele é erro. Mesmos esquemas do Ctrl+clique. |
+| `rusty.open_url(url)` | boolean | Só a partir de um gesto (handler de `key`, tecla de `keys.bind`, item de paleta; D3); fora dele é erro. Mesmos esquemas do Ctrl+clique. |
 | `rusty.search.open(consulta?)` | boolean | Abre a busca do painel focado e preenche a primeira linha de `consulta`. |
+| `rusty.timer.after(ms, fn, opts?)` | id (número) | Roda `fn` uma vez depois de `ms` (0 a 86 400 000). `opts.background = true` roda também com a janela sem foco. Até 64 timers por mod. |
+| `rusty.timer.every(ms, fn, opts?)` | id (número) | Roda `fn` a cada `ms` (mínimo 250; menos que isso é erro). |
+| `rusty.timer.cancel(id)` | boolean | `false` se o timer não existe mais. |
+| `rusty.keys.bind(tecla, fn)` | boolean | Sintaxe do `[keys]` (`"ctrl+alt+k"`). Tecla que está no `[keys]` ou em outro mod: erro (D12). Até 32 por mod. `fn` roda como gesto. |
+| `rusty.keys.unbind(tecla)` | boolean | `false` se este mod não tinha essa tecla. |
+| `rusty.ui.palette.add({ id, title, run })` | boolean | Item na paleta de comandos (`Ctrl+Shift+P`), mostrado como "mod: título". Mesmo `id` substitui. Título até 80 caracteres; até 64 itens por mod. `run` roda como gesto. |
+| `rusty.ui.palette.remove(id)` | boolean | `false` se o item não existe. |
 | `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
 | `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
 
@@ -410,6 +417,9 @@ do orquestrador de 2026-11-02, que aceitou os desvios:
 | `rusty.store.set` devolve `true` ou `nil, motivo` | Devolve `true`, ou `false` quando a store está cheia. Valor de tipo errado é erro. |
 | Falhas devolvem `nil, "motivo"` (`tab.open`, `pane.split`, `open_url`) | Cada chamada devolve um valor só: a falha é erro Lua, com o motivo na mensagem. Use `pcall` para tratar. |
 | `rusty.os.name` é um texto | É função: `rusty.os.name()`. |
+| `rusty.timer.*` devolve um objeto `Timer` com `:cancel()` | Devolve o id; `rusty.timer.cancel(id)` cancela. |
+| `keywords` em `rusty.ui.palette.add` | Aceito e ignorado: a paleta procura no título. |
+| O grupo do item de paleta é o nome do mod | O nome do mod vem no texto do item ("mod: título"). |
 | `rusty.search.close()` e `rusty.pane.process_name()` | Ainda não registradas. |
 | `rusty.action` com nome desconhecido é erro | Não é erro neste host; quem executa decide (P14). |
 | `budget_ms` no `mod.ini` | `time_ms`. (`budget_ms` continua sendo o parâmetro de `rl_run`, no ABI.) |
@@ -431,6 +441,17 @@ do orquestrador de 2026-11-02, que aceitou os desvios:
   provocam (a aba que o mod abriu, o foco que mudou) esperam o handler terminar e são entregues em seguida, na ordem.
 - **Valor de um mod.ini sem aspas** pode ser uma cor (`default = #e8743b`); comentário no fim da linha precisa de um
   espaço antes do `#` ou do `;`.
+
+#### Fase 2b, segunda parte: timers, teclas e paleta
+
+- **Timers.** Só existem se o mod pedir. O host guarda a hora de cada um; a janela arma **um** timer do Windows
+  (`TIMER_MODS`) para o mais próximo, e nenhum quando não há timer de mod. Com a janela sem foco ou minimizada só
+  contam os timers com `background = true`: os outros esperam e rodam uma vez quando a janela volta (D6). Um timer
+  repetido que atrasou não roda em rajada: o próximo disparo é contado a partir do último.
+- **Teclas de mod.** Depois dos handlers de `key` e antes do `[keys]` (seção 7). A janela guarda quem ligou cada
+  tecla; uma tecla de um mod que parou volta a ficar livre na primeira vez que é apertada.
+- **Paleta.** Os itens dos mods entram na paleta de comandos entre os perfis e as ações.
+- **Gesto.** Função de tecla ligada e de item de paleta rodam como gesto: `rusty.open_url` funciona dentro delas.
 
 #### Fase 2a: o que a janela faz com os mods
 
@@ -456,7 +477,7 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
   pede o contrário; fica para a fase 2b).
 - **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
   testes em `tests/mods_window.rs` leem essas linhas.
-- **Ainda falta.** Barra de status, overlays, paleta, timers, `rusty.fs`, `rusty.spawn`, temas, destaques,
+- **Ainda falta.** Barra de status, overlays, `rusty.fs`, `rusty.spawn`, temas, destaques,
   `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
 
 ### 9.1 Convenções

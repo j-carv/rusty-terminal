@@ -27,6 +27,9 @@ const OP_TAKE: u32 = 3;
 const OP_FLUSH: u32 = 4;
 const OP_STATE: u32 = 5;
 const OP_SETTINGS: u32 = 6;
+const OP_INVOKE: u32 = 7;
+const OP_TIMERS: u32 = 8;
+const OP_TICK: u32 = 9;
 
 /// What answers `rusty.<name>(args)` of mod `who` when only the window can: the value, or a
 /// message that becomes the mod's error. It runs inside a call into the DLL, so it must not
@@ -200,6 +203,34 @@ impl Host {
             Some([Value::Bool(true)]) => Verdict::Consume,
             _ => Verdict::Pass,
         }
+    }
+
+    /// Runs callback `id` of mod `who` (the function it gave to a key or to a palette entry).
+    /// False when the mod no longer runs or has no such callback.
+    pub fn invoke_with(&mut self, who: &str, id: u32, ask: &mut Ask) -> bool {
+        let call = Value::List(vec![text(who), Value::Number(f64::from(id))]);
+        let input = value::encode(&call).unwrap_or_default();
+        let reply = self.exchange(OP_INVOKE, &input, ask);
+        matches!(reply.as_deref(), Some([Value::Bool(true)]))
+    }
+
+    /// Milliseconds until the next timer of a mod is due: of all the timers, and of those that
+    /// run while the window is not in front. `None` when there is none.
+    pub fn timers(&mut self) -> (Option<u64>, Option<u64>) {
+        let wait = |value: Option<&Value>| match value {
+            Some(Value::Number(ms)) => Some(*ms as u64),
+            _ => None,
+        };
+        match self.exchange(OP_TIMERS, &[], &mut no_window) {
+            Some(values) => (wait(values.first()), wait(values.get(1))),
+            None => (None, None),
+        }
+    }
+
+    /// Runs the timers that are due; with `focused` false, only the background ones.
+    pub fn tick_with(&mut self, focused: bool, ask: &mut Ask) {
+        let input = value::encode(&Value::List(vec![Value::Bool(focused)])).unwrap_or_default();
+        self.exchange(OP_TICK, &input, ask);
     }
 
     /// The requests the mods made since the last call, in the order they were made.

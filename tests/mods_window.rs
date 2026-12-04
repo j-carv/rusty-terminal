@@ -368,3 +368,63 @@ end)
     assert_eq!(opened, 2, "mods.log: {log}; stderr: {stderr}");
     assert!(stderr.contains("rterm: mods: pilot: tab.open"), "{stderr}");
 }
+
+#[test]
+fn timers_run_and_a_bound_key_runs_its_function() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("timers");
+    // `background`: the test window may not have the focus, and these timers must run anyway.
+    sb.write_mod(
+        "ticker",
+        "",
+        r#"
+rusty.timer.after(50, function() rusty.log("after ran") end, { background = true })
+local count, every = 0, nil
+every = rusty.timer.every(250, function()
+    count = count + 1
+    rusty.log("tick " .. count)
+    if count == 2 then rusty.timer.cancel(every) end
+end, { background = true })
+rusty.log("bind " .. tostring(rusty.keys.bind("f9", function() rusty.log("f9 pressed") end)))
+rusty.log("taken " .. tostring(pcall(rusty.keys.bind, "ctrl+shift+c", function() end)))
+rusty.log("palette " .. tostring(rusty.ui.palette.add({ id = "hi", title = "Say hi", run = function() end })))
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("ticker");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    const VK_F9: usize = 0x78;
+    // SAFETY: valid window handle; plain key messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, VK_F9, 0);
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, VK_F9, 0);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "after ran",
+        "tick 2",
+        "bind true",
+        // Ctrl+Shift+C is `copy` in [keys]: the user's keys win.
+        "taken false",
+        "palette true",
+        "f9 pressed",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+    assert!(
+        !log.contains("tick 3"),
+        "a cancelled timer ran; mods.log: {log}"
+    );
+}

@@ -140,6 +140,9 @@ const TIMER_MODAL: usize = 8;
 const TIMER_MODAL_APPLY: usize = 9;
 /// One-shot: the settings modal writes the config file once its changes pause (`modal.rs`).
 const TIMER_MODAL_SAVE: usize = 10;
+/// One-shot: the next timer a mod asked for is due (`mods.rs`). It exists only while a mod has
+/// a timer, and with the window not in front only for timers the mod marked `background`.
+const TIMER_MODS: usize = 11;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -764,6 +767,7 @@ impl State {
             TIMER_MODAL_APPLY => self.on_modal_apply_timer(),
             TIMER_MODAL_SAVE => self.on_modal_save_timer(),
             TIMER_SCROLLBAR => self.on_scrollbar_timer(),
+            TIMER_MODS => self.on_mods_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -789,6 +793,7 @@ impl State {
             self.links_leave();
             self.mods_flush();
         }
+        self.mods_arm_timer();
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();

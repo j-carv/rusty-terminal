@@ -170,7 +170,14 @@ impl State {
         let (profiles, extras): (Vec<String>, Vec<String>) =
             (names(&entries), names(&self.launchers));
         let active = self.tabs.active_index().unwrap_or(0);
-        let rows = commands::rows(&titles, active, (&profiles, &extras), &self.config.keys);
+        let mods = self.mods_palette_rows();
+        let rows = commands::rows(
+            &titles,
+            active,
+            (&profiles, &extras),
+            &mods,
+            &self.config.keys,
+        );
         let light = luminance(self.renderer.palette().background) > 0.4;
         let text = commands::encode(&rows, light);
         let run = rows.into_iter().map(|r| r.command).collect();

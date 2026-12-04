@@ -1661,7 +1661,7 @@ fn palette_index(key: &str) -> Option<usize> {
 }
 
 /// Parses `ctrl+shift+t` and similar. Case-insensitive, modifiers in any order.
-fn parse_chord(text: &str) -> Result<KeyChord, String> {
+pub fn parse_chord(text: &str) -> Result<KeyChord, String> {
     let lower = text.to_ascii_lowercase();
     let parts: Vec<&str> = lower.split('+').map(str::trim).collect();
     let Some((key_part, modifiers)) = parts.split_last() else {

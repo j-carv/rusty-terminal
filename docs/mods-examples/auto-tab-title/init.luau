@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.pane.process_name, rusty.timer.after are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.pane.process_name is not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Tab titles: the running program while a command runs, otherwise the folder name.
 -- A title set here overrides the title the program sets with OSC 0/2, until this mod clears it
@@ -24,7 +24,7 @@ end
 
 local function cancel_pending(pane: number)
     if pending[pane] then
-        pending[pane]:cancel()
+        rusty.timer.cancel(pending[pane])
         pending[pane] = nil
     end
 end
