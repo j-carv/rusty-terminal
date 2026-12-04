@@ -5,9 +5,11 @@
 //! which keeps every rule (limits, permissions, validation) testable without a terminal.
 
 pub mod actions;
+pub mod env;
 pub mod events;
 pub mod limits;
 pub mod manifest;
+pub mod settings;
 pub mod store;
 pub mod value;
 pub mod widgets;

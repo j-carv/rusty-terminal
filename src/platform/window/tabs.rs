@@ -76,6 +76,9 @@ pub(super) struct TabInfo {
     /// The colours the tab wears while it is in front (its profile's `theme`); `None` is the
     /// window's.
     pub colors: Option<Colors>,
+    /// A title a mod fixed (`rusty.tab.set_title`): shown instead of the program's until it
+    /// is cleared.
+    pub pinned: Option<String>,
 }
 
 impl TabInfo {
@@ -88,6 +91,7 @@ impl TabInfo {
             icon,
             launch,
             colors: None,
+            pinned: None,
         }
     }
 }
@@ -256,6 +260,9 @@ impl State {
         let Some(tab) = self.tabs.tabs().get(index) else {
             return String::new();
         };
+        if let Some(pinned) = self.info.get(&tab.id()).and_then(|i| i.pinned.clone()) {
+            return pinned;
+        }
         let grid = if Some(index) == self.tabs.active_index() {
             Some(&self.session.term.grid)
         } else {

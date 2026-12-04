@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.clipboard.set, rusty.config.get, rusty.keys.bind, rusty.settings.get, rusty.theme.register, rusty.theme.set, rusty.time.format, rusty.ui, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.config.get, rusty.keys.bind, rusty.theme.register, rusty.theme.set, rusty.ui, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Kitchen sink: one small block per API area. Read it from top to bottom.
 local ui = rusty.ui

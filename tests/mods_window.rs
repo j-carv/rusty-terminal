@@ -293,3 +293,78 @@ fn editing_a_mod_reloads_it_while_the_window_runs() {
         "the edited mod did not run; stderr: {stderr}"
     );
 }
+
+#[test]
+fn a_mod_drives_tabs_and_panes_and_reads_what_the_window_knows() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("drive");
+    let manifest = "permissions = spawn, pane_text\n
+[setting.word]
+label = Word
+description = A word the test sets in the config.
+type = text
+default = unset
+";
+    sb.write_mod(
+        "pilot",
+        manifest,
+        r#"
+rusty.on("tab_opened", function() rusty.log("event tab_opened") end)
+rusty.on("title_changed", function(ev)
+    if ev.title ~= "go" then return end
+    local first = rusty.tab.focused()
+    rusty.log("tabs " .. #rusty.tab.list() .. " first " .. tostring(rusty.tab.list()[1].id == first))
+    rusty.log("text " .. tostring(string.find(rusty.pane.text(), "marker", 1, true) ~= nil))
+    local made = rusty.tab.open({ title = "made by a mod" })
+    rusty.log("opened " .. tostring(made ~= first) .. " " .. tostring(rusty.tab.focused() == made))
+    rusty.tab.set_title(made, "pinned name")
+    rusty.log("title " .. rusty.tab.list()[2].title)
+    local pane = rusty.pane.split("vertical")
+    rusty.log("panes " .. #rusty.pane.list() .. " " .. tostring(rusty.pane.info(pane).tab == made))
+    rusty.tab.focus(first)
+    rusty.log("back " .. tostring(rusty.tab.focused() == first))
+    rusty.log("setting " .. rusty.settings.get("word"))
+    rusty.log("url " .. tostring(pcall(rusty.open_url, "https://example.com")))
+    rusty.tab.close(made)
+    rusty.log("left " .. #rusty.tab.list())
+end)
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.root.join("rusty.conf");
+    let text = "[mods]\nenabled = \"pilot\"\n\n[mods.pilot]\nword = \"from the config\"\n";
+    fs::write(&config, text).expect("config");
+    let child = start(&sb, &config, 6000, &[]);
+    let hwnd = wait_for_window(&child);
+    feed_active_tab(hwnd, b"marker line\r\n\x1b]0;go\x07");
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "tabs 1 first true",
+        "text true",
+        "opened true true",
+        "title pinned name",
+        "panes 2 true",
+        "back true",
+        "setting from the config",
+        // No key press led to this handler: the link is refused.
+        "url false",
+        "left 1",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+    // The tab the mod opened was announced once its handler returned.
+    let opened = log.matches("event tab_opened").count();
+    assert_eq!(opened, 2, "mods.log: {log}; stderr: {stderr}");
+    assert!(stderr.contains("rterm: mods: pilot: tab.open"), "{stderr}");
+}

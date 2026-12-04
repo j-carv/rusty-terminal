@@ -133,12 +133,12 @@ O nome da pasta é o nome do mod, e tem de ser igual ao campo `name`.
 | `time_ms` | não | 20 | 1 a 200. |
 
 Nesta fase, chave desconhecida, chave repetida e valor inválido são erro, com a linha e a causa; o mod fica com
-erro e os outros não são afetados. Seções (`[setting.*]`, da 4.2) ainda não são lidas: um `mod.ini` com elas é erro
-nesta fase.
+erro e os outros não são afetados. As únicas seções aceitas são as `[setting.<chave>]` da 4.2; qualquer outra é erro.
 
 ### 4.2 Configurações do mod: `[setting.<chave>]`
 
-> **Fase 2.** Nesta fase o `mod.ini` não tem seções. Os exemplos com `[setting.*]` trazem a nota "Needs phase 2".
+> Lido pelo host desde a fase 2b (9.0). A tela **Mods** do `rusty-config` ainda não existe: por enquanto os valores
+> são escritos à mão em `[mods.<nome>]` no `rusty.conf`.
 
 Cada seção `[setting.<chave>]` declara uma configuração que o usuário pode alterar no `rusty-config`, na categoria
 **Mods**. A chave tem o formato `^[a-z][a-z0-9_]{0,31}$`; até 32 configurações por mod.
@@ -351,7 +351,7 @@ Notas:
 
 ### 9.0 API registrada nesta fase
 
-Esta é a API que o host registra hoje (`src/platform/mods/dll/host.rs`, ABI 1). Os nomes das seções 9.1 a 9.11 que não
+Esta é a API que o host registra hoje (`src/platform/mods/dll/host.rs`, ABI 2). Os nomes das seções 9.1 a 9.11 que não
 aparecem aqui são **fase 2**: descrevem o alvo e não existem no host até serem registrados. Os exemplos usam esses
 nomes e dizem isso no topo do `init.luau`.
 
@@ -368,7 +368,34 @@ nomes e dizem isso no topo do `init.luau`.
 | `rusty.store.keys()` | lista de textos | |
 | `rusty.action(nome)` | boolean | `false` se a fila (64) está cheia. Permissão negada: erro. |
 | `rusty.notify(texto)` | boolean | Mostra "nome: texto". Uma por segundo por mod; `false` no excedente. |
-| `rusty.pane.send_text(texto, painel)` | boolean | `painel` é o número do painel. Exige `spawn`. Até 64 KB. |
+| `rusty.pane.send_text(texto, painel?)` | boolean | Sem `painel`, o painel focado. Exige `spawn`. Até 64 KB. |
+| `rusty.settings.get(chave)` | boolean, número ou texto | O valor de `[mods.<nome>]` no `rusty.conf`, ou o `default` do `mod.ini`. Chave não declarada: erro. |
+| `rusty.api.has(caminho)` | boolean | Se `"rusty.tab.open"` (por exemplo) existe nesta versão. |
+| `rusty.time.now()` | mapa | `year`, `month`, `day`, `hour`, `min`, `sec`, `wday` (1 = domingo), `yday`, `unix`. Hora local. |
+| `rusty.time.format(fmt, t?)` | texto | Subconjunto do strftime (9.5). Resultado de até 256 bytes. |
+| `rusty.os.name()` | `"windows"` | Função, não constante. |
+| `rusty.os.home()` | texto | `%USERPROFILE%`. |
+| `rusty.os.cwd()` | texto ou nil | Pasta do painel focado (OSC 7 ou 9;9). |
+| `rusty.env(nome)` | texto ou nil | Nomes com TOKEN, SECRET, PASSWORD, PASS, KEY, CREDENTIAL ou AUTH devolvem nil. |
+| `rusty.path.join(...)`, `basename(c)`, `dirname(c)` | texto | Só texto; não tocam no disco. |
+| `rusty.str.width(texto)` | número | Largura em células. |
+| `rusty.str.truncate(texto, células, reticências?)` | texto | Corta para caber em `células`. |
+| `rusty.tab.open(opts?)` | número da aba | `profile`, `cwd`, `title`. Exige `spawn`. Perfil desconhecido ou falha ao iniciar: erro. |
+| `rusty.tab.close(aba)`, `rusty.tab.focus(aba)` | boolean | `false` quando a aba não existe. Fechar a última aba fecha a janela. |
+| `rusty.tab.set_title(aba, título?)` | boolean | Fixa o título (até 256 caracteres) até ser limpo com nil. |
+| `rusty.tab.list()` | lista de mapas | `id`, `title`, `cwd`, `pane`, `focused`. |
+| `rusty.tab.focused()`, `rusty.pane.focused()` | número | |
+| `rusty.pane.split(direção, opts?)` | número do painel | `"vertical"` ou `"horizontal"`; `pane`, `profile`, `cwd`. Exige `spawn`. Sem espaço: erro. |
+| `rusty.pane.close(painel?)`, `rusty.pane.focus(painel)` | boolean | `false` quando o painel não existe. Focar traz a aba dele para a frente. |
+| `rusty.pane.list(aba?)` | lista de números | Sem `aba`, a aba ativa. |
+| `rusty.pane.info(painel?)` | mapa ou nil | `id`, `tab`, `cwd`, `title`, `cols`, `rows`, `visible`. |
+| `rusty.pane.text(painel?, opts?)` | texto | Tela, mais `lines` linhas de histórico (até 5000). Exige `pane_text`. |
+| `rusty.pane.last_output(painel?)` | texto ou nil | Saída do último comando (OSC 133), até 1 MB (o final). Exige `pane_text`. |
+| `rusty.pane.selection(painel?)` | texto ou nil | Exige `pane_text`. |
+| `rusty.clipboard.get()` | texto ou nil | Exige `clipboard`. |
+| `rusty.clipboard.set(texto)` | boolean | Exige `clipboard`. Até 1 MB; acima disso é erro. |
+| `rusty.open_url(url)` | boolean | Só dentro de um handler de `key` (gesto, D3); fora dele é erro. Mesmos esquemas do Ctrl+clique. |
+| `rusty.search.open(consulta?)` | boolean | Abre a busca do painel focado e preenche a primeira linha de `consulta`. |
 | `require(nome)` | valor do módulo | `nome.luau` da pasta do mod. Roda uma vez e fica em cache. Ciclo: erro. |
 | `print(...)`, `warn(...)` | nada | Viram `rusty.log` nos níveis `info` e `warn`. |
 
@@ -381,7 +408,9 @@ do orquestrador de 2026-11-02, que aceitou os desvios:
 | `rusty.api.version` e `rusty.mod.info` como constante e campos | São funções. Um `rl_set_value` no ABI 2 permitiria valores (P13). |
 | `rusty.log.warn(t)` e `rusty.log.error(t)` | `rusty.log(t, "warn")` e `rusty.log(t, "error")`. |
 | `rusty.store.set` devolve `true` ou `nil, motivo` | Devolve `true`, ou `false` quando a store está cheia. Valor de tipo errado é erro. |
-| `rusty.pane.send_text(texto)` escreve no painel focado | Recebe o número do painel. O exemplo guarda o painel focado a partir de `pane_focused`. |
+| Falhas devolvem `nil, "motivo"` (`tab.open`, `pane.split`, `open_url`) | Cada chamada devolve um valor só: a falha é erro Lua, com o motivo na mensagem. Use `pcall` para tratar. |
+| `rusty.os.name` é um texto | É função: `rusty.os.name()`. |
+| `rusty.search.close()` e `rusty.pane.process_name()` | Ainda não registradas. |
 | `rusty.action` com nome desconhecido é erro | Não é erro neste host; quem executa decide (P14). |
 | `budget_ms` no `mod.ini` | `time_ms`. (`budget_ms` continua sendo o parâmetro de `rl_run`, no ABI.) |
 | Store de 1 MB no total, 16 KB por valor | 64 KB no total; 16 KB por valor é o limite do ABI (P15). |
@@ -389,6 +418,19 @@ do orquestrador de 2026-11-02, que aceitou os desvios:
 | Dados em `mod-data\<nome>\store.json` (D7) | `store.txt`, na mesma pasta. |
 | Erro de execução desativa na hora (pedido inicial) | 5 erros em 60 s desativam (6.4). Decidido pelo orquestrador. |
 | Eventos com campos extras (`repeat` e `text` em `key`, `dropped` em `output_line`) | Ficam de fora: o núcleo ainda não carrega esses campos (fase 2). `tab` em `resize`, `title_changed`, `cwd_changed`, `command_*`, `bell` e `selection_changed` já vem (fase 2a). |
+
+#### Fase 2b, primeira parte: perguntas respondidas na hora (ABI 2)
+
+- **Configurações.** As seções `[setting.<chave>]` do `mod.ini` (4.2) são lidas; os valores vêm de `[mods.<nome>]` no
+  `rusty.conf`. Valor fora da faixa ou de tipo errado: vale o `default` e o usuário é avisado. Uma mudança no
+  `rusty.conf` chega aos mods antes do evento `config_reloaded`.
+- **Ponte síncrona.** `rm_call` recebe uma função da janela. As funções de `rusty.tab.*`, `rusty.pane.*`,
+  `rusty.clipboard.*`, `rusty.os.cwd`, `rusty.open_url` e `rusty.search.open` perguntam à janela e recebem a resposta
+  antes de a chamada Lua voltar (`src/platform/window/mods_api.rs`). A permissão é conferida no host antes da pergunta.
+- **Sem reentrada.** Enquanto um handler roda, o host fica emprestado para a chamada. Os eventos que as respostas
+  provocam (a aba que o mod abriu, o foco que mudou) esperam o handler terminar e são entregues em seguida, na ordem.
+- **Valor de um mod.ini sem aspas** pode ser uma cor (`default = #e8743b`); comentário no fim da linha precisa de um
+  espaço antes do `#` ou do `;`.
 
 #### Fase 2a: o que a janela faz com os mods
 
@@ -404,9 +446,6 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
 - **Pedidos executados** (os que o host produz hoje): `rusty.action(nome)` pela tabela real de ações
   (`config::parse_action`; nome desconhecido é recusado com aviso), `rusty.pane.send_text(texto, painel)` para o painel
   focado ou para um painel em segundo plano, e `rusty.notify(texto)`.
-- **Pedidos que a janela sabe executar mas que o Luau ainda não consegue fazer** (fase 2b, porque o host não registra
-  a função): `open_tab` (perfil, cwd), `split`, `set_title`, `copy_text` e `open_url` (só a partir de uma tecla, como
-  manda a decisão D3). Estão implementados em `mods.rs` e ficam sem teste de ponta a ponta até a API existir.
 - **Aviso ao usuário.** A janela não tem caixa de aviso (toast): `rusty.notify` e os avisos do host (mod desativado,
   dados danificados) viram o pisca da barra de tarefas enquanto a janela não está em primeiro plano, e uma linha em
   stderr. Toda recusa vai para stderr. O host também grava `%LOCALAPPDATA%\Rusty\mods.log`.
@@ -417,7 +456,7 @@ carrega: sem `rusty-luau.dll`, sem thread de observação, sem evento.
   pede o contrário; fica para a fase 2b).
 - **Depuração.** `RTERM_MODS_LOG=1` imprime uma linha por evento entregue, por pedido executado e por recusa. Os
   testes em `tests/mods_window.rs` leem essas linhas.
-- **Ficou para a fase 2b.** Barra de status, overlays, paleta, timers, `rusty.pane.text`, API de abas e painéis,
+- **Ainda falta.** Barra de status, overlays, paleta, timers, `rusty.fs`, `rusty.spawn`, temas, destaques,
   `output_line` (não é disparado), fusão de `resize`, e o aviso visual (toast).
 
 ### 9.1 Convenções
@@ -475,13 +514,12 @@ Fase 2 (ainda não registrado):
 ```lua
 rusty.mod.name, rusty.mod.version, rusty.mod.dir, rusty.mod.api   -- campos; hoje: rusty.mod.info()
 rusty.version       : string    -- versão do Rusty
-rusty.api.has(feature: string) -> boolean
 rusty.notify(text, opts: { title, level, pane }?)                  -- opções
 ```
 
 ### 9.3 Abas e painéis
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> Registrado, menos `rusty.pane.process_name`; ver os desvios em 9.0 (falha é erro Lua).
 
 ```lua
 rusty.tab.open(opts: { profile: string?, cwd: string?, title: string? }?) -> number | (nil, string)
@@ -513,7 +551,7 @@ rusty.pane.process_name(pane: number?) -> string?
 
 ### 9.4 Texto e seleção dos painéis
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> Registrado; ver 9.0.
 
 ```lua
 rusty.pane.text(pane: number?, opts: { lines: number? }?) -> string
@@ -538,7 +576,7 @@ Ler texto de painel (`pane.text`, `last_output`, `selection`) e assinar `output_
 
 ### 9.5 Ambiente: hora, sistema e variáveis
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> Registrado; `rusty.os.name` é função (9.0).
 
 ```lua
 rusty.time.now() -> { year: number, month: number, day: number, hour: number, min: number,
@@ -620,7 +658,7 @@ type SpawnResult = { code: number?, stdout: string, stderr: string, timed_out: b
 
 ### 9.8 Área de transferência, links e busca
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> Registrado, menos `rusty.search.close`; `open_url` só num handler de `key` e a falha é erro Lua (9.0).
 
 ```lua
 rusty.clipboard.get() -> string?          -- Permissão: clipboard. Texto Unicode; nil se vazio ou não textual.
@@ -761,7 +799,7 @@ rusty.ui.Spacer{ size: number? }                          -- espaço flexível; 
 
 ### 9.10 Configuração, temas e teclas
 
-> **Fase 2.** Ainda não registrado nesta fase; ver 9.0.
+> **Fase 2**, menos `rusty.settings.get`, que já está registrado (9.0).
 
 ```lua
 rusty.config.get(key: string) -> boolean | number | string
@@ -974,9 +1012,9 @@ Cada pasta em [`docs/mods-examples/`](mods-examples/) tem `mod.ini` e `init.luau
 | [`command-duration`](mods-examples/command-duration/) | Distintivo na aba quando um comando longo termina em segundo plano, e notificação com a duração. | nenhuma | `command_finished`, `ui.tab.decorate`, `ui.tab.clear`, `notify`, `pane.info.visible` |
 | [`kitchen-sink`](mods-examples/kitchen-sink/) | Um exemplo de cada área: configurações de todos os tipos, store, tecla, tecla que engole, tema, menu, destaque, glifo, overlay com Row/Column/Progress/Spacer/List/Input, paleta. | `clipboard` | quase toda a API |
 
-Nesta fase nenhum exemplo roda por inteiro: cada um usa funções da fase 2 e tem a nota "Needs phase 2" no topo do
-`init.luau` (e no `mod.ini`, quando tem `[setting.*]`). `tests/mods_examples.rs` confere que cada nome usado está
-registrado ou anotado, que os `mod.ini` sem seções são válidos e que todos os `init.luau` compilam.
+Nenhum exemplo roda por inteiro ainda: cada um usa alguma função que falta e diz qual na nota "Needs phase 2" no topo
+do `init.luau`. `tests/mods_examples.rs` confere que cada nome usado está registrado ou anotado, que todos os `mod.ini`
+(com as suas `[setting.*]`) são válidos e que todos os `init.luau` compilam.
 
 Para a configuração completa de um exemplo, veja os comentários do `init.luau`. Os valores de `[mods.<nome>]` usados
 pelos exemplos são os das seções `[setting.*]` dos `mod.ini`.

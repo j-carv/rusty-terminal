@@ -7,6 +7,7 @@
 use rterm::core::config::{KeyChord, KeyName};
 use rterm::core::mods::actions::Action;
 use rterm::core::mods::events::{Event, KeyPress, OutputLine, Verdict};
+use rterm::core::mods::value::Value;
 use rterm::platform::mods::host::{Host, Options};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -511,4 +512,166 @@ fn a_request_made_before_a_mod_is_stopped_still_goes_out() {
         [Action::RunAction("toggle_zoom_pane".into())]
     );
     assert!(actions(&mut host).is_empty());
+}
+
+// ----- phase 2b: settings, the pure functions and the window's answers -----
+
+const SETTINGS: &str = "
+[setting.greeting]
+label = Greeting
+description = What the mod says.
+type = text
+default = hello
+
+[setting.limit]
+label = Limit
+description = How many times.
+type = int
+default = 5
+min = 1
+max = 10
+";
+
+#[test]
+fn a_setting_has_its_default_until_the_config_gives_a_value() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("settings");
+    let init = "rusty.on('tab_opened', function()
+  rusty.log(rusty.settings.get('greeting') .. ' ' .. tostring(rusty.settings.get('limit')))
+end)\n";
+    folder.write("conf", SETTINGS, init);
+    let mut host = folder.host();
+    host.enable(&["conf"]);
+    host.dispatch(&tab(1));
+    assert!(
+        folder.log_text().contains("hello 5"),
+        "{}",
+        folder.log_text()
+    );
+
+    let given = |key: &str, text: &str| ("conf".to_string(), key.to_string(), text.to_string());
+    host.set_settings(&[given("greeting", "oi"), given("limit", "99")]);
+    host.dispatch(&tab(2));
+    // 99 is over the maximum: the default stays and the user is told.
+    assert!(folder.log_text().contains("oi 5"), "{}", folder.log_text());
+    let notices = host.take_notices();
+    assert!(
+        notices.iter().any(|n| n.message.contains("limit")),
+        "{notices:?}"
+    );
+}
+
+#[test]
+fn a_setting_that_was_not_declared_is_an_error_for_the_mod() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("settings-unknown");
+    let init = "local ok, why = pcall(rusty.settings.get, 'nope')
+rusty.log('asked: ' .. tostring(ok) .. ' ' .. tostring(why))\n";
+    folder.write("conf", SETTINGS, init);
+    let mut host = folder.host();
+    host.enable(&["conf"]);
+    assert!(
+        folder.log_text().contains("asked: false"),
+        "{}",
+        folder.log_text()
+    );
+}
+
+#[test]
+fn the_functions_that_need_nothing_from_the_window_answer_by_themselves() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("pure");
+    let init = "local t = rusty.time.now()
+rusty.log('year ' .. tostring(t.year >= 2024))
+rusty.log('fmt ' .. rusty.time.format('%Y-%m-%d', { year = 2026, month = 3, day = 9, hour = 0, min = 0, sec = 0 }))
+rusty.log('os ' .. rusty.os.name())
+rusty.log('join ' .. rusty.path.join('C:\\\\a', 'b.txt'))
+rusty.log('base ' .. rusty.path.basename('C:\\\\a\\\\b.txt'))
+rusty.log('dir ' .. rusty.path.dirname('C:\\\\a\\\\b.txt'))
+rusty.log('width ' .. tostring(rusty.str.width('ab')))
+rusty.log('cut ' .. rusty.str.truncate('abcdef', 4))
+rusty.log('secret ' .. tostring(rusty.env('MY_API_TOKEN')))
+rusty.log('has ' .. tostring(rusty.api.has('rusty.tab.open')) .. ' ' .. tostring(rusty.api.has('rusty.nope')))\n";
+    folder.write("pure", "", init);
+    let mut host = folder.host();
+    host.enable(&["pure"]);
+    let log = folder.log_text();
+    for line in [
+        "year true",
+        "fmt 2026-03-09",
+        "os windows",
+        "join C:\\a\\b.txt",
+        "base b.txt",
+        "dir C:\\a",
+        "width 2",
+        "secret nil",
+        "has true false",
+    ] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    assert!(log.contains("cut abc"), "{log}");
+    assert!(host.statuses()[0].active, "{:?}", host.statuses());
+}
+
+#[test]
+fn what_only_the_window_knows_is_asked_while_the_mod_runs() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("ask");
+    let init = "rusty.on('tab_opened', function(tab)
+  local id = rusty.tab.open({ profile = 'dev' })
+  rusty.log('opened ' .. tostring(id))
+  rusty.log('focused ' .. tostring(rusty.pane.focused()))
+  local ok, why = pcall(rusty.tab.close, 7)
+  rusty.log('close ' .. tostring(ok) .. ' ' .. tostring(why))
+end)\n";
+    folder.write("asker", "permissions = spawn\n", init);
+    let mut host = folder.host();
+    host.enable(&["asker"]);
+    let mut asked = Vec::new();
+    let mut ask = |who: &str, name: &str, args: &[Value]| {
+        asked.push(format!("{who} {name} {args:?}"));
+        match name {
+            "tab.open" => Ok(Value::Number(42.0)),
+            "pane.focused" => Ok(Value::Number(3.0)),
+            _ => Err("no such tab".to_string()),
+        }
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let log = folder.log_text();
+    assert!(log.contains("opened 42"), "{log}");
+    assert!(log.contains("focused 3"), "{log}");
+    assert!(log.contains("close false"), "{log}");
+    assert!(log.contains("no such tab"), "{log}");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(asked[0].starts_with("asker tab.open"), "{asked:?}");
+    assert!(asked[0].contains("dev"), "{asked:?}");
+}
+
+#[test]
+fn a_window_function_needs_its_permission_and_a_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("ask-denied");
+    let init = "local ok, why = pcall(rusty.tab.open)
+rusty.log('open ' .. tostring(ok) .. ' ' .. tostring(why))
+local ok2, why2 = pcall(rusty.tab.list)
+rusty.log('list ' .. tostring(ok2) .. ' ' .. tostring(why2))\n";
+    folder.write("plain", "", init);
+    let mut host = folder.host();
+    host.enable(&["plain"]);
+    let log = folder.log_text();
+    assert!(log.contains("open false"), "{log}");
+    assert!(log.contains("spawn"), "{log}");
+    assert!(log.contains("list false"), "{log}");
+    assert!(log.contains("no window"), "{log}");
+    assert!(host.statuses()[0].active, "{:?}", host.statuses());
 }

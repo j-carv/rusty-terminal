@@ -37,6 +37,7 @@ use crate::core::mods::events::{Event, PaneRef};
 use crate::platform::render::Renderer;
 use crate::platform::shell;
 use crate::sys::user32::{self as u32api, Point};
+use std::path::PathBuf;
 
 /// How far from a divider's line the pointer still grabs it, at 96 DPI.
 const DIVIDER_GRAB: u32 = 3;
@@ -142,7 +143,7 @@ impl State {
         self.pane_rects.iter().map(|(id, _)| *id).collect()
     }
 
-    fn pane_id(&self, value: u32) -> Option<PaneId> {
+    pub(super) fn pane_id(&self, value: u32) -> Option<PaneId> {
         self.tabs
             .tabs()
             .iter()
@@ -508,6 +509,16 @@ impl State {
 
     /// [`State::split_pane`] running `cmdline` instead of what the tab runs (`--split`).
     pub(super) fn split_with(&mut self, dir: Dir, cmdline: Option<&String>) -> Outcome {
+        self.split_in(dir, cmdline, None)
+    }
+
+    /// [`State::split_with`] starting in folder `folder` instead of the focused pane's.
+    pub(super) fn split_in(
+        &mut self,
+        dir: Dir,
+        cmdline: Option<&String>,
+        folder: Option<PathBuf>,
+    ) -> Outcome {
         let geo = self.pane_geometry();
         let focused = self.active_id();
         let Some(rect) = self.pane_rects.iter().find(|(id, _)| *id == focused) else {
@@ -530,7 +541,8 @@ impl State {
         if let Some(cmdline) = cmdline {
             launch.cmdline = cmdline.to_string();
         }
-        let cwd = shell::start_dir_for(self.session.term.grid.cwd.as_deref(), None);
+        let cwd =
+            folder.or_else(|| shell::start_dir_for(self.session.term.grid.cwd.as_deref(), None));
         let spec = TabSpec {
             launch,
             cwd,

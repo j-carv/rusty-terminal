@@ -59,7 +59,7 @@ impl State {
     pub(super) fn apply_config(&mut self, new: Config) -> Outcome {
         let old = std::mem::replace(&mut self.config, new);
         let relayout = needs_relayout(&old, &self.config);
-        self.mods_config_changed(&old.mods);
+        self.mods_config_changed(&old);
         let cfg = &self.config;
         if relayout {
             self.renderer.set_config(cfg);

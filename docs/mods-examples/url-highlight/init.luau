@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.open_url, rusty.pane.last_output, rusty.regex.compile, rusty.ui.highlight.add, rusty.ui.palette.add, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.regex.compile, rusty.ui.highlight.add, rusty.ui.palette.add, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Link highlighting. Ctrl+click on a link is still handled by the terminal itself, so this
 -- mod only draws the links and adds a palette entry for the last link of the last output.

@@ -23,8 +23,8 @@ fn mods_dll() -> PathBuf {
         .join("rusty_mods.dll")
 }
 
-/// The API the host registers in this phase, by path (`API` in `platform::mods::host`).
-const REGISTERED: [&str; 12] = [
+/// The API the host registers in this phase, by path (`api_paths` in the mods DLL's host).
+const REGISTERED: [&str; 44] = [
     "rusty.on",
     "rusty.off",
     "rusty.log",
@@ -37,6 +37,38 @@ const REGISTERED: [&str; 12] = [
     "rusty.action",
     "rusty.notify",
     "rusty.pane.send_text",
+    "rusty.time.now",
+    "rusty.time.format",
+    "rusty.os.name",
+    "rusty.os.home",
+    "rusty.env",
+    "rusty.path.join",
+    "rusty.path.basename",
+    "rusty.path.dirname",
+    "rusty.str.width",
+    "rusty.str.truncate",
+    "rusty.settings.get",
+    "rusty.api.has",
+    "rusty.tab.open",
+    "rusty.tab.close",
+    "rusty.tab.focus",
+    "rusty.tab.set_title",
+    "rusty.tab.list",
+    "rusty.tab.focused",
+    "rusty.pane.split",
+    "rusty.pane.close",
+    "rusty.pane.focus",
+    "rusty.pane.focused",
+    "rusty.pane.list",
+    "rusty.pane.info",
+    "rusty.pane.text",
+    "rusty.pane.last_output",
+    "rusty.pane.selection",
+    "rusty.os.cwd",
+    "rusty.clipboard.get",
+    "rusty.clipboard.set",
+    "rusty.open_url",
+    "rusty.search.open",
 ];
 
 /// The phrase an example uses to say it needs functions this phase lacks.
@@ -97,13 +129,8 @@ fn examples_have_valid_manifests_and_compile() {
     let dirs = example_dirs();
     for dir in &dirs {
         let text = fs::read_to_string(dir.join("mod.ini")).expect("mod.ini");
-        // Settings sections are phase 2. A manifest that uses them must say so.
         if let Err(problems) = manifest::parse(&text) {
-            assert!(
-                text.contains(NOTE),
-                "{}: mod.ini does not parse and has no '{NOTE}' note: {problems:?}",
-                dir.display()
-            );
+            panic!("{}: mod.ini does not parse: {problems:?}", dir.display());
         }
     }
     if !Path::new(ENGINE).is_file() || !mods_dll().is_file() {

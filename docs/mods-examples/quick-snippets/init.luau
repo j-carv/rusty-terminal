@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.keys.bind, rusty.settings.get, rusty.ui, rusty.ui.overlay.open, rusty.ui.palette.add are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.keys.bind, rusty.ui, rusty.ui.overlay.open, rusty.ui.palette.add are not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Quick snippets: Ctrl+Alt+S (or the palette entry) opens a popup with a filterable list.
 -- Enter types the chosen snippet into the focused pane. Typing is an action of the program

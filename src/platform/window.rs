@@ -63,6 +63,7 @@ mod idmap;
 mod links;
 mod modal;
 mod mods;
+mod mods_api;
 mod panes;
 mod pointer;
 mod popup;

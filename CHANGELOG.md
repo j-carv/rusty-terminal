@@ -14,6 +14,14 @@ cada entrada fica na seção do release que a publica.
   com a quebra no fim é colada sem a quebra: ela espera o seu `Enter` em vez de rodar sozinha. Texto com caracteres
   de controle pergunta sempre. Programas que pedem "bracketed paste" (editores, shells que distinguem o que foi
   colado) recebem o texto como antes. Desliga em Configurações → Clipboard → "Safe paste" (`[clipboard] safe_paste`).
+- **Mods: abas, painéis, texto e configurações.** Um mod em Luau agora abre, fecha, foca e renomeia abas
+  (`rusty.tab.*`), divide, fecha e foca painéis (`rusty.pane.*`), lê a tela, a última saída e a seleção de um painel
+  (com a permissão `pane_text`), usa a área de transferência (permissão `clipboard`), abre a busca e, a partir de uma
+  tecla, abre um link. A resposta vem na hora: `rusty.tab.open()` devolve o número da aba nova. Também chegaram
+  `rusty.time.*`, `rusty.os.*`, `rusty.env`, `rusty.path.*`, `rusty.str.*` e `rusty.api.has`.
+- **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
+  faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
+  quando o arquivo é salvo, sem reiniciar.
 - **Licença MIT** (`LICENSE`). O `.zip` e o instalador passam a levar o arquivo, junto com as licenças do Luau e do
   Lua (`docs\LICENSE-luau.txt`, `docs\LICENSE-lua.txt`), que acompanham o `rusty-luau.dll`.
 

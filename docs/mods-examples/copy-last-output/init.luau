@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.clipboard.set, rusty.pane.last_output, rusty.ui.palette.add, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.ui.palette.add, rusty.notify(text, opts) are not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Palette entry: copies the output of the last command, without blank lines at its edges.
 -- The built-in copy_last_output action copies the output as it is; this one trims it and

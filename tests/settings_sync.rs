@@ -315,8 +315,9 @@ fn every_section_and_key_of_config_is_in_the_schema() {
         };
         match indent {
             // `[profile.<name>]` sections are free-form, like `[themes.<name>]`: the user names
-            // them, so there is no fixed key for the schema to list (see the test below).
-            4 if name == "profiles" => section = String::new(),
+            // them, so there is no fixed key for the schema to list (see the test below). The
+            // same goes for `[mods.<name>]`: its keys are the settings that mod declares.
+            4 if name == "profiles" || name == "mod_settings" => section = String::new(),
             4 => {
                 assert!(
                     SETTINGS.iter().any(|s| s.section == name),
