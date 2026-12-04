@@ -96,6 +96,9 @@ FILES=(
   "$ROOT/docs/MODS.md:docs/MODS.md"
   "$ROOT/docs/MODDING.md:docs/MODDING.md"
   "$ROOT/docs/MODDING.en.md:docs/MODDING.en.md"
+  "$ROOT/LICENSE:LICENSE"
+  "$ROOT/vendor/luau/LICENSE.txt:docs/LICENSE-luau.txt"
+  "$ROOT/vendor/luau/lua_LICENSE.txt:docs/LICENSE-lua.txt"
 )
 for pair in "${FILES[@]}"; do
   src=${pair%%:*}
@@ -105,11 +108,6 @@ for pair in "${FILES[@]}"; do
 done
 cp -r "$ROOT/docs/mods-examples" "$PKG/docs/mods-examples"
 cp -r "$ROOT/docs/mods-template" "$PKG/docs/mods-template"
-if [ -f "$ROOT/LICENSE" ]; then
-  cp "$ROOT/LICENSE" "$PKG/LICENSE"
-else
-  echo "package-release: AVISO: sem LICENSE no repositorio; o pacote sai sem licenca (ver README, Licenca)"
-fi
 
 {
   echo "Rusty $VERSION"

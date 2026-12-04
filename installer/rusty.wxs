@@ -120,6 +120,10 @@
         <File Id="F_RustyUi" Source="$(var.StageDir)/rusty_ui.dll" />
         <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_RustyUi" Type="integer" Value="1" KeyPath="yes" />
       </Component>
+      <Component Id="C_License" Guid="0D15A454-D98E-42E6-8C69-30A5ED14E394">
+        <File Id="F_License" Source="$(var.StageDir)/LICENSE" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_License" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
       <Component Id="C_ReadmePt" Guid="7C422B5F-3E03-40EF-9C49-AEA44597183C">
         <File Id="F_ReadmePt" Source="$(var.StageDir)/README.md" />
         <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_ReadmePt" Type="integer" Value="1" KeyPath="yes" />
@@ -368,6 +372,14 @@
         <File Id="F_DocChecklist" Source="$(var.StageDir)/docs/WINDOWS-CHECKLIST.md" />
         <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_DocChecklist" Type="integer" Value="1" KeyPath="yes" />
       </Component>
+      <Component Id="C_LicenseLuau" Guid="663DCBA5-C83E-49B5-A6F1-D3A9DE1046AB">
+        <File Id="F_LicenseLuau" Source="$(var.StageDir)/docs/LICENSE-luau.txt" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_LicenseLuau" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="C_LicenseLua" Guid="975CBB28-9D0E-47D8-AC96-D2EF5FC3B9F9">
+        <File Id="F_LicenseLua" Source="$(var.StageDir)/docs/LICENSE-lua.txt" />
+        <RegistryValue Root="HKCU" Key="Software\Rusty\Components" Name="C_LicenseLua" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
     </DirectoryRef>
 
     <DirectoryRef Id="MODSTEMPLATEDIR">
@@ -410,6 +422,9 @@
       <ComponentRef Id="C_RustyLuau" />
       <ComponentRef Id="C_RustyMods" />
       <ComponentRef Id="C_RustyUi" />
+      <ComponentRef Id="C_License" />
+      <ComponentRef Id="C_LicenseLuau" />
+      <ComponentRef Id="C_LicenseLua" />
       <ComponentRef Id="C_ReadmePt" />
       <ComponentRef Id="C_ReadmeEn" />
       <ComponentRef Id="C_ConfigExample" />

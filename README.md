@@ -131,8 +131,8 @@ branch de trabalho, mas não está aqui.
 | OSC 9 e OSC 777 (notificações) | pronto | Aviso quando um comando longo termina com a janela sem foco |
 | Kitty keyboard protocol | pronto | Pilha de flags por tela, como no protocolo do kitty |
 | Teclado: AltGr, IME, teclas de função, numpad | validar | IME via imm32, carregado dinamicamente. 134 casos de tecla ponta a ponta sob Wine (`scripts/demo/check-keys.sh`) |
-| win32-input-mode (`?9001`) | não neste branch | Em andamento em `wip/win32-input-mode` |
-| Imagens: protocolo gráfico do kitty e sixel | não neste branch | Em andamento em `wip/terminal-images-v2` |
+| win32-input-mode (`?9001`) | validar | Teclas combinadas e o PSReadLine recebem o evento de tecla inteiro |
+| Imagens: protocolo gráfico do kitty e sixel | validar | `[graphics] enabled` (padrão ligado) e `memory_mb` (padrão 32) |
 
 ### Janela e interface
 
@@ -148,7 +148,10 @@ branch de trabalho, mas não está aqui.
 | Links clicáveis | pronto | `Ctrl+clique` em URLs e em `caminho:linha:col`, com editor configurável |
 | Ícones de janela | pronto | `[window] icon = "rusted"` (padrão) ou `"forged"` |
 | Hot reload da configuração | pronto | Monitoramento do diretório (`FindFirstChangeNotification`), sem polling. Config inválida mantém a anterior |
-| Quake mode, opacidade da janela, paleta de comandos | não implementado | Estão na fila de ideias de QoL, não no código |
+| Paleta de comandos | pronto | `Ctrl+Shift+P`: abas, perfis, shells encontrados, WSL, hosts do SSH e todas as ações |
+| Modo Quake | validar | Tecla global (`toggle_quake`, sem tecla por padrão) com altura, largura e tela configuráveis |
+| Sugestões de comando | validar | Com o prompt do Rusty: o resto do comando em cinza e até 10 comandos já usados |
+| Arrastar e soltar, opacidade da janela | não implementado | Arrastar e soltar está aprovado (`IDropTarget`), mas ainda não está no código |
 
 ### Shell e ferramentas
 
@@ -189,7 +192,7 @@ Windows real. As metas são as de [PLAN.md](PLAN.md).
 | Vazão do núcleo (sem janela) | — | 100 MB em ~0,42 s; ASCII ~252 MB/s | Linux nativo, M11A | medida do núcleo |
 | Enxurrada de 30 s (release) | — | ~84 MiB/s; ping p95 4,2 ms; memória privada estável | Wine, `scripts/stress.sh` | estresse |
 | CPU ociosa sem foco | ~0% | nenhum `WM_TIMER`; 60 ms de CPU em 10 s, contando a subida | Wine | dentro |
-| `rterm.exe` (release) | < 1 MB | 847 360 bytes | última medição em PROGRESS.md | dentro (limite duro 1 048 576) |
+| `rterm.exe` (release) | < 1 MB | 1 031 680 bytes | build de release cruzado, 2026-12-04 | dentro (limite duro 1 048 576) |
 | `rusty-prompt print` | — | ~2,7 ms (repo normal); ~12 ms (30 mil arquivos) | Linux | ver [docs/PROMPT.md](docs/PROMPT.md) |
 
 Testes: cerca de 1 270 atributos `#[test]` no workspace (contagem estática), 153 casos golden e 42
@@ -463,14 +466,12 @@ cada milestone, em [PROGRESS.md](PROGRESS.md); as travas conhecidas, em [BLOCKED
 | M13 | comandos Unix (`rusty-utils`) | concluído; os scripts PowerShell de instalação não foram executados |
 | M14 | prompt e integração | prompt pronto; integração com o PowerShell não executada |
 
-**Em andamento em outras branches** (não estão nesta branch):
+**Mods em Luau:** a fase 1 está no código (motor, eventos, `rusty.action`, `rusty.pane.send_text`, `rusty.notify`,
+`rusty.store`). A fase 2b (paleta, barra de status, timers, regex e as configurações `[setting.*]` dos mods) ainda não
+existe; os exemplos de `docs/mods-examples/` foram escritos para ela e, fora o `hello`, não rodam hoje
+(veja [docs/MODDING.md](docs/MODDING.md), seção 9.1).
 
-- `wip/win32-input-mode`: modo `?9001` para PSReadLine e teclas combinadas. Falta o gate verde e a
-  validação.
-- `wip/terminal-images-v2`: imagens no terminal (protocolo gráfico do kitty e sixel) e logo em alta
-  resolução no `rusty-config`.
-- `wip/luau-mods`: mods em Luau. A fase 1 (motor e API) está em andamento e sem verificação; a ligação
-  à janela vem depois.
+O trabalho acontece na branch `develop`; a `main` só recebe o que está pronto.
 
 **Próximo passo principal:** rodar o [roteiro de validação no Windows real](docs/WINDOWS-CHECKLIST.md)
 (itens `W-x.y`), que cobre `verify.ps1`, `bench.ps1`, o instalador, teclado, IME, DPI e as ferramentas
