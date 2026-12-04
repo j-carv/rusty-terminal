@@ -70,7 +70,7 @@ if (-not $SkipBuild) {
     # Mesmas flags do verify.ps1 (o cache do target\ e o mesmo).
     $env:RUSTFLAGS = '-D warnings'
     Write-Host "package-release: build release ($Win)"
-    cargo build --release --workspace --target $Win
+    Invoke-CargoRelease --workspace --target $Win
     Assert-Native 'cargo build'
     & "$PSScriptRoot\build-luau.ps1"
 }

@@ -24,6 +24,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib.sh
+. "$ROOT/scripts/lib.sh"
 
 WIN=x86_64-pc-windows-gnu
 REL="$ROOT/target/$WIN/release"
@@ -58,7 +60,7 @@ if [ "${RELEASE_SKIP_BUILD:-0}" != 1 ]; then
   # Mesmas flags do verify.sh (o cache do target/ e o mesmo).
   export RUSTFLAGS="-D warnings"
   echo "package-release: build release ($WIN)"
-  cargo build --release --workspace --target "$WIN"
+  cargo_release --workspace --target "$WIN"
   scripts/build-luau.sh
 fi
 

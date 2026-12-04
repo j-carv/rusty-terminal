@@ -193,7 +193,7 @@ Windows real. As metas são as de [PLAN.md](PLAN.md).
 | Vazão do núcleo (sem janela) | — | 100 MB em ~0,42 s; ASCII ~252 MB/s | Linux nativo, M11A | medida do núcleo |
 | Enxurrada de 30 s (release) | — | ~84 MiB/s; ping p95 4,2 ms; memória privada estável | Wine, `scripts/stress.sh` | estresse |
 | CPU ociosa sem foco | ~0% | nenhum `WM_TIMER`; 60 ms de CPU em 10 s, contando a subida | Wine | dentro |
-| `rterm.exe` (release) | < 1 MB | 1 031 680 bytes | build de release cruzado, 2026-12-04 | dentro (limite duro 1 048 576) |
+| `rterm.exe` (release) | < 1 MB | 858 624 bytes | build de release cruzado, 2026-12-04 (std recompilada sem backtrace) | dentro (limite duro 1 048 576) |
 | `rusty-prompt print` | — | ~2,7 ms (repo normal); ~12 ms (30 mil arquivos) | Linux | ver [docs/PROMPT.md](docs/PROMPT.md) |
 
 Testes: cerca de 1 270 atributos `#[test]` no workspace (contagem estática), 153 casos golden e 42
@@ -278,6 +278,10 @@ Pré-requisitos: Windows 10 1809 ou mais novo (ou Windows 11) e a toolchain Rust
 cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -AddToPath
 ```
+
+Os pacotes publicados saem ~17% menores que esse build comum: os scripts de release recompilam a biblioteca
+padrão sem o código de backtrace (`cargo_release` em `scripts/lib.sh`, `Invoke-CargoRelease` em `scripts\lib.ps1`;
+ver [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), "Passe de tamanho E").
 
 O instalador é por usuário: não pede administrador, não usa COM, e tudo fica em `%LOCALAPPDATA%` e em
 `HKCU`. Ele cria o atalho no Menu Iniciar e o item "Open in Rusty" no Explorer. As opções (`-Desktop`,

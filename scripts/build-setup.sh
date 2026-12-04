@@ -12,6 +12,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib.sh
+. "$ROOT/scripts/lib.sh"
 
 WIN=x86_64-pc-windows-gnu
 [ $# -ge 1 ] && [ $# -le 3 ] || { echo "uso: scripts/build-setup.sh <versao> [<arquivo.msi>] [<saida.exe>]" >&2; exit 2; }
@@ -22,7 +24,7 @@ OUT=${3:-$ROOT/dist/$NAME-setup.exe}
 [ -s "$MSI" ] || { echo "build-setup: falta o MSI: $MSI (rode scripts/package-release.sh antes)" >&2; exit 1; }
 MSI="$(cd "$(dirname "$MSI")" && pwd)/$(basename "$MSI")"
 
-RUSTY_SETUP_MSI="$MSI" RUSTY_SETUP_VERSION="$VERSION" cargo build --release -p rusty-setup --target "$WIN"
+RUSTY_SETUP_MSI="$MSI" RUSTY_SETUP_VERSION="$VERSION" cargo_release -p rusty-setup --target "$WIN"
 mkdir -p "$(dirname "$OUT")"
 cp "$ROOT/target/$WIN/release/rusty-setup.exe" "$OUT"
 

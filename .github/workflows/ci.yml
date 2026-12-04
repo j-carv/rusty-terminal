@@ -89,10 +89,15 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
 
       - name: Alvo x86_64-pc-windows-gnu
-        run: rustup target add x86_64-pc-windows-gnu
+        # rust-src: os builds de release recompilam a biblioteca padrao (scripts/lib.sh, cargo_release).
+        run: rustup target add x86_64-pc-windows-gnu && rustup component add rust-src
 
-      - name: Build de release
-        run: cargo build --release --workspace --target x86_64-pc-windows-gnu
+      - name: Build de release (std recompilada sem backtrace; Invoke-CargoRelease em scripts\lib.ps1)
+        shell: pwsh
+        run: |
+          . .\scripts\lib.ps1
+          Invoke-CargoRelease --workspace --target x86_64-pc-windows-gnu
+          exit $LASTEXITCODE
 
       - name: rusty-luau.dll (motor de mods)
         shell: pwsh
@@ -147,7 +152,8 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
 
       - name: Alvo x86_64-pc-windows-gnu
-        run: rustup target add x86_64-pc-windows-gnu
+        # rust-src: os builds de release recompilam a biblioteca padrao (scripts/lib.sh, cargo_release).
+        run: rustup target add x86_64-pc-windows-gnu && rustup component add rust-src
 
       - name: scripts\verify.ps1
         shell: pwsh
@@ -198,7 +204,8 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
 
       - name: Alvo x86_64-pc-windows-gnu
-        run: rustup target add x86_64-pc-windows-gnu
+        # rust-src: os builds de release recompilam a biblioteca padrao (scripts/lib.sh, cargo_release).
+        run: rustup target add x86_64-pc-windows-gnu && rustup component add rust-src
 
       - name: WiX Toolset v3 (candle e light do MSI)
         shell: pwsh

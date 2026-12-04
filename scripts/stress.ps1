@@ -68,7 +68,7 @@ function Invoke-ReleaseFlood {
     # Os testes de inundacao contra o executavel de release (precisa de `cargo build --release`).
     $exe = Get-RtermExe $root
     if (-not (Test-Path $exe)) {
-        cargo build --release @targetArgs
+        Invoke-CargoRelease @targetArgs
         if ($LASTEXITCODE -ne 0) { throw 'cargo build --release falhou' }
     }
     $env:RTERM_STRESS_FULL = '1'

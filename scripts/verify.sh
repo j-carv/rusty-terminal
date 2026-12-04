@@ -45,7 +45,7 @@ core_purity() {
 }
 
 # (a) build sem warnings (workspace: o terminal e os comandos Unix em utils/)
-step build-windows-release cargo build --release --workspace --target "$WIN"
+step build-windows-release cargo_release --workspace --target "$WIN"
 step build-native cargo build --workspace
 # (b0) motor de mods: target/mods/rusty-luau.dll, carregada pelos testes de mods (tests/mods_host.rs).
 step build-luau scripts/build-luau.sh

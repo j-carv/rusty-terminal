@@ -19,6 +19,9 @@ cada entrada fica na seção do release que a publica.
 
 ### Alterado
 
+- **Tudo ficou menor.** Os binários de release são compilados com a biblioteca padrão do Rust recompilada sem o código
+  de backtrace, que o Rusty não usa (ele tem o próprio registro de falhas). `rterm.exe`: 1 035 776 → 858 624 bytes
+  (−17%); `rusty-utils.exe`, `rusty_ui.dll` e `rusty_mods.dll` encolheram de 150 a 210 KB cada. Nenhuma função saiu.
 - **O modo Quake voltou a ter esse nome nas Configurações:** o atalho é "Quake: show or hide" (era "Show or hide from
   anywhere") e as opções da janela são "Quake height", "Quake width" e "Quake screen" (eram "Drop-down ..."). As
   chaves do arquivo não mudam.

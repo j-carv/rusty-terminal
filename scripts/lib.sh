@@ -12,6 +12,16 @@ _rterm_checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 unset TMPDIR
 export WINEPREFIX="${WINEPREFIX:-$_rterm_checkout/target/wineprefix}"
 
+# Build de release (cargo build --release mais os argumentos dados): a biblioteca padrao e recompilada
+# junto (-Zbuild-std, componente rust-src do rust-toolchain.toml) sem o recurso "backtrace", que o
+# Rusty nao usa (tem o proprio registro de falhas, platform/crash.rs) e que pesa ~140 KB em cada
+# binario. RUSTC_BOOTSTRAP=1 libera a opcao -Z no toolchain estavel fixado e vale so para este
+# comando: testes, clippy e builds de debug continuam no estavel puro. Exige --target nos argumentos.
+# Ver docs/ENVIRONMENT.md, "Passe de tamanho E".
+cargo_release() {
+  RUSTC_BOOTSTRAP=1 cargo build --release -Zbuild-std=std,panic_abort -Zbuild-std-features=panic-unwind "$@"
+}
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 
 # Milestone atual: variavel MILESTONE ou a linha "**Milestone atual:** Mx" do PROGRESS.md.

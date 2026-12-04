@@ -93,7 +93,7 @@ function Test-CorePurity {
 }
 
 # (a) build sem warnings (workspace: o terminal e os comandos Unix em utils\)
-Invoke-Step 'build-release' { cargo build --release --workspace @targetArgs }
+Invoke-Step 'build-release' { Invoke-CargoRelease --workspace @targetArgs }
 # (b0) motor de mods: target\mods\rusty-luau.dll, carregada pelos testes de mods (tests\mods_host.rs)
 Invoke-Step 'build-luau' { & "$PSScriptRoot\build-luau.ps1" }
 # (b0') host dos mods: rusty_mods.dll (mods-dll\), na pasta do perfil de teste (debug) para os testes
