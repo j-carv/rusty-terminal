@@ -7,6 +7,30 @@ cada entrada fica na seção do release que a publica.
 
 ## [Não lançado]
 
+## [0.1.0-alpha.6] - 2026-12-04
+
+O maior release até aqui: instalador com janela, paleta de comandos, sugestões de comando, modo Quake e tela de
+perfis, com o `rterm.exe` ainda abaixo de 1 MB.
+
+**Como instalar:** baixe `rusty-0.1.0-alpha.6-windows-x64-setup.exe` e abra. É por usuário, sem administrador, e
+desinstala pelo próprio Windows. O instalador ainda não é assinado: se o SmartScreen avisar, clique em
+"Mais informações" e "Executar assim mesmo". Dá para instalar por cima de uma alpha anterior. Windows 10 (1809 ou
+mais novo) ou Windows 11, x64.
+
+### Destaques
+
+- **Instalador com janela**, em português ou inglês: atalhos, "Open in Rusty" no Explorer e PATH numa tela só.
+- **Paleta de comandos** (`Ctrl+Shift+P`): busca sobre abas, perfis, shells, WSL, hosts do SSH e todas as ações.
+- **Sugestões de comando** enquanto você digita, tiradas do seu histórico. Precisa do prompt do Rusty ligado
+  (`Ctrl+,` → Shell → Rusty prompt, e uma aba nova).
+- **Modo Quake:** uma tecla global desce o terminal do topo da tela em qualquer programa.
+- **Tela de perfis** nas Configurações, e perfis com tema próprio.
+- **Menu no botão direito**, desenhado com o tema e sensível ao contexto.
+- **Prompt novo**, com blocos ligados por setas, sem Nerd Font.
+
+Parte do que é novo (sugestões de comando, modo Quake em vários monitores, atualização por cima de outra alpha) ainda
+não foi conferida num Windows real. Os detalhes de cada mudança vêm a seguir.
+
 ### Adicionado
 
 - **Sugestões de comando enquanto você digita.** Com o prompt do Rusty ligado, o terminal mostra em cinza, depois do
@@ -88,6 +112,11 @@ cada entrada fica na seção do release que a publica.
   Só o Windows real mostra o resultado (o Wine rasteriza com FreeType): conferir o item W-6.8 do checklist.
 
 ### Corrigido
+
+- **Sugestões de comando que não apareciam no Windows real** (relato do usuário, com o prompt do Rusty ligado): o
+  console do Windows pode entregar as marcas do prompt (OSC 133) antes de pintar o texto dele, e o Rusty tomava o
+  começo do prompt como o começo do comando. Quando as marcas `A` e `B` chegam no mesmo ponto, o comando passa a
+  começar onde o cursor está na primeira tecla. Causa deduzida, ainda não confirmada num Windows real.
 
 - **Prompt do Rusty repetindo sozinho sem parar** (relato do usuário, Windows real): o `rusty-init.ps1` passava o
   status do último comando como terceiro argumento do `ReadLine` do PSReadLine. Em versões do PSReadLine sem essa

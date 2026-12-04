@@ -107,6 +107,12 @@ pub(crate) struct ShellMarks {
     /// when the last `B` arrived. Gone once the command runs, and after a resize (the rows
     /// rewrap) until the next prompt.
     pub input: Option<(u64, usize)>,
+    /// Where the cursor was when the last `A` arrived.
+    pub prompt: Option<(u64, usize)>,
+    /// The last `B` arrived where its `A` did: the marks came ahead of the prompt text (a
+    /// console host passes them on at once and paints the text later), so the command starts
+    /// where the cursor is when the user begins to type.
+    pub early: bool,
     /// The text of the command that started last, until the host takes it.
     pub command: Option<String>,
 }
@@ -306,7 +312,7 @@ impl Grid {
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty());
         }
-        self.marks.input = (kind == MarkKind::CommandStart).then_some((line, self.cur.col));
+        self.place_input(kind, (line, self.cur.col));
         self.marks.insert(Mark {
             line,
             kind,
@@ -326,6 +332,26 @@ impl Grid {
                 push_capped(&mut self.command_finished, done);
             }
             _ => {}
+        }
+    }
+
+    /// Keeps track of where the command line starts as mark `kind` arrives at `at`.
+    fn place_input(&mut self, kind: MarkKind, at: (u64, usize)) {
+        let marks = &mut self.marks;
+        marks.early = kind == MarkKind::CommandStart && marks.prompt == Some(at);
+        marks.input = (kind == MarkKind::CommandStart && !marks.early).then_some(at);
+        if kind == MarkKind::PromptStart {
+            marks.prompt = Some(at);
+        }
+    }
+
+    /// The user is about to type. When the marks of the prompt came ahead of its text, the
+    /// command line starts here.
+    pub fn input_begins(&mut self) {
+        if self.marks.early && !self.alt_active {
+            self.marks.early = false;
+            let line = self.screen_top_abs() + self.cur.row as u64;
+            self.marks.input = Some((line, self.cur.col));
         }
     }
 
@@ -368,6 +394,7 @@ impl Grid {
         self.marks.truncate_from(top);
         self.marks.running = None;
         self.marks.input = None;
+        self.marks.early = false;
     }
 
     /// The command line being typed at a prompt of a shell that sends OSC 133: the text from

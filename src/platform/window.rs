@@ -421,6 +421,7 @@ impl State {
     /// Sends what the user typed: the view returns to the live screen first.
     fn send_user_input(&mut self, bytes: &[u8]) {
         self.hide_pointer();
+        self.session.term.grid.input_begins();
         // Typing replaces the selection, as in Windows Terminal.
         self.selection.clear();
         let grid = &mut self.session.term.grid;

@@ -312,6 +312,7 @@ impl Grid {
     /// saved one; while the alternate screen is up, the saved cursor stands for the main one.
     pub(super) fn reflow_main(&mut self, cols: usize, rows: usize) {
         self.marks.input = None;
+        self.marks.early = false;
         let live = !self.alt_active;
         let cursor = live.then_some(self.cur);
         let saved = self.saved[0].map(|s| (s.row, s.col, s.pending_wrap));

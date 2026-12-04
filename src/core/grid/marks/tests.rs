@@ -560,6 +560,25 @@ fn the_typed_command_is_the_text_from_the_b_mark_to_the_cursor() {
 }
 
 #[test]
+fn marks_that_come_ahead_of_the_prompt_text_start_the_command_where_typing_begins() {
+    // A console host hands the marks over at once and paints the prompt afterwards.
+    let mut t = term(20, 6, &format!("{A}{B}~/src main\r\n> "));
+    assert_eq!(t.grid.input_line(), None);
+    t.grid.input_begins();
+    assert_eq!(t.grid.input_line().as_deref(), Some(""));
+    t.feed(b"git st");
+    // Only the first key places the start.
+    t.grid.input_begins();
+    assert_eq!(t.grid.input_line().as_deref(), Some("git st"));
+    t.feed(format!("\r\n{C}out\r\n{}", d(0)).as_bytes());
+    assert_eq!(t.grid.take_command().as_deref(), Some("git st"));
+    // Marks in their place are not moved by typing.
+    t.feed(format!("{A}> {B}l").as_bytes());
+    t.grid.input_begins();
+    assert_eq!(t.grid.input_line().as_deref(), Some("l"));
+}
+
+#[test]
 fn a_typed_command_that_wraps_is_read_across_the_rows() {
     let mut t = term(10, 4, &format!("{A}> {B}echo 1234567"));
     assert_eq!(t.grid.cursor().row, 1);
