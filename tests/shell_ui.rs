@@ -406,6 +406,49 @@ fn copy_last_output_puts_its_text_on_the_clipboard() {
 }
 
 #[test]
+fn a_paste_of_several_lines_asks_first_and_one_line_does_not() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    const F6: usize = 0x75;
+    let config = format!("{CONFIG}f6 = paste\n");
+    let mut w = Window::start(&config, 0);
+    w.drain();
+    let owner = clipboard_owner();
+    set_clipboard(owner, "echo one\r\necho two\r\n");
+    w.key(F6);
+    assert_eq!(w.expect("rterm: paste ask: "), "lines=2");
+    // The question is the list: its line and the two lines of the text.
+    let shown = w.expect_where("rterm: suggest: ", |l| l.starts_with("items=3"));
+    assert!(shown.starts_with("items=3 chosen=0 ghost="), "{shown}");
+    // Any other key is dropped; Esc gives up without sending anything.
+    w.key(0x41);
+    assert!(w.quiet("rterm: paste answer: ", 500), "{:?}", w.seen);
+    w.key(0x1B);
+    assert_eq!(w.expect("rterm: paste answer: "), "false bytes=0");
+    // Enter pastes the two lines, without the line end after the last one.
+    w.key(F6);
+    w.expect("rterm: paste ask: ");
+    w.key(0x0D);
+    assert_eq!(w.expect("rterm: paste answer: "), "true bytes=17");
+    // One line (its line end is dropped) is pasted without a question.
+    set_clipboard(owner, "echo one\r\n");
+    w.key(F6);
+    assert!(w.quiet("rterm: paste ask: ", 1500), "{:?}", w.seen);
+    // With the setting off nothing asks.
+    drop(w);
+    let off = format!("{config}[clipboard]\nsafe_paste = false\n");
+    let mut w = Window::start(&off, 0);
+    w.drain();
+    set_clipboard(owner, "echo one\r\necho two\r\n");
+    w.key(F6);
+    assert!(w.quiet("rterm: paste ask: ", 1500), "{:?}", w.seen);
+}
+
+#[test]
 fn the_scrollbar_shows_a_tick_per_finished_command_and_only_when_asked() {
     let _serial = ONE_WINDOW_AT_A_TIME
         .lock()

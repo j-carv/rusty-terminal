@@ -92,6 +92,10 @@ omite nada.)
 - **Colar** continua sendo texto: bracketed paste (`?2004`) se o programa pediu, senão o texto cru (CR no lugar de quebras de
   linha). Não vira um evento por caractere. É o que o Windows Terminal faz, até onde me lembro (decisão de memória, não
   conferida); o conhost interpreta o texto colado como entrada VT de qualquer forma.
+- **Colagem segura** (`[clipboard] safe_paste`, ligada por padrão): quando o programa não pediu bracketed paste, a
+  quebra de linha depois da última linha não é enviada (uma linha colada espera o `Enter`) e um texto com várias linhas
+  é mostrado antes, numa lista junto do cursor: `Enter` cola, `Esc` desiste, as outras teclas são ignoradas até a
+  resposta. Texto com caracteres de controle (um `ESC`, por exemplo) pergunta sempre.
 - **Foco** (`?1004`), **mouse** (todos os formatos) e a roda como setas na tela alternativa (`?1007`) não mudam: continuam
   `CSI I`/`CSI O`, relatórios de mouse e setas legadas. O ConPTY entende todos.
 - **Estado do modo:** `Modes::win32_input` no `core::grid`. Um modo só para as duas telas (alternativa e principal), como no

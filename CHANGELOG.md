@@ -9,6 +9,11 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Colagem segura.** Colar um texto com várias linhas num prompt rodava cada linha na hora. Agora o Rusty mostra
+  quantas linhas são e as primeiras delas, junto do cursor, e só cola com `Enter` (`Esc` desiste). Uma linha copiada
+  com a quebra no fim é colada sem a quebra: ela espera o seu `Enter` em vez de rodar sozinha. Texto com caracteres
+  de controle pergunta sempre. Programas que pedem "bracketed paste" (editores, shells que distinguem o que foi
+  colado) recebem o texto como antes. Desliga em Configurações → Clipboard → "Safe paste" (`[clipboard] safe_paste`).
 - **Licença MIT** (`LICENSE`). O `.zip` e o instalador passam a levar o arquivo, junto com as licenças do Luau e do
   Lua (`docs\LICENSE-luau.txt`, `docs\LICENSE-lua.txt`), que acompanham o `rusty-luau.dll`.
 

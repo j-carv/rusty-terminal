@@ -117,6 +117,8 @@ const WM_CONFIG: u32 = u32api::WM_APP + 3;
 const WM_DEFERRED: u32 = u32api::WM_APP + 5;
 /// Posted when an entry of a context menu is picked; the `wparam` is its id (`popup.rs`).
 const WM_MENU_ACTION: u32 = u32api::WM_APP + 7;
+/// Posted by the thread that reads the clipboard: the paste asks first (`wparam` = pane id).
+const WM_PASTE_ASK: u32 = u32api::WM_APP + 8;
 /// The mods folder changed (posted by the watch thread of `mods.rs`).
 const WM_MODS: u32 = u32api::WM_APP + 6;
 const TIMER_BLINK: usize = 1;
@@ -500,6 +502,7 @@ impl State {
             WM_PTY => self.on_pty_message(wparam as u32),
             WM_MODS => self.on_mods_changed(),
             WM_MENU_ACTION => self.run_menu_entry(wparam),
+            WM_PASTE_ASK => self.on_paste_ask(wparam as u32),
             u32api::WM_HOTKEY => Outcome {
                 quake: Some(self.config.window.quake()),
                 ..Outcome::handled()

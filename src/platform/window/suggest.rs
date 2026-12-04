@@ -15,11 +15,17 @@
 //! Every pane has its own [`Suggest`] (it travels with the pane's other fields). It is
 //! brought up to date before the dirty rows are collected ([`State::suggest_refresh`]), so
 //! the rows the list covered or covers are redrawn with it, and it is painted over the rows
-//! like the search box. No timer. Debug builds log what is shown (`rterm: suggest: ...`) and
+//! like the search box. No timer.
+//!
+//! The same list asks before a paste of several lines (`core::paste`, `clip.rs`): while it
+//! asks, `Enter` pastes, `Esc` gives up and every other key is dropped.
+//!
+//! Debug builds log what is shown (`rterm: suggest: ...`) and
 //! what is taken (`rterm: suggest take: ...`); the tests read it.
 
 use super::{KeyRoute, Outcome, State};
-use crate::core::input::win32_input;
+use crate::core::input::{encode_paste, win32_input, InputModes};
+use crate::core::paste::{question, trimmed};
 use crate::core::suggest::{place, rest, History, Place};
 use crate::platform::keyboard::{vk, KeyEvent};
 use std::io::{Read, Seek, SeekFrom};
@@ -76,6 +82,8 @@ pub(super) struct Suggest {
     version: u32,
     /// What is on the screen.
     drawn: Option<Drawn>,
+    /// Text waiting for the answer to "paste this?"; `items` is the question meanwhile.
+    paste: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -97,14 +105,14 @@ impl Suggest {
     /// The dimmed text after the cursor: what is left of the chosen (or first) suggestion.
     fn ghost(&self) -> &str {
         let item = self.items.get(self.selected.unwrap_or(0));
-        item.filter(|_| !self.closed)
+        item.filter(|_| !self.closed && self.paste.is_none())
             .and_then(|item| rest(&self.typed, item))
             .unwrap_or("")
     }
 
     fn set(&mut self, typed: Option<String>, known: &mut Known) {
         let typed = typed.filter(|t| !t.trim().is_empty()).unwrap_or_default();
-        if typed == self.typed {
+        if typed == self.typed || self.paste.is_some() {
             return;
         }
         self.items.clear();
@@ -116,6 +124,27 @@ impl Suggest {
         self.selected = None;
         self.closed = false;
         self.version = self.version.wrapping_add(1);
+    }
+}
+
+impl Suggest {
+    /// Shows the question for `text`, or goes back to the suggestions (`None`).
+    fn ask(&mut self, text: Option<String>) {
+        self.items = text.as_deref().map(question).unwrap_or_default();
+        self.selected = text.is_some().then_some(0);
+        self.paste = text;
+        self.typed.clear();
+        self.closed = false;
+        self.version = self.version.wrapping_add(1);
+    }
+}
+
+/// What of `text` a safe paste sends: a program that did not ask for bracketed paste does not
+/// get the line ends after the last line.
+pub(super) fn paste_text<'a>(text: &'a str, modes: &InputModes) -> &'a str {
+    match modes.bracketed_paste {
+        true => text,
+        false => trimmed(text),
     }
 }
 
@@ -213,8 +242,43 @@ impl State {
         }
     }
 
+    /// A paste that needs an answer (`clip.rs`): pane `id` shows the question.
+    pub(super) fn paste_ask(&mut self, id: u32, text: String) -> Outcome {
+        if cfg!(debug_assertions) {
+            eprintln!("rterm: paste ask: lines={}", text.lines().count());
+        }
+        self.with_pane(id, |s| {
+            s.suggest.ask(Some(text));
+            s.suggest_mark_rows();
+        });
+        self.refreshed()
+    }
+
+    /// The keys while a paste waits for its answer.
+    fn paste_route(&mut self, ev: &KeyEvent) -> Option<KeyRoute> {
+        let yes = ev.vk == vk::RETURN;
+        if ev.flags.released || !(yes || ev.vk == vk::ESCAPE) {
+            return Some(KeyRoute::Consumed(Outcome::handled()));
+        }
+        let text = self.suggest.paste.take()?;
+        self.suggest.ask(None);
+        let modes = self.input_modes();
+        let mut bytes = Vec::new();
+        if yes {
+            encode_paste(paste_text(&text, &modes), &modes, &mut bytes);
+        }
+        if cfg!(debug_assertions) {
+            eprintln!("rterm: paste answer: {yes} bytes={}", bytes.len());
+        }
+        self.send(&bytes);
+        Some(KeyRoute::Consumed(self.refreshed()))
+    }
+
     /// The keys of the list (see the module docs). `None`: the key is not for it.
     pub(super) fn suggest_route(&mut self, ev: &KeyEvent) -> Option<KeyRoute> {
+        if self.suggest.paste.is_some() {
+            return self.paste_route(ev);
+        }
         let key = self.suggest_key(ev)?;
         if ev.flags.released {
             return Some(KeyRoute::Consumed(Outcome::handled()));
