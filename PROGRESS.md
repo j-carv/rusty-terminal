@@ -1405,3 +1405,7 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   trabalho da tela do ponteiro (`MonitorFromPoint` + `GetMonitorInfoW`, bindings novos) ou da principal. Teste em
   `tests/modal_window.rs` (troca o config com a janela aberta e confere o retângulo). Sem animação: precisa de
   Windows real para validar. A validar no Windows real com dois monitores: W-6.8f.
+- **Cantos e histórico.** `render/chrome.rs`: `corner_cover` (cobertura por pixel do quarto de círculo) no
+  `round_rect`; a linha de destaque da aba ativa é um retângulo próprio entre os cantos. `rusty-init.ps1`: setas em
+  `HistorySearchBackward/Forward` e `rhistory` (`Install-Module PSReadLine` para o usuário, sob pedido). Não testado
+  num PowerShell real daqui (sem pwsh no container): conferir no Windows.

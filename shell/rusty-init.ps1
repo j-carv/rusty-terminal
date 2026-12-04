@@ -226,7 +226,14 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
             }
             try { Set-PSReadLineOption -PredictionViewStyle ListView } catch { }
 
+            # Up and Down walk the history of what starts like the text already typed (all of it when
+            # the line is empty). Works on every PSReadLine, also the 2.0 of Windows PowerShell 5.1,
+            # which has no predictions.
+            try { Set-PSReadLineOption -HistorySearchCursorMovesToEnd:$true } catch { }
+
             $keys = @(
+                @('UpArrow', 'HistorySearchBackward'),
+                @('DownArrow', 'HistorySearchForward'),
                 @('Tab', 'MenuComplete'),
                 @('Ctrl+r', 'ReverseSearchHistory'),
                 @('Ctrl+s', 'ForwardSearchHistory'),
@@ -261,6 +268,29 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
                     }
                     [Microsoft.PowerShell.PSConsoleReadLine]::AcceptLine()
                 }
+            }
+        }
+    }
+
+    # ---- rhistory: suggestions from the history as you type ---------------------------------------
+
+    # The list of suggestions needs PSReadLine 2.2 or newer; Windows PowerShell 5.1 comes with 2.0. Nothing is
+    # downloaded unless the user runs this.
+    if ($env:RUSTY_NO_PSREADLINE -ne '1') {
+        function global:rhistory {
+            $loaded = Get-Module -Name PSReadLine
+            if ($loaded -and ($loaded.Version -ge [version]'2.2.0')) {
+                'PSReadLine ' + $loaded.Version + ': suggestions from your history are on. F2 switches between the list and the inline text.'
+                return
+            }
+            $now = 'not loaded'
+            if ($loaded) { $now = [string]$loaded.Version }
+            'PSReadLine here is ' + $now + '; suggestions need 2.2 or newer. Installing it for your user from the PowerShell Gallery...'
+            try {
+                Install-Module -Name PSReadLine -Scope CurrentUser -Force -SkipPublisherCheck -AllowClobber -ErrorAction Stop
+                'Done. Open a new tab: what you type is completed from your history.'
+            } catch {
+                Write-Error ('rhistory: could not install PSReadLine: ' + $_.Exception.Message)
             }
         }
     }

@@ -54,6 +54,14 @@ cada entrada fica na seção do release que a publica.
 
 ### Alterado
 
+- **Abas sem serrilhado.** Os cantos arredondados (abas, botões da faixa, barra de rolagem) agora suavizam todos os
+  pixels por onde o arco passa, e a linha laranja da aba ativa virou uma barra própria na parte reta do topo, em vez
+  de ser cortada em degraus pelos cantos.
+- **Prompt do Rusty: histórico nas setas.** Com o prompt ligado, `↑`/`↓` percorrem só os comandos que começam com o
+  que já foi digitado (com a linha vazia, o histórico todo). As sugestões enquanto digita (lista do histórico) pedem
+  o PSReadLine 2.2 ou mais novo; o Windows PowerShell 5.1 vem com o 2.0, e o comando novo `rhistory` instala a versão
+  atual para o usuário (só quando você roda).
+
 - **Tecla global (modo Quake) configurável.** Em Configurações → Window: "Drop-down height" (20 a 100% da área de
   trabalho, padrão 50), "Drop-down width" (30 a 100%, centralizada, padrão 100) e "Drop-down screen" (a tela principal
   ou a tela em que o mouse está). No arquivo: `[window] quake_height`, `quake_width`, `quake_monitor`. O atalho passou

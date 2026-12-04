@@ -165,6 +165,17 @@ fn corner_inset(r: u32, d: u32) -> f32 {
     r - (r * r - dy * dy).max(0.0).sqrt()
 }
 
+/// How much (0 to 1) of the pixel at column `dx` and row `d`, both counted from the outer
+/// corner of a quarter circle of radius `r`, lies inside the circle.
+fn corner_cover(r: u32, dx: u32, d: u32) -> f32 {
+    if dx >= r || d >= r {
+        return 1.0;
+    }
+    let r = r as f32;
+    let (cx, cy) = (r - dx as f32 - 0.5, r - d as f32 - 0.5);
+    (r - (cx * cx + cy * cy).sqrt() + 0.5).clamp(0.0, 1.0)
+}
+
 /// Coverage (0 to 1) of a pixel centred at `(px, py)` by a line of `thickness` pixels from
 /// `a` to `b`.
 fn line_coverage(a: (f32, f32), b: (f32, f32), thickness: f32, (px, py): (f32, f32)) -> f32 {
@@ -326,12 +337,29 @@ impl Renderer {
                 continue;
             }
             self.flush_run(r, run.take());
-            let solid = inset.ceil() as i32;
+            // The corner this row crosses, and the row counted from that corner's outer edge.
+            let (radius, d) = if dy < top_r {
+                (top_r, dy)
+            } else {
+                (bottom_r, r.h - 1 - dy)
+            };
             let row = y + dy as i32;
+            // Every pixel the arc touches gets its share of the colour: near the top of the arc
+            // that is several pixels of the same row, not only the last one.
+            let mut solid = 0;
+            while solid < radius as i32 {
+                let cover = corner_cover(radius, solid as u32, d);
+                if cover >= 1.0 {
+                    break;
+                }
+                if cover > 0.0 {
+                    let edge = blend(color, under, (cover * 255.0) as u8);
+                    self.fill_px((x + solid, row, 1, 1), edge);
+                    self.fill_px((x + w - 1 - solid, row, 1, 1), edge);
+                }
+                solid += 1;
+            }
             self.fill_px((x + solid, row, w - 2 * solid, 1), color);
-            let edge = blend(color, under, ((solid as f32 - inset) * 255.0) as u8);
-            self.fill_px((x + solid - 1, row, 1, 1), edge);
-            self.fill_px((x + w - solid, row, 1, 1), edge);
         }
         self.flush_run(r, run);
     }
@@ -620,13 +648,18 @@ impl Renderer {
             let radius = self.metrics.tab_radius;
             let filet = self.metrics.focus_border;
             let active = view.active;
-            self.round_rect(t.rect, (radius, 0), p.strip, &|dy| {
-                if active && dy < filet {
-                    p.accent
-                } else {
-                    fill
-                }
-            });
+            self.round_rect(t.rect, (radius, 0), p.strip, &|_| fill);
+            if active {
+                // The accent is a bar of its own along the flat part of the top edge, with soft
+                // lower corners: cut by the corner arcs it would end in steps.
+                let bar = PxRect {
+                    x: t.rect.x + radius,
+                    y: t.rect.y,
+                    w: t.rect.w.saturating_sub(2 * radius),
+                    h: filet,
+                };
+                self.round_rect(bar, (0, filet), fill, &|_| p.accent);
+            }
         }
         self.paint_tab_content(t, view, v, (under, hovered));
     }
@@ -955,6 +988,24 @@ mod tests {
     use crate::core::chrome::TabView;
     use crate::core::config::Config;
     use crate::platform::render::Surface;
+
+    #[test]
+    fn corner_cover_fades_over_every_pixel_the_arc_crosses() {
+        // Outside the corner square everything is inside the shape.
+        assert_eq!(corner_cover(8, 8, 0), 1.0);
+        assert_eq!(corner_cover(8, 0, 8), 1.0);
+        // The outer corner pixel is empty and the top row fades in over several pixels.
+        assert_eq!(corner_cover(8, 0, 0), 0.0);
+        let top: Vec<f32> = (0..8).map(|dx| corner_cover(8, dx, 0)).collect();
+        assert!(top.windows(2).all(|w| w[0] <= w[1]), "{top:?}");
+        let partial = top.iter().filter(|c| **c > 0.0 && **c < 1.0).count();
+        assert!(
+            partial >= 3,
+            "a shallow arc is soft over 3+ pixels: {top:?}"
+        );
+        // The arc is the same seen from either side.
+        assert_eq!(corner_cover(8, 2, 5), corner_cover(8, 5, 2));
+    }
 
     #[test]
     fn corner_inset_follows_a_quarter_circle() {
