@@ -22,6 +22,7 @@ pub mod settings;
 pub mod shellui;
 pub mod snapshot;
 pub mod style;
+pub mod suggest;
 pub mod vt;
 pub mod width;
 

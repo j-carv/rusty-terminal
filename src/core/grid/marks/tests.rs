@@ -527,3 +527,57 @@ fn split_take_shift_and_batch() {
     s.drop_range(5, 9);
     assert_eq!(lines(&s), [4]);
 }
+
+// ----- the command line being typed -----
+
+#[test]
+fn the_typed_command_is_the_text_from_the_b_mark_to_the_cursor() {
+    let mut t = term(20, 6, &format!("{A}~/src main\r\n> {B}"));
+    assert_eq!(t.grid.input_line().as_deref(), Some(""));
+    t.feed(b"git st");
+    assert_eq!(t.grid.input_line().as_deref(), Some("git st"));
+    // The line editor repaints the whole line on every key.
+    t.feed(b"\r> git sta");
+    assert_eq!(t.grid.input_line().as_deref(), Some("git sta"));
+    // The cursor in the middle of the line: nothing to complete.
+    t.feed(b"\x1b[3D");
+    assert_eq!(t.grid.input_line(), None);
+    t.feed(b"\x1b[3C");
+    assert_eq!(t.grid.input_line().as_deref(), Some("git sta"));
+    // Text the shell shows after the cursor (its own hint) also means hands off.
+    t.feed(b"\x1b7tus\x1b8");
+    assert_eq!(t.grid.input_line(), None);
+    t.feed(b"\x1b[K");
+    // Once the command runs there is no command line until the next prompt.
+    assert_eq!(t.grid.take_command(), None);
+    t.feed(format!("\r\n{C}out\r\n{}", d(0)).as_bytes());
+    assert_eq!(t.grid.input_line(), None);
+    // What ran is handed over once, whole (the cursor was not at its end all the time).
+    assert_eq!(t.grid.take_command().as_deref(), Some("git sta"));
+    assert_eq!(t.grid.take_command(), None);
+    t.feed(format!("{A}> {B}ls").as_bytes());
+    assert_eq!(t.grid.input_line().as_deref(), Some("ls"));
+}
+
+#[test]
+fn a_typed_command_that_wraps_is_read_across_the_rows() {
+    let mut t = term(10, 4, &format!("{A}> {B}echo 1234567"));
+    assert_eq!(t.grid.cursor().row, 1);
+    assert_eq!(t.grid.input_line().as_deref(), Some("echo 1234567"));
+    // The alternate screen has no command line; neither has a resized window, whose rows
+    // rewrap, until the next prompt.
+    t.feed(b"\x1b[?1049h");
+    assert_eq!(t.grid.input_line(), None);
+    t.feed(b"\x1b[?1049l");
+    assert_eq!(t.grid.input_line().as_deref(), Some("echo 1234567"));
+    t.resize(30, 4);
+    assert_eq!(t.grid.input_line(), None);
+    // A command of several lines is not one command line.
+    let mut many = term(20, 6, &format!("{A}> {B}if (1) {{\r\n>> 2 }}"));
+    assert_eq!(many.grid.input_line(), None);
+    many.feed(format!("\r\n{C}").as_bytes());
+    assert_eq!(many.grid.take_command(), None);
+    // Without shell integration there is never one.
+    let plain = term(20, 4, "PS C:\\> dir");
+    assert_eq!(plain.grid.input_line(), None);
+}

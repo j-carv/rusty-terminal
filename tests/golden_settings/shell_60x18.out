@@ -3,16 +3,16 @@ cursor 17,59 pending-wrap
 --- text
   ▌RUSTY  Settings              ~/.config/rusty/rusty.conf
   ‹ › Shell ›                        ○ ○ ○ ○ ○ ○ ○ ○ ○ ● ○
-    Shell                                            1/8
+    Shell                                            1/9
   ▌   Program  · in new tabs    auto
       Unix commands                ●   On
       Unix aliases                 ●   On
       Rusty prompt               ●     Off
+      Command suggestions          ●   On
       Command marks                ●   On
       Long command alert        ●───────────────  10 s
       Editor command
       Mods
-
 
 
    ──────────────────────────────────────────────────────
@@ -106,8 +106,8 @@ r6 c42-58 fg=#0f1115 bg=#0f1115
 r6 c59 fg=#16181d bg=#16181d
 r7 c0 fg=#16181d bg=#16181d
 r7 c1-5 fg=#0f1115 bg=#0f1115
-r7 c6-18 fg=#d7dae0 bg=#0f1115
-r7 c19-31 fg=#0f1115 bg=#0f1115
+r7 c6-24 fg=#d7dae0 bg=#0f1115
+r7 c25-31 fg=#0f1115 bg=#0f1115
 r7 c32-36 fg=#16181d bg=#e8743b bold
 r7 c37-38 fg=#0f1115 bg=#0f1115
 r7 c39-40 fg=#d7dae0 bg=#0f1115
@@ -115,26 +115,32 @@ r7 c41-58 fg=#0f1115 bg=#0f1115
 r7 c59 fg=#16181d bg=#16181d
 r8 c0 fg=#16181d bg=#16181d
 r8 c1-5 fg=#0f1115 bg=#0f1115
-r8 c6-23 fg=#d7dae0 bg=#0f1115
-r8 c24-31 fg=#0f1115 bg=#0f1115
-r8 c32 fg=#e8743b bg=#0f1115 bold
-r8 c33-47 fg=#3b3f46 bg=#0f1115
-r8 c48-49 fg=#0f1115 bg=#0f1115
-r8 c50-53 fg=#d7dae0 bg=#0f1115 bold
-r8 c54-58 fg=#0f1115 bg=#0f1115
+r8 c6-18 fg=#d7dae0 bg=#0f1115
+r8 c19-31 fg=#0f1115 bg=#0f1115
+r8 c32-36 fg=#16181d bg=#e8743b bold
+r8 c37-38 fg=#0f1115 bg=#0f1115
+r8 c39-40 fg=#d7dae0 bg=#0f1115
+r8 c41-58 fg=#0f1115 bg=#0f1115
 r8 c59 fg=#16181d bg=#16181d
 r9 c0 fg=#16181d bg=#16181d
 r9 c1-5 fg=#0f1115 bg=#0f1115
-r9 c6-19 fg=#d7dae0 bg=#0f1115
-r9 c20-58 fg=#0f1115 bg=#0f1115
+r9 c6-23 fg=#d7dae0 bg=#0f1115
+r9 c24-31 fg=#0f1115 bg=#0f1115
+r9 c32 fg=#e8743b bg=#0f1115 bold
+r9 c33-47 fg=#3b3f46 bg=#0f1115
+r9 c48-49 fg=#0f1115 bg=#0f1115
+r9 c50-53 fg=#d7dae0 bg=#0f1115 bold
+r9 c54-58 fg=#0f1115 bg=#0f1115
 r9 c59 fg=#16181d bg=#16181d
 r10 c0 fg=#16181d bg=#16181d
 r10 c1-5 fg=#0f1115 bg=#0f1115
-r10 c6-9 fg=#d7dae0 bg=#0f1115
-r10 c10-58 fg=#0f1115 bg=#0f1115
+r10 c6-19 fg=#d7dae0 bg=#0f1115
+r10 c20-58 fg=#0f1115 bg=#0f1115
 r10 c59 fg=#16181d bg=#16181d
 r11 c0 fg=#16181d bg=#16181d
-r11 c1-58 fg=#0f1115 bg=#0f1115
+r11 c1-5 fg=#0f1115 bg=#0f1115
+r11 c6-9 fg=#d7dae0 bg=#0f1115
+r11 c10-58 fg=#0f1115 bg=#0f1115
 r11 c59 fg=#16181d bg=#16181d
 r12 c0 fg=#16181d bg=#16181d
 r12 c1-58 fg=#0f1115 bg=#0f1115

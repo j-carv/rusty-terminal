@@ -25,7 +25,7 @@
 
 use std::ops::Range;
 
-use super::Grid;
+use super::{Cell, Grid};
 
 /// Most marks kept; the oldest are dropped first (about 1000 commands).
 pub const MAX_MARKS: usize = 4096;
@@ -103,6 +103,12 @@ pub(crate) struct ShellMarks {
     /// The command whose output started and has not ended.
     pub running: Option<u64>,
     pub next_seq: u64,
+    /// Where the command being typed starts: the absolute line and the column of the cursor
+    /// when the last `B` arrived. Gone once the command runs, and after a resize (the rows
+    /// rewrap) until the next prompt.
+    pub input: Option<(u64, usize)>,
+    /// The text of the command that started last, until the host takes it.
+    pub command: Option<String>,
 }
 
 impl ShellMarks {
@@ -293,6 +299,14 @@ impl Grid {
         }
         let line = self.screen_top_abs() + self.cur.row as u64;
         let bol = self.cursor_at_row_start();
+        if kind == MarkKind::OutputStart {
+            let (row, end) = self.cursor_end();
+            let typed = self.typed_to(row, end);
+            self.marks.command = typed
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty());
+        }
+        self.marks.input = (kind == MarkKind::CommandStart).then_some((line, self.cur.col));
         self.marks.insert(Mark {
             line,
             kind,
@@ -353,6 +367,58 @@ impl Grid {
         let top = self.screen_top_abs();
         self.marks.truncate_from(top);
         self.marks.running = None;
+        self.marks.input = None;
+    }
+
+    /// The command line being typed at a prompt of a shell that sends OSC 133: the text from
+    /// the `B` mark to the cursor. `None` away from a prompt, on the alternate screen, and
+    /// while there is text after the cursor (the cursor is in the middle of the line, or the
+    /// shell is showing something of its own there).
+    pub fn input_line(&self) -> Option<String> {
+        let (row, end) = self.cursor_end();
+        let blank = |c: &Cell| c.is_pad() || (!c.is_cluster() && matches!(c.payload(), 0 | 0x20));
+        if !self.row(row).cells[end..].iter().all(blank) {
+            return None;
+        }
+        self.typed_to(row, end)
+    }
+
+    /// The command that started last (the text between its `B` and `C` marks), once.
+    pub fn take_command(&mut self) -> Option<String> {
+        self.marks.command.take()
+    }
+
+    /// The cursor's row and the column after the last cell written before it.
+    fn cursor_end(&self) -> (usize, usize) {
+        let end = match self.cur.pending_wrap {
+            true => self.cols,
+            false => self.cur.col.min(self.cols),
+        };
+        (self.cur.row, end)
+    }
+
+    /// The text from the `B` mark to column `end` of screen row `row`, over the rows a soft
+    /// wrap joins. `None` without a `B` mark, and for a command of several lines.
+    fn typed_to(&self, row: usize, end: usize) -> Option<String> {
+        let (line, col) = self.marks.input.filter(|_| !self.alt_active)?;
+        let first = usize::try_from(line.checked_sub(self.screen_top_abs())?).ok()?;
+        if first > row || (first == row && end < col) {
+            return None;
+        }
+        let mut text = String::new();
+        for r in first..=row {
+            let from = if r == first { col.min(self.cols) } else { 0 };
+            let to = if r == row { end } else { self.cols };
+            for &cell in &self.row(r).cells[from..to.max(from)] {
+                self.push_cell_text(cell, &mut text);
+            }
+            // A row ended by a newline: only the cursor waiting at the start of the next row
+            // may follow it.
+            if r < row && !self.row(r).wrapped && (r + 1 < row || end > 0) {
+                return None;
+            }
+        }
+        Some(text)
     }
 }
 

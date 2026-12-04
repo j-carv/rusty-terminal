@@ -68,8 +68,12 @@ O que ele faz:
 - função `prompt` chamando `rusty-prompt print` com o status (`$?`/`$LASTEXITCODE`), a duração (`Get-History`), os jobs,
   a largura da janela e o diretório; se o executável falhar, volta para um prompt simples em vez de quebrar o shell;
 - marcas de integração (tabela abaixo) para o terminal;
-- PSReadLine ajustado (só se o módulo existir): cores do Rusty Dark, predição por histórico (`HistoryAndPlugin` com
-  `ListView` onde houver suporte, senão `History`), `Tab` = `MenuComplete`, `Ctrl+R`/`Ctrl+S` busca no histórico, histórico
+- sugestões de comando desenhadas pelo Rusty (`[shell] suggestions`, ligado por padrão): o resto do comando mais
+  recente em cinza depois do cursor e, abaixo da linha, até 10 comandos já usados parecidos com o texto. `↓`/`↑`
+  escolhem, `Tab` aceita, `→`/`End` aceitam o texto em cinza, `Enter` roda o escolhido, `Esc` fecha. Não depende da
+  versão do PSReadLine;
+- PSReadLine ajustado (só se o módulo existir): cores do Rusty Dark, predição por histórico só fora do Rusty ou com
+  as sugestões dele desligadas (`HistoryAndPlugin` com `ListView` onde houver suporte, senão `History`), `Tab` = `MenuComplete`, `Ctrl+R`/`Ctrl+S` busca no histórico, histórico
   sem duplicatas, `Ctrl+Backspace`/`Ctrl+Delete` apagam palavras, `Ctrl+D` sai com a linha vazia;
 - `z <fragmento>...` salta para o diretório mais frecente que casa com todos os fragmentos (o `prompt` registra cada
   diretório visitado; banco em `%LOCALAPPDATA%\Rusty\z.txt`); `z` sem argumentos lista; um caminho existente vale como `cd`;

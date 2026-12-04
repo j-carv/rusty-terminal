@@ -9,6 +9,13 @@ cada entrada fica na seção do release que a publica.
 
 ### Adicionado
 
+- **Sugestões de comando enquanto você digita.** Com o prompt do Rusty ligado, o terminal mostra em cinza, depois do
+  cursor, o resto do comando mais recente que começa com o que foi digitado e, logo abaixo da linha, até 10 comandos
+  que você já usou e que se parecem com o texto (primeiro os que começam com ele, depois os que o contêm). `↓`/`↑`
+  escolhem, `Tab` aceita o escolhido, `→` ou `End` aceitam o texto em cinza, `Enter` roda o escolhido e `Esc` fecha a
+  lista. Quem desenha é o terminal, então funciona com o PSReadLine 2.0 do Windows PowerShell 5.1, sem instalar nada:
+  os comandos vêm do histórico do PowerShell e do que roda na janela. Desliga em `Ctrl+,` → Shell → Command
+  suggestions (`[shell] suggestions = false`).
 - **Tela de perfis nas Configurações** (`Ctrl+,` → Profiles; também "Edit profiles..." no menu do botão "+" e na
   paleta de comandos): lista os perfis e cria, edita, renomeia e exclui sem abrir o arquivo. O formulário tem nome,
   comando, pasta, título da aba, ícone e tema; Enter salva, Esc cancela, Delete na lista exclui. As seções
@@ -62,9 +69,8 @@ cada entrada fica na seção do release que a publica.
   pixels por onde o arco passa, e a linha laranja da aba ativa virou uma barra própria na parte reta do topo, em vez
   de ser cortada em degraus pelos cantos.
 - **Prompt do Rusty: histórico nas setas.** Com o prompt ligado, `↑`/`↓` percorrem só os comandos que começam com o
-  que já foi digitado (com a linha vazia, o histórico todo). As sugestões enquanto digita (lista do histórico) pedem
-  o PSReadLine 2.2 ou mais novo; o Windows PowerShell 5.1 vem com o 2.0, e o comando novo `rhistory` instala a versão
-  atual para o usuário (só quando você roda).
+  que já foi digitado (com a linha vazia, o histórico todo). O comando `rhistory` explica as sugestões de comando (ver "Adicionado"); fora do Rusty, onde a lista é a do
+  PSReadLine 2.2 ou mais novo, ele oferece instalar essa versão para o usuário.
 
 - **Tecla global (modo Quake) configurável.** Em Configurações → Window: "Drop-down height" (20 a 100% da área de
   trabalho, padrão 50), "Drop-down width" (30 a 100%, centralizada, padrão 100) e "Drop-down screen" (a tela principal

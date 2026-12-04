@@ -33,6 +33,7 @@ use std::ptr::{null, null_mut};
 
 mod menu;
 mod search;
+mod suggest;
 pub use search::SearchView;
 
 /// Families tried for the strip text (the first one installed wins).

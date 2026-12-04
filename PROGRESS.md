@@ -740,7 +740,7 @@ Abas de verdade: cada uma é uma sessão (PTY + `vt::Terminal` + seleção + bar
 - [x] Prints de cada passo visual, sessões reais em inglês e sem legendas; `scripts/demo/poke.rs` ganhou `tabmove` e `tabdrag`.
 
 Chaves e ações novas (seção, chave, tipo, padrão): `[shell] program` texto `auto` (era `cmd.exe`); `[shell] unix_tools` bool `true`;
-`[shell] unix_aliases` bool `true`; `[shell] rusty_prompt` bool `false`; `[profile.<nome>]` com `command` (obrigatória), `cwd`, `title`,
+`[shell] unix_aliases` bool `true`; `[shell] rusty_prompt` bool `false`; `[shell] suggestions` bool `true`; `[profile.<nome>]` com `command` (obrigatória), `cwd`, `title`,
 `icon` (`rusted`, `forged` ou um `.ico`), texto livre (sem linha no esquema: o nome é do usuário, `tests/settings_sync.rs` confere que
 a TUI deixa as seções em paz); ações `select_tab_1..9`, `new_tab_profile_1..9` e os padrões de `move_tab_left/right`. Opção de linha de
 comando `--tab <linha>` (repetível, abas em segundo plano; serve a scripts e às demos).
@@ -1409,6 +1409,13 @@ Três relatos do usuário (Windows real). O container era novo: ver `docs/ENVIRO
   `round_rect`; a linha de destaque da aba ativa é um retângulo próprio entre os cantos. `rusty-init.ps1`: setas em
   `HistorySearchBackward/Forward` e `rhistory` (`Install-Module PSReadLine` para o usuário, sob pedido). Não testado
   num PowerShell real daqui (sem pwsh no container): conferir no Windows.
+- **Sugestões de comando.** `core/suggest.rs` (histórico sem repetição, `matches`: prefixo e depois substring, mais
+  recentes primeiro, até 10; `rest`; `place`), `Grid::input_line`/`take_command` (posição do `B` do OSC 133 em
+  `ShellMarks::input`, esquecida no `C`, no RIS e no reflow), `window/suggest.rs` (estado por painel, teclas, leitura
+  do fim do `ConsoleHost_history.txt` uma vez) e `render/chrome/suggest.rs`. `[shell] suggestions` (padrão ligado);
+  o `rusty-init.ps1` desliga a predição do PSReadLine quando `RUSTY_SUGGEST=1`. Comparação sem diferenciar
+  maiúsculas só em ASCII (a tabela Unicode custava 8 KB no `rterm.exe`). Teste de ponta a ponta em
+  `tests/shell_ui.rs`. Não testado num PowerShell real: conferir no Windows (W-10).
 - **Tema padrão do prompt.** `prompt/themes/rusty.theme` passou a ser o de blocos com setas (estilo `powerline`, sem
   ícones de uso privado além de U+E0B0, duração e código de saída à esquerda); o antigo virou `quiet.theme`. Testes:
   `default_theme_is_arrow_blocks_over_the_prompt_character` e o do `quiet`. Capturas `m14-prompt*.png` refeitas.

@@ -978,6 +978,16 @@ pub static SETTINGS: &[Setting] = &[
         Apply::NewTab,
     ),
     setting(
+        "shell",
+        "suggestions",
+        Kind::Bool,
+        "true",
+        "Command suggestions",
+        "While you type, lists the commands you already used that look like it. Down/Up choose, Tab accepts, Enter runs. Needs the Rusty prompt.",
+        Category::Shell,
+        Apply::Live,
+    ),
+    setting(
         "shell_integration",
         "marks",
         Kind::Bool,

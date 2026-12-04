@@ -391,6 +391,9 @@ pub struct Shell {
     pub unix_aliases: bool,
     /// Start PowerShell with the Rusty prompt and shell integration script (off by default).
     pub rusty_prompt: bool,
+    /// List the commands already used that look like the one being typed (needs the marks of
+    /// the Rusty prompt, or of another shell that sends OSC 133).
+    pub suggestions: bool,
 }
 
 /// `[profile.<name>]`: a shell that a tab can start with (`new_tab_profile_N`, the "+" menu).
@@ -692,6 +695,7 @@ impl Default for Config {
                 unix_tools: true,
                 unix_aliases: true,
                 rusty_prompt: false,
+                suggestions: true,
             },
             shell_integration: ShellIntegration {
                 marks: true,
@@ -1511,6 +1515,7 @@ fn shell_key(shell: &mut Shell, key: &str, v: &Value) -> Result<(), Problem> {
         "unix_tools" => shell.unix_tools = want_bool(v)?,
         "unix_aliases" => shell.unix_aliases = want_bool(v)?,
         "rusty_prompt" => shell.rusty_prompt = want_bool(v)?,
+        "suggestions" => shell.suggestions = want_bool(v)?,
         _ => return Err(Problem::Unknown),
     }
     Ok(())

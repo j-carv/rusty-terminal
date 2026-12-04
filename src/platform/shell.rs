@@ -421,6 +421,10 @@ fn startup_statements(shell: &Shell, install: &Install) -> Vec<String> {
                 let exe = ps_quote(&exe.display().to_string());
                 out.push(format!("$global:RustyPromptExe = {exe}"));
             }
+            // The terminal lists the suggestions: the script keeps the line editor's own off.
+            if shell.suggestions {
+                out.push("$env:RUSTY_SUGGEST = '1'".to_string());
+            }
             out.push(format!(". {}", ps_quote(&init.display().to_string())));
         }
     }
@@ -716,7 +720,29 @@ mod tests {
             unix_tools,
             unix_aliases: aliases,
             rusty_prompt: prompt,
+            suggestions: false,
         }
+    }
+
+    #[test]
+    fn the_script_is_told_when_the_terminal_lists_the_suggestions() {
+        let with = Shell {
+            suggestions: true,
+            ..shell(false, false, true)
+        };
+        let said = |s: &Shell| {
+            startup_statements(s, &install())
+                .iter()
+                .any(|line| line == "$env:RUSTY_SUGGEST = '1'")
+        };
+        assert!(said(&with));
+        assert!(!said(&shell(false, false, true)), "suggestions off");
+        // Without the prompt script nobody would read it.
+        let no_prompt = Shell {
+            suggestions: true,
+            ..shell(false, false, false)
+        };
+        assert!(!said(&no_prompt));
     }
 
     fn install() -> Install {

@@ -249,6 +249,86 @@ fn osc_session(exits: &[i32]) -> Vec<u8> {
     text.into_bytes()
 }
 
+#[test]
+fn typing_at_a_prompt_lists_the_commands_already_used() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if !have_display() {
+        return;
+    }
+    const DOWN: usize = 0x28;
+    const UP: usize = 0x26;
+    const TAB: usize = 0x09;
+    const ENTER: usize = 0x0D;
+    const ESC: usize = 0x1B;
+    let mut w = Window::start(CONFIG, 0);
+    w.post(user32::WM_SETFOCUS, 0, 0);
+    let prompt = "\x1b]133;A\x07$ \x1b]133;B\x07";
+    let ran = |cmd: &str| format!("{prompt}{cmd}\r\n\x1b]133;C\x07ok\r\n\x1b]133;D;0\x07");
+    // One command at a time, as a shell runs them.
+    for cmd in ["git status", "cargo test", "git push"] {
+        w.feed(0, ran(cmd).as_bytes());
+    }
+    w.feed(0, prompt.as_bytes());
+    w.drain();
+    // The most recent command that starts with the text is offered after the cursor, and the
+    // list has both.
+    w.feed(0, b"gi");
+    assert_eq!(
+        w.expect("rterm: suggest: "),
+        "items=2 chosen=- ghost=t push"
+    );
+    w.key(DOWN);
+    assert_eq!(
+        w.expect("rterm: suggest: "),
+        "items=2 chosen=0 ghost=t push"
+    );
+    w.key(DOWN);
+    assert_eq!(
+        w.expect("rterm: suggest: "),
+        "items=2 chosen=1 ghost=t status"
+    );
+    w.key(UP);
+    assert_eq!(
+        w.expect("rterm: suggest: "),
+        "items=2 chosen=0 ghost=t push"
+    );
+    w.key(DOWN);
+    w.expect("rterm: suggest: ");
+    // Tab types what is left of the chosen one.
+    w.key(TAB);
+    assert_eq!(
+        w.expect("rterm: suggest take: "),
+        "whole=false run=false text=t status"
+    );
+    // The shell echoes it: the command as typed is not suggested to itself.
+    w.feed(0, b"t status");
+    assert_eq!(w.expect("rterm: suggest: "), "items=0 chosen=- ghost=");
+    // A command that only contains the text replaces the line, and Enter runs it.
+    w.feed(0, b"\r\x1b[K$ test");
+    assert_eq!(w.expect("rterm: suggest: "), "items=1 chosen=- ghost=");
+    w.key(DOWN);
+    assert_eq!(w.expect("rterm: suggest: "), "items=1 chosen=0 ghost=");
+    w.key(ENTER);
+    assert_eq!(
+        w.expect("rterm: suggest take: "),
+        "whole=true run=true text=cargo test"
+    );
+    // Esc closes the list until the text changes.
+    w.key(ESC);
+    assert_eq!(w.expect("rterm: suggest: "), "items=0 chosen=0 ghost=");
+    w.feed(0, b"\r\x1b[K$ car");
+    assert_eq!(
+        w.expect("rterm: suggest: "),
+        "items=1 chosen=- ghost=go test"
+    );
+    // Out of focus nothing is offered.
+    w.post(user32::WM_KILLFOCUS, 0, 0);
+    w.feed(0, b"g");
+    assert_eq!(w.expect("rterm: suggest: "), "items=0 chosen=- ghost=");
+}
+
 /// `top=N` of a `prompt jump` line.
 fn jump_top(rest: &str) -> u64 {
     let top = rest

@@ -8,7 +8,7 @@ cursor 29,99 pending-wrap
   ▌▌  ▖▌  ▌▌   ▗▌      ▌▌   ▐▀▌     ▐▝▌     ~/.config/rusty/rusty.conf
   ▀▌  ▐▀▌ ▜▗▙▄▟▀▛ ▄▄▄▄▄▝▌   ▟▀▙     ▟▀▙
   ▀▀▖ ▗▀▀▖▗▀▀▀▀▀▖ ▟▀▀▀▀▀▙  ▟▀▀▀▙   ▟▀▀▀▙
-    ◐ Theme & colors         Shell                                                           1/8
+    ◐ Theme & colors         Shell                                                           1/9
 
     ▦ ANSI palette         ▌   Program  · in new tabs             auto
 
@@ -18,15 +18,15 @@ cursor 29,99 pending-wrap
 
     ▢ Window                   Rusty prompt  · in new tabs         ●     Off
 
-    ↕ Scrolling                Command marks                         ●   On
+    ↕ Scrolling                Command suggestions                   ●   On
 
-    ↗ Mouse & selection        Long command alert                 ●───────────────  10 s
+    ↗ Mouse & selection        Command marks                         ●   On
 
-    ▣ Clipboard                Editor command
+    ▣ Clipboard                Long command alert                 ●───────────────  10 s
 
-    ◇ Shortcuts      ◆1        Mods
+    ◇ Shortcuts      ◆1        Editor command
 
-  ▌ › Shell
+  ▌ › Shell                    Mods
                             ─────────────────────────────────────────────────────────────────────
     ≡ Profiles              Shell command line, or auto: pwsh, then powershell, then cmd.
                           ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
@@ -353,8 +353,8 @@ r17 c5 fg=#16181d bg=#16181d
 r17 c6-14 fg=#8b93a1 bg=#16181d
 r17 c15-25 fg=#16181d bg=#16181d
 r17 c26-30 fg=#0f1115 bg=#0f1115
-r17 c31-43 fg=#d7dae0 bg=#0f1115
-r17 c44-65 fg=#0f1115 bg=#0f1115
+r17 c31-49 fg=#d7dae0 bg=#0f1115
+r17 c50-65 fg=#0f1115 bg=#0f1115
 r17 c66-70 fg=#16181d bg=#e8743b bold
 r17 c71-72 fg=#0f1115 bg=#0f1115
 r17 c73-74 fg=#d7dae0 bg=#0f1115
@@ -369,13 +369,12 @@ r19 c5 fg=#16181d bg=#16181d
 r19 c6-22 fg=#8b93a1 bg=#16181d
 r19 c23-25 fg=#16181d bg=#16181d
 r19 c26-30 fg=#0f1115 bg=#0f1115
-r19 c31-48 fg=#d7dae0 bg=#0f1115
-r19 c49-65 fg=#0f1115 bg=#0f1115
-r19 c66 fg=#e8743b bg=#0f1115 bold
-r19 c67-81 fg=#3b3f46 bg=#0f1115
-r19 c82-83 fg=#0f1115 bg=#0f1115
-r19 c84-87 fg=#d7dae0 bg=#0f1115 bold
-r19 c88-98 fg=#0f1115 bg=#0f1115
+r19 c31-43 fg=#d7dae0 bg=#0f1115
+r19 c44-65 fg=#0f1115 bg=#0f1115
+r19 c66-70 fg=#16181d bg=#e8743b bold
+r19 c71-72 fg=#0f1115 bg=#0f1115
+r19 c73-74 fg=#d7dae0 bg=#0f1115
+r19 c75-98 fg=#0f1115 bg=#0f1115
 r19 c99 fg=#16181d bg=#16181d
 r20 c0-25 fg=#16181d bg=#16181d
 r20 c26-98 fg=#0f1115 bg=#0f1115
@@ -386,8 +385,13 @@ r21 c5 fg=#16181d bg=#16181d
 r21 c6-14 fg=#8b93a1 bg=#16181d
 r21 c15-25 fg=#16181d bg=#16181d
 r21 c26-30 fg=#0f1115 bg=#0f1115
-r21 c31-44 fg=#d7dae0 bg=#0f1115
-r21 c45-98 fg=#0f1115 bg=#0f1115
+r21 c31-48 fg=#d7dae0 bg=#0f1115
+r21 c49-65 fg=#0f1115 bg=#0f1115
+r21 c66 fg=#e8743b bg=#0f1115 bold
+r21 c67-81 fg=#3b3f46 bg=#0f1115
+r21 c82-83 fg=#0f1115 bg=#0f1115
+r21 c84-87 fg=#d7dae0 bg=#0f1115 bold
+r21 c88-98 fg=#0f1115 bg=#0f1115
 r21 c99 fg=#16181d bg=#16181d
 r22 c0-25 fg=#16181d bg=#16181d
 r22 c26-98 fg=#0f1115 bg=#0f1115
@@ -400,8 +404,8 @@ r23 c15-20 fg=#16181d bg=#16181d
 r23 c21-22 fg=#e8743b bg=#16181d
 r23 c23-25 fg=#16181d bg=#16181d
 r23 c26-30 fg=#0f1115 bg=#0f1115
-r23 c31-34 fg=#d7dae0 bg=#0f1115
-r23 c35-98 fg=#0f1115 bg=#0f1115
+r23 c31-44 fg=#d7dae0 bg=#0f1115
+r23 c45-98 fg=#0f1115 bg=#0f1115
 r23 c99 fg=#16181d bg=#16181d
 r24 c0-25 fg=#16181d bg=#16181d
 r24 c26-98 fg=#0f1115 bg=#0f1115
@@ -414,7 +418,9 @@ r25 c5 fg=#16181d bg=#1f232a
 r25 c6-10 fg=#d7dae0 bg=#1f232a bold
 r25 c11-23 fg=#16181d bg=#1f232a
 r25 c24-25 fg=#16181d bg=#16181d
-r25 c26-98 fg=#0f1115 bg=#0f1115
+r25 c26-30 fg=#0f1115 bg=#0f1115
+r25 c31-34 fg=#d7dae0 bg=#0f1115
+r25 c35-98 fg=#0f1115 bg=#0f1115
 r25 c99 fg=#16181d bg=#16181d
 r26 c0-25 fg=#16181d bg=#16181d
 r26 c26-27 fg=#0f1115 bg=#0f1115

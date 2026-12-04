@@ -29,6 +29,8 @@ O terminal prepara cada aba nova (`src/platform/shell.rs`), com as chaves de `[s
   `-NoLogo -NoExit -Command ". '<instalação>\rusty-unix.ps1'"`, que tira os aliases (`ls`, `cat`, `cp`...) que escondem os comandos.
   Argumentos do usuário são respeitados (`-NoProfile`, `-NoLogo` e `-NoExit` não se repetem) e uma linha que já tem `-Command`,
   `-File` ou `-EncodedCommand` não é mexida;
+- `suggestions = true` (padrão): com o prompt do Rusty, lista os comandos já usados parecidos com o que está sendo
+  digitado (veja [PROMPT.md](PROMPT.md)).
 - `rusty_prompt = false` (padrão): com `true`, também carrega o `shell\rusty-init.ps1` (prompt, OSC 133/7, PSReadLine, `z`, `rconfig`).
 
 `cmd.exe` só precisa do `PATH`. Uma peça que não está instalada é simplesmente pulada.

@@ -71,6 +71,7 @@ mod reload;
 mod scrollbar;
 mod search;
 mod shellint;
+mod suggest;
 mod tabs;
 
 use crate::core::config::{Action, Config, RightClick};
@@ -309,6 +310,10 @@ struct State {
     selection: Selection,
     /// The search box of the focused pane (see `search.rs`).
     search: search::SearchState,
+    /// The command suggestions of the pane in the fields (see `suggest.rs`).
+    suggest: suggest::Suggest,
+    /// The commands the suggestions come from, for every pane.
+    known: suggest::Known,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
     drawn_sel: Vec<Option<(usize, usize)>>,
     /// The custom frame: strip hover and press state, maximized flag (see `frame.rs`).
@@ -854,6 +859,7 @@ impl State {
 
     /// `InvalidateRect` for each run of consecutive dirty rows. True if there were any.
     fn invalidate_dirty(&mut self) -> bool {
+        self.suggest_refresh();
         self.links_refresh();
         self.note_scroll();
         self.search_refresh_rows();
@@ -960,6 +966,7 @@ impl State {
         self.drawn_cursor = cursor;
         self.scrollbar_paint();
         self.link_paint();
+        self.suggest_paint();
         self.search_paint();
     }
 
@@ -1085,6 +1092,10 @@ impl State {
         }
         // An open search box that has the keyboard takes the keys (see `search.rs`).
         if let Some(route) = self.search_route(&ev) {
+            return route;
+        }
+        // The command suggestions take the keys that choose from them (see `suggest.rs`).
+        if let Some(route) = self.suggest_route(&ev) {
             return route;
         }
         if let Some(outcome) = self.smart_clipboard_key(&ev) {
@@ -1687,6 +1698,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         session,
         selection,
         search,
+        suggest,
         drawn_sel,
         drawn_cursor,
         sb,
@@ -1745,6 +1757,8 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         clip: clip::ClipState::default(),
         selection,
         search,
+        suggest,
+        known: suggest::Known::default(),
         drawn_sel,
         chrome: frame::ChromeState::new(),
         sb,

@@ -11,6 +11,7 @@
 # RUSTY_NO_CONFIG=1 (no rconfig and no /config).
 # Opt-ins: RUSTY_PROMPT_TRANSIENT=1 (collapse old prompts), RUSTY_UNIX=1 (load the Unix commands
 # script; RUSTY_UNIX_SCRIPT=<path> says where it is), RUSTY_PROMPT_DEBUG=1 (show rusty-prompt's stderr).
+# Set by Rusty: RUSTY_SUGGEST=1 (the terminal lists the command suggestions, so PSReadLine's own stay off).
 #
 # Shell integration sequences written by the prompt (all end with BEL, 0x07):
 #   OSC 133;A  prompt start        OSC 133;B  prompt end / command input start
@@ -221,10 +222,15 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
             try { Set-PSReadLineOption -BellStyle None } catch { }
             try { Set-PSReadLineOption -HistoryNoDuplicates:$true } catch { }
             try { Set-PSReadLineOption -ContinuationPrompt '.. ' } catch { }
-            try { Set-PSReadLineOption -PredictionSource HistoryAndPlugin } catch {
-                try { Set-PSReadLineOption -PredictionSource History } catch { }
+            if ($env:RUSTY_SUGGEST -eq '1') {
+                # Rusty lists the suggestions itself (`[shell] suggestions`): one list, not two.
+                try { Set-PSReadLineOption -PredictionSource None } catch { }
+            } else {
+                try { Set-PSReadLineOption -PredictionSource HistoryAndPlugin } catch {
+                    try { Set-PSReadLineOption -PredictionSource History } catch { }
+                }
+                try { Set-PSReadLineOption -PredictionViewStyle ListView } catch { }
             }
-            try { Set-PSReadLineOption -PredictionViewStyle ListView } catch { }
 
             # Up and Down walk the history of what starts like the text already typed (all of it when
             # the line is empty). Works on every PSReadLine, also the 2.0 of Windows PowerShell 5.1,
@@ -278,6 +284,10 @@ try { if ($PSScriptRoot) { $__rustyShellDir = [string]$PSScriptRoot } } catch { 
     # downloaded unless the user runs this.
     if ($env:RUSTY_NO_PSREADLINE -ne '1') {
         function global:rhistory {
+            if ($env:RUSTY_SUGGEST -eq '1') {
+                'Rusty lists the commands you already used while you type: Down and Up choose, Tab takes the chosen one, Right takes the dimmed text, Enter runs, Esc closes. Nothing to install. To turn it off: Ctrl+, > Shell > Command suggestions.'
+                return
+            }
             $loaded = Get-Module -Name PSReadLine
             if ($loaded -and ($loaded.Version -ge [version]'2.2.0')) {
                 'PSReadLine ' + $loaded.Version + ': suggestions from your history are on. F2 switches between the list and the inline text.'
