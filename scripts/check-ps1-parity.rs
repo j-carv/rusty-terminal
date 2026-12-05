@@ -251,6 +251,12 @@ fn check_step_body(name: &str, sh_cmd: &str, ps_body: &str, r: &mut Report) {
         let first = ps_body.lines().next().unwrap_or("");
         let b = tokens(first, &["@targetArgs"]);
         r.check(a == b, || format!("passo {name}: cargo diferente: sh = {a:?}, ps1 = {b:?}"));
+    } else if let Some(args) = sh_cmd.strip_prefix("cargo_release ") {
+        // The release build goes through the same helper on both sides (lib.sh, lib.ps1).
+        let a = tokens(args, &["--target", "$WIN"]);
+        let first = ps_body.lines().next().unwrap_or("");
+        let b = first.split_once("Invoke-CargoRelease ").map(|(_, rest)| tokens(rest, &["@targetArgs"]));
+        r.check(Some(&a) == b.as_ref(), || format!("passo {name}: build de release diferente: sh = {a:?}, ps1 = {b:?}"));
     } else if let Some(stem) = sh_cmd.strip_prefix("scripts/").and_then(|s| s.strip_suffix(".sh")) {
         r.check(ps_body.contains(&format!("{stem}.ps1")), || format!("passo {name}: verify.ps1 nao chama {stem}.ps1"));
     } else if sh_cmd.starts_with("python3 -I scripts/") {

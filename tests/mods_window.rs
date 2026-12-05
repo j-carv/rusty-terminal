@@ -293,3 +293,324 @@ fn editing_a_mod_reloads_it_while_the_window_runs() {
         "the edited mod did not run; stderr: {stderr}"
     );
 }
+
+#[test]
+fn a_mod_drives_tabs_and_panes_and_reads_what_the_window_knows() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("drive");
+    let manifest = "permissions = spawn, pane_text\n
+[setting.word]
+label = Word
+description = A word the test sets in the config.
+type = text
+default = unset
+";
+    sb.write_mod(
+        "pilot",
+        manifest,
+        r#"
+rusty.on("tab_opened", function() rusty.log("event tab_opened") end)
+rusty.on("title_changed", function(ev)
+    if ev.title ~= "go" then return end
+    local first = rusty.tab.focused()
+    rusty.log("tabs " .. #rusty.tab.list() .. " first " .. tostring(rusty.tab.list()[1].id == first))
+    rusty.log("text " .. tostring(string.find(rusty.pane.text(), "marker", 1, true) ~= nil))
+    local made = rusty.tab.open({ title = "made by a mod" })
+    rusty.log("opened " .. tostring(made ~= first) .. " " .. tostring(rusty.tab.focused() == made))
+    rusty.tab.set_title(made, "pinned name")
+    rusty.log("title " .. rusty.tab.list()[2].title)
+    local pane = rusty.pane.split("vertical")
+    rusty.log("panes " .. #rusty.pane.list() .. " " .. tostring(rusty.pane.info(pane).tab == made))
+    rusty.tab.focus(first)
+    rusty.log("back " .. tostring(rusty.tab.focused() == first))
+    rusty.log("setting " .. rusty.settings.get("word"))
+    rusty.log("url " .. tostring(pcall(rusty.open_url, "https://example.com")))
+    rusty.tab.close(made)
+    rusty.log("left " .. #rusty.tab.list())
+end)
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.root.join("rusty.conf");
+    let text = "[mods]\nenabled = \"pilot\"\n\n[mods.pilot]\nword = \"from the config\"\n";
+    fs::write(&config, text).expect("config");
+    let child = start(&sb, &config, 6000, &[]);
+    let hwnd = wait_for_window(&child);
+    feed_active_tab(hwnd, b"marker line\r\n\x1b]0;go\x07");
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "tabs 1 first true",
+        "text true",
+        "opened true true",
+        "title pinned name",
+        "panes 2 true",
+        "back true",
+        "setting from the config",
+        // No key press led to this handler: the link is refused.
+        "url false",
+        "left 1",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+    // The tab the mod opened was announced once its handler returned.
+    let opened = log.matches("event tab_opened").count();
+    assert_eq!(opened, 2, "mods.log: {log}; stderr: {stderr}");
+    assert!(stderr.contains("rterm: mods: pilot: tab.open"), "{stderr}");
+}
+
+#[test]
+fn timers_run_and_a_bound_key_runs_its_function() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("timers");
+    // `background`: the test window may not have the focus, and these timers must run anyway.
+    sb.write_mod(
+        "ticker",
+        "",
+        r#"
+rusty.timer.after(50, function() rusty.log("after ran") end, { background = true })
+local count, every = 0, nil
+every = rusty.timer.every(250, function()
+    count = count + 1
+    rusty.log("tick " .. count)
+    if count == 2 then rusty.timer.cancel(every) end
+end, { background = true })
+rusty.log("bind " .. tostring(rusty.keys.bind("f9", function() rusty.log("f9 pressed") end)))
+rusty.log("taken " .. tostring(pcall(rusty.keys.bind, "ctrl+shift+c", function() end)))
+rusty.log("palette " .. tostring(rusty.ui.palette.add({ id = "hi", title = "Say hi", run = function() end })))
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("ticker");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    const VK_F9: usize = 0x78;
+    // SAFETY: valid window handle; plain key messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, VK_F9, 0);
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, VK_F9, 0);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "after ran",
+        "tick 2",
+        "bind true",
+        // Ctrl+Shift+C is `copy` in [keys]: the user's keys win.
+        "taken false",
+        "palette true",
+        "f9 pressed",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+    assert!(
+        !log.contains("tick 3"),
+        "a cancelled timer ran; mods.log: {log}"
+    );
+}
+
+#[test]
+fn a_status_segment_shows_under_the_panes_and_a_click_runs_its_function() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("status");
+    sb.write_mod(
+        "bar",
+        "",
+        r#"
+rusty.ui.status.segment({ id = "ping", text = "ping", on_click = function() rusty.log("segment clicked") end })
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("bar");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    let mut client = user32::Rect::default();
+    // SAFETY: valid window handle and a live RECT.
+    unsafe { user32::GetClientRect(hwnd, &mut client) };
+    // The first segment starts at cell 2 and has 4 cells: x = 30 is inside it for any cell
+    // width from 6 to 12 pixels; the bar is the last rows of the client area.
+    let (x, y) = (30_i32, client.height() - 4);
+    let at = ((x as u16 as u32) | (y as u16 as u32) << 16) as i32 as isize;
+    // SAFETY: valid window handle; plain mouse messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_MOUSEMOVE, 0, at);
+        user32::PostMessageW(hwnd, user32::WM_LBUTTONDOWN, 1, at);
+        user32::PostMessageW(hwnd, user32::WM_LBUTTONUP, 0, at);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    assert!(
+        log.contains("segment clicked"),
+        "mods.log: {log}; stderr: {stderr}"
+    );
+}
+
+#[test]
+fn a_mod_decorates_and_clears_a_tab() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("decor");
+    sb.write_mod(
+        "marks",
+        "",
+        r#"
+local tab = rusty.tab.focused()
+rusty.log("decorated " .. tostring(rusty.ui.tab.decorate(tab, { color = "warning", icon = "!", badge = "3" })))
+rusty.log("missing " .. tostring(rusty.ui.tab.decorate(9999, { badge = "1" })))
+rusty.log("cleared " .. tostring(rusty.ui.tab.clear(tab)))
+rusty.log("cleared again " .. tostring(rusty.ui.tab.clear(tab)))
+"#,
+    );
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("marks");
+    let child = start(&sb, &config, 4000, &[]);
+    let _hwnd = wait_for_window(&child);
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "decorated true",
+        "missing false",
+        "cleared true",
+        "cleared again false",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_notification_shows_a_toast_and_its_timer_goes_with_it() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("toast");
+    sb.write_mod("loud", "", "rusty.notify('hello there')\n");
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("loud");
+    let child = start(&sb, &config, 4500, &[]);
+    let _hwnd = wait_for_window(&child);
+    let stderr = stderr_of(child);
+    assert!(
+        stderr.contains("notify loud: hello there"),
+        "stderr: {stderr}"
+    );
+    // Debug builds log every SetTimer: the toast's one-shot timer (id 12) was armed.
+    assert!(
+        stderr.contains("SetTimer id=12"),
+        "no toast timer; stderr: {stderr}"
+    );
+    // ...and it was killed when the toast went (the window lived longer than the toast).
+    assert!(
+        stderr.contains("KillTimer id=12"),
+        "the toast timer stayed; stderr: {stderr}"
+    );
+}
+
+#[test]
+fn a_mod_reads_files_of_the_project_of_a_pane_and_nothing_outside() {
+    let _serial = ONE_WINDOW_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if no_display() {
+        return;
+    }
+    let sb = Sandbox::new("fs");
+    // A project with `.git`, the pane in a folder below it, and a file outside every scope.
+    let repo = sb.root.join("repo");
+    let deep = repo.join("src").join("deep");
+    fs::create_dir_all(repo.join(".git")).expect("repo");
+    fs::create_dir_all(&deep).expect("deep");
+    fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
+    fs::write(sb.root.join("secret.txt"), "no").expect("secret");
+    let secret = sb.root.join("secret.txt");
+    let init = format!(
+        r#"
+rusty.keys.bind("f9", function()
+    local git = rusty.fs.find_up(".git")
+    rusty.log("found " .. tostring(git ~= nil))
+    rusty.log("kind " .. tostring(rusty.fs.kind(git)))
+    rusty.log("head " .. rusty.fs.read(rusty.path.join(git, "HEAD")))
+    rusty.log("own " .. tostring(#rusty.fs.read(rusty.path.join(rusty.mod.info().dir, "mod.ini")) > 0))
+    local ok, why = pcall(rusty.fs.read, [[{}]])
+    rusty.log("secret " .. tostring(ok) .. " " .. tostring(why))
+    rusty.log("secret kind " .. tostring(rusty.fs.kind([[{}]])))
+    rusty.log("up " .. tostring(pcall(rusty.fs.find_up, "..")))
+end)
+"#,
+        secret.display(),
+        secret.display()
+    );
+    sb.write_mod("reader", "permissions = fs_read\n", &init);
+    if !sb.engine_next_to_exe() {
+        return;
+    }
+    let config = sb.config("reader");
+    let child = start(&sb, &config, 5000, &[]);
+    let hwnd = wait_for_window(&child);
+    let cwd = format!("\x1b]9;9;{}\x07", deep.display());
+    feed_active_tab(hwnd, cwd.as_bytes());
+    std::thread::sleep(Duration::from_millis(300));
+    const VK_F9: usize = 0x78;
+    // SAFETY: valid window handle; plain key messages.
+    unsafe {
+        user32::PostMessageW(hwnd, user32::WM_KEYDOWN, VK_F9, 0);
+        user32::PostMessageW(hwnd, user32::WM_KEYUP, VK_F9, 0);
+    }
+    let stderr = stderr_of(child);
+    let log = fs::read_to_string(sb.mods_log()).unwrap_or_default();
+    for line in [
+        "found true",
+        "kind dir",
+        "head ref: refs/heads/main",
+        "own true",
+        "secret false",
+        "outside the allowed folders",
+        "secret kind nil",
+        "up false",
+    ] {
+        assert!(
+            log.contains(line),
+            "missing `{line}`; mods.log: {log}; stderr: {stderr}"
+        );
+    }
+}

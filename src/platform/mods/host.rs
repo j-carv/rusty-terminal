@@ -26,6 +26,20 @@ const OP_DISPATCH: u32 = 2;
 const OP_TAKE: u32 = 3;
 const OP_FLUSH: u32 = 4;
 const OP_STATE: u32 = 5;
+const OP_SETTINGS: u32 = 6;
+const OP_INVOKE: u32 = 7;
+const OP_TIMERS: u32 = 8;
+const OP_TICK: u32 = 9;
+
+/// What answers `rusty.<name>(args)` of mod `who` when only the window can: the value, or a
+/// message that becomes the mod's error. It runs inside a call into the DLL, so it must not
+/// use the [`Host`] it was given to.
+pub type Ask<'a> = dyn FnMut(&str, &str, &[Value]) -> Result<Value, String> + 'a;
+
+/// The answer when there is no window (tests of the host alone).
+fn no_window(_who: &str, name: &str, _args: &[Value]) -> Result<Value, String> {
+    Err(format!("rusty.{name}: there is no window to ask"))
+}
 
 /// Where the host finds mods, its data and its log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +133,17 @@ impl Host {
     /// fails to load is reported and left disabled; the others load as usual. With an empty list
     /// nothing is loaded.
     pub fn enable(&mut self, names: &[&str]) {
+        self.enable_with(names, &[], &mut no_window);
+    }
+
+    /// [`Host::enable`] with the values of `[mods.<name>]` (`(mod, key, text)`) and with `ask`
+    /// answering what the mods want from the window while they start.
+    pub fn enable_with(
+        &mut self,
+        names: &[&str],
+        settings: &[(String, String, String)],
+        ask: &mut Ask,
+    ) {
         if names.is_empty() {
             return;
         }
@@ -134,16 +159,36 @@ impl Host {
                 }
             }
         }
+        self.set_settings(settings);
         let list = Value::List(names.iter().map(|n| text(n)).collect());
         let input = value::encode(&list).unwrap_or_default();
-        if let Some(values) = self.exchange(OP_ENABLE, &input) {
+        if let Some(values) = self.exchange(OP_ENABLE, &input, ask) {
             self.engine_loaded = matches!(values.first(), Some(Value::Bool(true)));
         }
+    }
+
+    /// Gives the mods the values of `[mods.<name>]`: `(mod, key, text)`.
+    pub fn set_settings(&mut self, settings: &[(String, String, String)]) {
+        let triple =
+            |(m, k, t): &(String, String, String)| Value::List(vec![text(m), text(k), text(t)]);
+        let list = Value::List(settings.iter().map(triple).collect());
+        let input = value::encode(&list).unwrap_or_default();
+        self.exchange(OP_SETTINGS, &input, &mut no_window);
+    }
+
+    /// The mask of the event kinds some mod listens to (see [`Host::listens`]).
+    pub fn mask(&self) -> u64 {
+        self.mask
     }
 
     /// Passes an event to the mods that listen to it. Returns `Consume` when a `key` handler asked
     /// for the key to be swallowed.
     pub fn dispatch(&mut self, event: &Event) -> Verdict {
+        self.dispatch_with(event, &mut no_window)
+    }
+
+    /// [`Host::dispatch`] with `ask` answering what the handlers want from the window.
+    pub fn dispatch_with(&mut self, event: &Event, ask: &mut Ask) -> Verdict {
         let kind = event.kind();
         if !self.listens(kind) {
             return Verdict::Pass;
@@ -154,10 +199,38 @@ impl Host {
         let mut input = Vec::with_capacity(args.len() + 1);
         input.push(kind as u8);
         input.extend_from_slice(&args);
-        match self.exchange(OP_DISPATCH, &input).as_deref() {
+        match self.exchange(OP_DISPATCH, &input, ask).as_deref() {
             Some([Value::Bool(true)]) => Verdict::Consume,
             _ => Verdict::Pass,
         }
+    }
+
+    /// Runs callback `id` of mod `who` (the function it gave to a key or to a palette entry).
+    /// False when the mod no longer runs or has no such callback.
+    pub fn invoke_with(&mut self, who: &str, id: u32, ask: &mut Ask) -> bool {
+        let call = Value::List(vec![text(who), Value::Number(f64::from(id))]);
+        let input = value::encode(&call).unwrap_or_default();
+        let reply = self.exchange(OP_INVOKE, &input, ask);
+        matches!(reply.as_deref(), Some([Value::Bool(true)]))
+    }
+
+    /// Milliseconds until the next timer of a mod is due: of all the timers, and of those that
+    /// run while the window is not in front. `None` when there is none.
+    pub fn timers(&mut self) -> (Option<u64>, Option<u64>) {
+        let wait = |value: Option<&Value>| match value {
+            Some(Value::Number(ms)) => Some(*ms as u64),
+            _ => None,
+        };
+        match self.exchange(OP_TIMERS, &[], &mut no_window) {
+            Some(values) => (wait(values.first()), wait(values.get(1))),
+            None => (None, None),
+        }
+    }
+
+    /// Runs the timers that are due; with `focused` false, only the background ones.
+    pub fn tick_with(&mut self, focused: bool, ask: &mut Ask) {
+        let input = value::encode(&Value::List(vec![Value::Bool(focused)])).unwrap_or_default();
+        self.exchange(OP_TICK, &input, ask);
     }
 
     /// The requests the mods made since the last call, in the order they were made.
@@ -192,7 +265,7 @@ impl Host {
         if self.session.is_none() {
             return self.unloaded.clone();
         }
-        let Some((_, values)) = self.reply(OP_STATE, &[]) else {
+        let Some((_, values)) = self.reply(OP_STATE, &[], &mut no_window) else {
             return Vec::new();
         };
         match values.as_slice() {
@@ -203,7 +276,7 @@ impl Host {
 
     /// Saves the data of every mod whose store changed.
     pub fn flush(&mut self) {
-        self.exchange(OP_FLUSH, &[]);
+        self.exchange(OP_FLUSH, &[], &mut no_window);
     }
 
     /// The DLL, from the options or from the places rterm.exe looks in: next to it, then in
@@ -247,8 +320,9 @@ impl Host {
     }
 
     /// The reply of `op` as its mask and its values, without the reply's own call bookkeeping.
-    fn reply(&self, op: u32, input: &[u8]) -> Option<(u64, Vec<Value>)> {
-        let bytes = self.session.as_ref()?.call(op, input)?;
+    fn reply(&self, op: u32, input: &[u8], ask: &mut Ask) -> Option<(u64, Vec<Value>)> {
+        let mut answer = |question: &[u8]| answer(question, ask);
+        let bytes = self.session.as_ref()?.call(op, input, &mut answer)?;
         let Ok(Value::List(mut items)) = value::decode(&bytes) else {
             return None;
         };
@@ -261,15 +335,15 @@ impl Host {
     }
 
     /// Runs `op`, keeps the mask it replies with, and returns the values after it.
-    fn exchange(&mut self, op: u32, input: &[u8]) -> Option<Vec<Value>> {
-        let (mask, values) = self.reply(op, input)?;
+    fn exchange(&mut self, op: u32, input: &[u8], ask: &mut Ask) -> Option<Vec<Value>> {
+        let (mask, values) = self.reply(op, input, ask)?;
         self.mask = mask;
         Some(values)
     }
 
     /// Fetches the requests and notices the DLL has queued. Both `take_*` functions use it.
     fn pull(&mut self) {
-        let Some(values) = self.exchange(OP_TAKE, &[]) else {
+        let Some(values) = self.exchange(OP_TAKE, &[], &mut no_window) else {
             return;
         };
         let [Value::List(requests), Value::List(notices)] = values.as_slice() else {
@@ -335,6 +409,18 @@ impl Host {
 
 fn text(s: &str) -> Value {
     Value::Str(s.to_string())
+}
+
+/// Answers one question of the DLL (`dll/host.rs`, `ask`): `[mod, function, arguments]`.
+fn answer(question: &[u8], ask: &mut Ask) -> Result<Vec<u8>, String> {
+    let Ok(Value::List(fields)) = value::decode(question) else {
+        return Err("malformed question".into());
+    };
+    let [Value::Str(who), Value::Str(name), Value::List(args)] = fields.as_slice() else {
+        return Err("malformed question".into());
+    };
+    let reply = ask(who, name, args)?;
+    value::encode(&reply).map_err(|problem| problem.to_string())
 }
 
 /// The options as the DLL reads them (`dll/exports.rs`, `rm_open`).

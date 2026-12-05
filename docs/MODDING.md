@@ -12,13 +12,13 @@
 
 > [!IMPORTANT]
 > **Estado desta versão.** O motor (Luau 0.745 em `rusty-luau.dll`), o host de mods e a API desta página já estão
-> no código e são testados sob Wine. Ainda **não** estão ligados à janela: `[mods] enabled` no `rusty.conf`, o envio
-> de eventos e a execução dos pedidos dos mods chegam na **próxima integração**. Onde um passo depende disso, a
-> página diz "arriving in the next integration". As colunas **Status** dizem o que já é verdade.
+> no código e são testados sob Wine. Eles já estão ligados à janela: `[mods] enabled` no `rusty.conf`, o envio de
+> eventos, a execução dos pedidos dos mods e a recarga a quente funcionam. Falta a parte de interface (barra de
+> status, popups, paleta) e algumas funções, marcadas `phase 2b`. As colunas **Status** dizem o que já é verdade.
 
 | Status | Significado |
 | --- | --- |
-| `works today` | Está no host desta versão e é coberto por testes. O efeito na janela pode ainda estar na próxima integração (ver a coluna de notas). |
+| `works today` | Está no host desta versão, ligado à janela e coberto por testes. |
 | `phase 2b` | Planejado. Ainda não existe no código. |
 
 > [!NOTE]
@@ -55,7 +55,7 @@ acontece algo: abriu uma aba, um comando terminou, uma tecla foi pressionada. O 
 - **Acessar a rede.** Não há sockets, HTTP nem DNS. Um mod não consegue enviar nada para fora.
 - **Usar as bibliotecas perigosas do Lua**: `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`.
   Não existem ou estão vazias (seção [6.4](#64-sandbox-o-que-falta-e-o-que-require-faz)).
-- **Ler ou escrever arquivos** fora da pasta do mod. Leitura de arquivos de projeto (`fs_read`) chega na fase 2b.
+- **Ler ou escrever arquivos** fora da pasta do mod. Leitura de arquivos de projeto (`fs_read`) ainda não existe (fase 2b).
 - **Mexer nos bytes que um programa recebe ou envia** num painel, nem interceptar o ConPTY.
 - **Desenhar pixels**, criar janelas nativas ou esconder elementos da interface do Rusty.
 - **Rodar sem pedir**. Não há timers a menos que o mod crie um (`rusty.timer.*`, fase 2b). Mesmo assim, a regra do
@@ -73,11 +73,6 @@ acontece algo: abriu uma aba, um comando terminou, uma tecla foi pressionada. O 
 Este mod escreve uma linha no log quando você abre uma aba, conta as abas (o número sobrevive a um reinício) e
 mostra uma notificação a cada dez abas. O código está pronto em
 [`docs/mods-template/hello/`](mods-template/hello/). Copie os dois arquivos dele e siga os passos.
-
-> [!IMPORTANT]
-> **Os passos 3 e 4 dependem da próxima integração.** Hoje o `rusty.conf` aceita `[mods]`, mas só dá um aviso
-> (`unknown section [mods]`) e não carrega nada. Os passos 1 e 2 já são válidos, e o teste do passo 6 roda o mod
-> de verdade com o motor.
 
 ### Passo 1. Crie a pasta do mod
 
@@ -129,9 +124,6 @@ enabled = hello
 
 Vários mods: `enabled = hello, clock, quick-snippets`. A ordem da lista é a ordem em que os mods recebem os eventos.
 
-> [!NOTE]
-> **Arriving in the next integration.** Esse passo ainda não tem efeito nesta branch (ver o aviso acima).
-
 ### Passo 4. Veja o resultado
 
 Abra uma aba nova. Abra o log do Rusty:
@@ -152,8 +144,8 @@ Abra mais nove abas: na décima, o Rusty mostra "hello: 10 tabs opened so far". 
 `%LOCALAPPDATA%\Rusty\mod-data\hello\store.txt`, então um reinício continua de onde parou.
 
 > [!NOTE]
-> **Arriving in the next integration.** Na janela, a notificação é um aviso na barra de tarefas (o Rusty não tem
-> popup de notificação), e a contagem entre reinícios passa a valer na janela. A linha do log aparece sempre.
+> Na janela, a notificação é um aviso na barra de tarefas (o Rusty não tem popup de notificação) e uma linha em
+> stderr. A linha do log aparece sempre.
 
 ### Passo 5. Edite e veja a recarga
 
@@ -162,8 +154,8 @@ próxima linha de log já usa o texto novo. A regra que a recarga segue (decisã
 que um erro de sintaxe **mantém a versão anterior rodando** e mostra a mensagem.
 
 > [!NOTE]
-> **Arriving in the next integration.** A recarga a quente depende da ligação na janela, que observa a pasta do mod.
-> Hoje ela não existe na janela. Mudanças em subpastas (como `lib\`) não disparam a recarga: salve o `init.luau`.
+> A recarga a quente funciona na janela, que observa a pasta do mod. Mudanças em subpastas (como `lib\`) não
+> disparam a recarga: salve o `init.luau`.
 
 ### Passo 6. Teste sem janela
 
@@ -210,18 +202,36 @@ time_ms = 20
 
 | Permissão | Libera hoje | Libera na fase 2b | Notas |
 | --- | --- | --- | --- |
-| `clipboard` | ações `copy`, `copy_last_output` e `paste` (`rusty.action`) | `rusty.clipboard.get` e `set` | a leitura e a escrita são permissões separadas no futuro. |
-| `fs_read` | nada ainda | `rusty.fs.*`, `rusty.path.*` (leitura limitada) e `rusty.open_url` para links `file:` | sem `fs_read`, a função falha quando for chamada. |
-| `spawn` | `rusty.pane.send_text`; ações `new_tab*`, `split_*` | `rusty.spawn` | digitar num shell executa comandos. Tratado como "executar". |
-| `pane_text` | nada ainda | evento `output_line`; `rusty.pane.text`, `last_output`, `selection` | o mod passa a ler o que aparece nos painéis. |
+| `clipboard` | ações `copy`, `copy_last_output` e `paste` (`rusty.action`); `rusty.clipboard.get` e `set` | nada ainda | uma só permissão cobre leitura e escrita. |
+| `fs_read` | nada ainda | `rusty.fs.*` e `rusty.open_url` para links `file:` | sem `fs_read`, a função falha quando for chamada. |
+| `spawn` | `rusty.pane.send_text`, `rusty.tab.open`, `rusty.pane.split`; ações `new_tab*`, `split_*` | `rusty.spawn` | digitar num shell executa comandos. Tratado como "executar". |
+| `pane_text` | `rusty.pane.text`, `last_output`, `selection` | evento `output_line` | o mod passa a ler o que aparece nos painéis. |
 
 Uma permissão que falta é um **erro de execução** com o nome dela, por exemplo `permission 'spawn' was not granted`.
 A checagem é feita a cada chamada, então o mod não ganha uma permissão por ter sido escrito com ela.
 
 ### Configurações do mod (`[setting.<chave>]`)
 
-Seções como `[setting.format]` vão aparecer no `rusty-config`, na categoria **Mods**. **Hoje não existem**: um
-`mod.ini` com seções é recusado. Esta página não tem exemplo que use seções, para que copiar um exemplo não quebre.
+Cada seção `[setting.<chave>]` declara uma configuração do mod. Funciona hoje: o host lê as seções, e o mod lê o
+valor com `rusty.settings.get(chave)`. A seção Mods no `rusty-config` (a tela) ainda é fase 2b; por enquanto o
+usuário muda o valor em `[mods.<nome>]` no `rusty.conf`.
+
+```ini
+[setting.format]
+type = choice
+default = 24h
+options = 24h, 12h
+label = Time format
+description = 24-hour or 12-hour clock.
+```
+
+- Tipos: `bool`, `int`, `float`, `text`, `color` e `choice`. Cada seção precisa de `label`, `description`, `type` e
+  `default`. `int` e `float` aceitam `min` e `max`; `text` aceita `max_length`; `choice` exige `options`, e o
+  `default` tem de estar na lista.
+- Os valores vêm de `[mods.<nome>]` no `rusty.conf`. Valor fora da faixa ou de tipo errado: vale o `default` e o
+  usuário é avisado. Uma chave não declarada em `rusty.settings.get` é erro Lua.
+- No `mod.ini`, um valor sem aspas pode ser uma cor (`default = #e8743b`). Um comentário no fim da linha precisa de
+  um espaço antes do `#` ou do `;`.
 
 ### Erros de `mod.ini`: o que você vê
 
@@ -303,16 +313,16 @@ main = init.luau
 api = 2
 ```
 
-**Seções ainda não existem** (ver acima):
+**Seção que não é `[setting.<chave>]`:**
 
 ```ini
-# expect-error: sections are not allowed in mod.ini
+# expect-error: the only sections of mod.ini are [setting.<key>]
 name = hello
 version = 1.0.0
 main = init.luau
 api = 1
 
-[setting.format]
+[format]
 type = choice
 ```
 
@@ -356,32 +366,28 @@ Os campos são os que o host manda **nesta versão**. As notas dizem o que chega
 
 | Evento | Quando dispara | Campos em `ev` | Status | Notas |
 | --- | --- | --- | --- | --- |
-| `startup` | depois da carga e de cada recarga | nenhum | `works today` | na janela: next integration |
+| `startup` | depois da carga e de cada recarga | nenhum | `works today` | |
 | `shutdown` | ao descarregar o mod ou ao fechar o Rusty | nenhum | `works today` | sem garantia de terminar |
 | `tab_opened` | uma aba é criada | `tab: number` | `works today` | `profile`, `cwd`: phase 2b |
-| `tab_closed` | uma aba é fechada | `tab: number` | `works today` | na janela: next integration |
+| `tab_closed` | uma aba é fechada | `tab: number` | `works today` | |
 | `tab_focused` | a aba ativa muda | `tab: number` | `works today` | `previous`: phase 2b |
 | `pane_opened` | um painel é criado (aba ou divisão) | `pane: number`, `tab: number` | `works today` | `cwd`: phase 2b |
-| `pane_closed` | um painel é fechado | `pane: number`, `tab: number` | `works today` | na janela: next integration |
-| `pane_focused` | o painel com foco muda | `pane: number`, `tab: number` | `works today` | na janela: next integration |
+| `pane_closed` | um painel é fechado | `pane: number`, `tab: number` | `works today` | |
+| `pane_focused` | o painel com foco muda | `pane: number`, `tab: number` | `works today` | |
 | `resize` | o tamanho do painel em células muda | `pane: number`, `cols: number`, `rows: number` | `works today` | `tab`: phase 2b |
-| `title_changed` | o título do painel muda (OSC 0 ou 2) | `pane: number`, `title: string` | `works today` | na janela: next integration |
-| `bell` | o programa emite BEL | `pane: number` | `works today` | na janela: next integration |
-| `cwd_changed` | o shell informa o diretório (OSC 7 ou 9;9) | `pane: number`, `cwd: string` | `works today` | na janela: next integration |
-| `command_started` | o comando começou (OSC 133;C) | `pane: number` | `works today` | na janela: next integration |
+| `title_changed` | o título do painel muda (OSC 0 ou 2) | `pane: number`, `title: string` | `works today` | |
+| `bell` | o programa emite BEL | `pane: number` | `works today` | |
+| `cwd_changed` | o shell informa o diretório (OSC 7 ou 9;9) | `pane: number`, `cwd: string` | `works today` | |
+| `command_started` | o comando começou (OSC 133;C) | `pane: number` | `works today` | |
 | `command_finished` | o comando terminou (OSC 133;D) | `pane: number`, `duration_ms: number`, `exit_code: number` (ausente se o shell não informou) | `works today` | `tab`: phase 2b |
 | `key` | uma tecla foi pressionada, antes dos atalhos | `pane: number`, `key: string`, `ctrl`, `alt`, `shift: boolean` | `works today` | `repeat`, `text`: phase 2b; `consume` engole |
 | `selection_changed` | a seleção começou ou terminou | `pane: number`, `active: boolean` | `works today` | `chars`: phase 2b |
 | `config_reloaded` | o `rusty.conf` foi recarregado | nenhum | `works today` | `changed`: phase 2b |
-| `output_line` | uma linha nova de saída de um painel | `pane`, `text` | `phase 2b` | precisa de `pane_text`; não é entregue nem na fase 2a |
+| `output_line` | uma linha nova de saída de um painel | `pane`, `text` | `phase 2b` | precisa de `pane_text`; ainda não é entregue |
 
 > [!NOTE]
 > **Nomes das teclas** em `key` são os de `[keys]` do `rusty.conf`: `a`, `1`, `f12`, `up`, `enter`, `escape`,
 > `pageup`, `plus`... Só há pressionamento: não existe evento de soltar a tecla.
-
-> [!NOTE]
-> **Arriving in the next integration.** A janela ainda não entrega esses eventos aos mods. O host já os recebe e os
-> trata, com os testes de `tests/mods_host.rs`.
 
 ### 4.4 Quando o mod sai
 
@@ -404,6 +410,11 @@ exemplo `attempt to index nil with 'open'` (para `rusty.tab.open`) ou `attempt t
 > Só as funções marcadas `works today` existem hoje. As outras estão listadas para que você saiba o que vem, e
 > chamá-las falha. Um mod escrito para a `api = 1` continua funcionando quando elas chegarem.
 >
+> Cada chamada devolve **um** valor. Onde a especificação diz `nil, "motivo"` (`tab.open`, `pane.split`,
+> `open_url`), a falha é um erro Lua com o motivo na mensagem: use `pcall` para tratar. As funções de abas e painéis
+> agem na hora e devolvem o resultado (por exemplo, o número da aba nova). Os eventos que elas provocam
+> (`tab_opened`, `pane_focused`...) chegam depois que o handler atual termina.
+>
 > `rusty.status.set` aparece no apêndice C da especificação, como exemplo do ABI interno do motor. Não é função da API.
 
 ### 5.1 Núcleo
@@ -419,7 +430,7 @@ exemplo `attempt to index nil with 'open'` (para `rusty.tab.open`) ou `attempt t
 | `rusty.mod.info()` | tabela com `name`, `version`, `dir` e `api` | `works today` | |
 | `rusty.mod.name`, `rusty.mod.version`, `rusty.mod.dir`, `rusty.mod.api` | campos diretos, sem parênteses | `phase 2b` | hoje use `rusty.mod.info()` |
 | `rusty.version` | versão do Rusty, como texto | `phase 2b` | |
-| `rusty.api.has(feature)` | diz se um recurso existe nesta versão | `phase 2b` | |
+| `rusty.api.has(path)` | diz se um recurso existe nesta versão, por exemplo `rusty.api.has("rusty.tab.open")` | `works today` | devolve boolean |
 
 ### 5.2 Store (dados do mod)
 
@@ -438,36 +449,37 @@ na janela, ao final de cada rodada de eventos.
 | Função | O que faz | Status | Notas |
 | --- | --- | --- | --- |
 | `rusty.action(name)` | pede uma ação nativa (lista no [apêndice A da spec](MODS.md#apêndice-a-ações-nativas-para-rustyactionname)) | `works today` | o host confere a permissão e enfileira. Nome desconhecido não é erro aqui, a janela recusa. `new_tab*` e `split_*` pedem `spawn`; `copy*` e `paste` pedem `clipboard`. |
-| `rusty.notify(text)` | notificação "nome: texto"; no máximo uma por segundo | `works today` | até 512 bytes no total. Texto vazio não é recusado (mostra só o nome). Na janela: aviso na barra de tarefas e linha no log (next integration). |
-| `rusty.pane.send_text(text, pane)` | digita `text` no painel | `works today` | exige `spawn`. O número do painel é **obrigatório** nesta versão. Até 64 KB. Use `"\r"` para Enter. |
-| `rusty.pane.split(direction, opts?)` | divide o painel | `phase 2b` | |
-| `rusty.pane.close(pane?)`, `rusty.pane.focus(pane)`, `rusty.pane.focused()` | fecha, foca e informa o painel | `phase 2b` | |
-| `rusty.pane.list(tab?)`, `rusty.pane.info(pane?)` | lista de painéis e dados de um painel | `phase 2b` | |
+| `rusty.notify(text)` | notificação "nome: texto"; no máximo uma por segundo | `works today` | até 512 bytes no total. Texto vazio não é recusado (mostra só o nome). Na janela: aviso na barra de tarefas e linha no log. `notify` com opções ainda é `phase 2b`. |
+| `rusty.pane.send_text(text, pane?)` | digita `text` no painel | `works today` | exige `spawn`. Sem `pane`, o painel focado. Até 64 KB. Use `"\r"` para Enter. |
+| `rusty.pane.split(direction, opts?)` | divide o painel (`"vertical"` ou `"horizontal"`; `pane`, `profile`, `cwd`) | `works today` | exige `spawn`. Devolve o número do painel novo. Sem espaço ou falha ao iniciar: erro Lua. |
+| `rusty.pane.close(pane?)`, `rusty.pane.focus(pane)`, `rusty.pane.focused()` | fecha, foca e informa o painel | `works today` | `false` quando o painel não existe. Focar traz a aba dele para a frente. |
+| `rusty.pane.list(tab?)`, `rusty.pane.info(pane?)` | lista de painéis (sem `tab`, a aba ativa) e dados de um painel | `works today` | `info` devolve `id`, `tab`, `cwd`, `title`, `cols`, `rows`, `visible`, ou nil |
 | `rusty.pane.process_name(pane?)` | nome do programa na frente do shell | `phase 2b` | |
-| `rusty.pane.text(pane?, opts?)`, `rusty.pane.last_output(pane?)`, `rusty.pane.selection(pane?)` | lê o texto de um painel | `phase 2b` | precisa de `pane_text` |
+| `rusty.pane.text(pane?, opts?)`, `rusty.pane.last_output(pane?)`, `rusty.pane.selection(pane?)` | lê o texto de um painel | `works today` | precisa de `pane_text`. `text`: tela mais `lines` linhas de histórico (até 5000). `last_output`: até 1 MB (o final). |
 
 ### 5.4 Abas
 
 | Função | O que faz | Status | Notas |
 | --- | --- | --- | --- |
-| `rusty.tab.open(opts?)` | abre uma aba, com `profile`, `cwd` e `title` opcionais | `phase 2b` | |
-| `rusty.tab.close(tab)`, `rusty.tab.focus(tab)` | fecha e foca uma aba | `phase 2b` | |
-| `rusty.tab.set_title(tab, title?)` | fixa o título (`nil` devolve ao programa) | `phase 2b` | |
-| `rusty.tab.list()`, `rusty.tab.focused()` | lista de abas e aba ativa | `phase 2b` | |
+| `rusty.tab.open(opts?)` | abre uma aba, com `profile`, `cwd` e `title` opcionais | `works today` | exige `spawn`. Devolve o número da aba. Perfil desconhecido ou falha ao iniciar: erro Lua. |
+| `rusty.tab.close(tab)`, `rusty.tab.focus(tab)` | fecha e foca uma aba | `works today` | `false` quando a aba não existe. Fechar a última aba fecha a janela. |
+| `rusty.tab.set_title(tab, title?)` | fixa o título (`nil` devolve ao programa) | `works today` | até 256 caracteres |
+| `rusty.tab.list()`, `rusty.tab.focused()` | lista de abas e aba ativa | `works today` | cada item tem `id`, `title`, `cwd`, `pane`, `focused` |
 
 ### 5.5 Ambiente, processos, arquivos e área de transferência
 
 | Função | O que faz | Status | Notas |
 | --- | --- | --- | --- |
-| `rusty.time.now()`, `rusty.time.format(fmt, t?)` | hora local e formatação no estilo `strftime` | `phase 2b` | |
-| `rusty.os.name`, `rusty.os.home()`, `rusty.os.cwd()` | sistema, pasta pessoal e diretório do painel focado | `phase 2b` | |
-| `rusty.env(name)` | variável de ambiente do Rusty | `phase 2b` | nomes com `TOKEN`, `SECRET`, `PASSWORD`, `KEY` etc. devolvem `nil` |
+| `rusty.time.now()`, `rusty.time.format(fmt, t?)` | hora local e formatação no estilo `strftime` | `works today` | `now` devolve `year`, `month`, `day`, `hour`, `min`, `sec`, `wday` (1 = domingo), `yday`, `unix`. `format`: até 256 bytes. |
+| `rusty.os.name()`, `rusty.os.home()`, `rusty.os.cwd()` | sistema, pasta pessoal e diretório do painel focado | `works today` | `os.name` é uma **função** e devolve `"windows"`. `os.cwd()` pode ser nil. |
+| `rusty.env(name)` | variável de ambiente do Rusty | `works today` | nomes com `TOKEN`, `SECRET`, `PASSWORD`, `KEY` etc. devolvem `nil` |
 | `rusty.spawn(program, args, opts)` | roda um programa, sem shell, e chama `on_done` | `phase 2b` | exige `spawn`; executa código com seus privilégios |
 | `rusty.fs.read(path)`, `rusty.fs.kind(path)`, `rusty.fs.find_up(name, from?)` | lê arquivo, diz se é arquivo ou pasta, procura para cima | `phase 2b` | exige `fs_read`; só dentro da pasta do mod e dos projetos dos painéis |
-| `rusty.path.join(...)`, `rusty.path.basename(path)`, `rusty.path.dirname(path)` | caminhos com `\` | `phase 2b` | |
-| `rusty.clipboard.get()`, `rusty.clipboard.set(text)` | área de transferência | `phase 2b` | exigem `clipboard` |
-| `rusty.open_url(url)` | abre `http`, `https`, `file` ou `mailto` | `phase 2b` | só a partir de um gesto do usuário |
-| `rusty.search.open(query?)`, `rusty.search.close()` | abre e fecha a busca do painel | `phase 2b` | |
+| `rusty.path.join(...)`, `rusty.path.basename(path)`, `rusty.path.dirname(path)` | caminhos com `\` | `works today` | só texto; não tocam no disco |
+| `rusty.clipboard.get()`, `rusty.clipboard.set(text)` | área de transferência | `works today` | exigem `clipboard`. `set` aceita até 1 MB; acima disso é erro. |
+| `rusty.open_url(url)` | abre `http`, `https`, `file` ou `mailto` | `works today` | só dentro de um handler de `key` (gesto do usuário); fora dele é erro Lua |
+| `rusty.search.open(query?)` | abre a busca do painel focado | `works today` | |
+| `rusty.search.close()` | fecha a busca do painel | `phase 2b` | |
 
 ### 5.6 Interface
 
@@ -488,7 +500,7 @@ na janela, ao final de cada rodada de eventos.
 | Função | O que faz | Status | Notas |
 | --- | --- | --- | --- |
 | `rusty.config.get(key)` | lê uma chave do `rusty.conf` (exceto `[keys]` e perfis) | `phase 2b` | chave inexistente é erro; só leitura |
-| `rusty.settings.get(key)` | lê uma configuração do próprio mod | `phase 2b` | depende de `[setting.*]` |
+| `rusty.settings.get(key)` | lê uma configuração do próprio mod | `works today` | valor de `[mods.<nome>]` no `rusty.conf` ou o `default` do `mod.ini`; chave não declarada é erro |
 | `rusty.theme.register(name, colors)`, `rusty.theme.set(name)`, `rusty.theme.current()` | registra e troca de tema | `phase 2b` | 16 cores ANSI exatas |
 | `rusty.keys.bind(chord, fn)`, `rusty.keys.unbind(chord)` | atalho do mod | `phase 2b` | recusado se o `[keys]` do usuário já usa o atalho |
 
@@ -498,7 +510,7 @@ na janela, ao final de cada rodada de eventos.
 | --- | --- | --- | --- |
 | `rusty.timer.every(ms, fn, opts?)`, `rusty.timer.after(ms, fn, opts?)`, `Timer:cancel()` | temporizadores opt-in | `phase 2b` | pausam com a janela sem foco; `every` mínimo 250 ms |
 | `rusty.regex.compile(pattern, opts?)` | expressão regular sem retrocesso | `phase 2b` | sintaxe no apêndice B da spec |
-| `rusty.str.width(text)`, `rusty.str.truncate(text, cells, ellipsis?)` | largura em células e corte | `phase 2b` | caracteres largos contam 2 |
+| `rusty.str.width(text)`, `rusty.str.truncate(text, cells, ellipsis?)` | largura em células e corte | `works today` | caracteres largos contam 2 |
 
 ---
 
@@ -575,7 +587,7 @@ conta para a desativação (ver [seção 7](#7-permissões-limites-e-segurança)
 > Use `string` e `table`, que são do Luau.
 
 **String patterns** são os padrões do Lua, não expressões regulares. Para expressões regulares, a API terá
-`rusty.regex` na fase 2b:
+`rusty.regex` (fase 2b, ainda não existe):
 
 ```lua
 local line = "  ready: 3 tabs  "
@@ -671,7 +683,7 @@ o Rusty).
 
 - **`spawn`**: digitar num shell executa comandos. `rusty.pane.send_text` com `spawn` é tão perigoso quanto um atalho
   que roda um programa. Confira o `init.luau` antes de instalar.
-- **`pane_text`** (fase 2b): o mod passa a ler tudo que aparece nos painéis, inclusive senhas exibidas na tela.
+- **`pane_text`**: o mod passa a ler tudo que aparece nos painéis, inclusive senhas exibidas na tela.
 - **`clipboard`**: copia e cola. Um mod pode ler o que você copiou (senhas inclusive).
 
 ---
@@ -700,8 +712,7 @@ O `[string "init.luau"]:4:` é o arquivo e a linha, como o Luau os informa. Esse
 campos na [seção 4.3](#43-eventos-e-campos).
 
 > [!NOTE]
-> **Arriving in the next integration.** Na janela, as ações que um mod pede (e as recusadas) aparecem no stderr,
-> com o prefixo `rterm: mods:`, e `RTERM_MODS_LOG=1` mostra cada pedido. O build de release é do subsistema GUI, então
+> Na janela, as ações que um mod pede (e as recusadas) aparecem no stderr, com o prefixo `rterm: mods:`, e `RTERM_MODS_LOG=1` mostra cada pedido. O build de release é do subsistema GUI, então
 > o stderr não aparece no console; redirecione (`rterm.exe 2> saida.txt`) ou use o `mods.log`.
 
 ### 8.2 Checklist
@@ -710,7 +721,7 @@ campos na [seção 4.3](#43-eventos-e-campos).
    - A pasta se chama igual ao `name` do `mod.ini`? (`mod.ini says ... but the folder is ...`)
    - O arquivo se chama `mod.ini` e não `mod.ini.txt`? (no Explorador, ative "Extensões de nome de arquivo".)
    - `main` aponta para um arquivo que existe?
-   - O mod está em `[mods] enabled`? (a partir da próxima integração)
+   - O mod está em `[mods] enabled`?
 2. **Aparece `disabled: mod.ini ...`.** Vá à linha indicada e leia a mensagem (seção [3](#erros-de-modini-o-que-você-vê)).
 3. **Aparece `syntax error: init.luau:N`.** Abra o arquivo na linha N. Os erros mais comuns: `=` em vez de `==`,
    `end` faltando, `then` esquecido, aspas desbalanceadas.
@@ -735,10 +746,6 @@ campos na [seção 4.3](#43-eventos-e-campos).
 ## 9. Receitas e exemplos
 
 Cada receita usa só o que está `works today`. O resultado esperado de cada uma é o que o host desta versão escreve.
-
-> [!IMPORTANT]
-> As receitas usam só o que está `works today`. A parte que mostra o efeito na janela (notificação, texto digitado)
-> chega com a próxima integração; o efeito no host já é verificado.
 
 ### Receita 1. Registrar cada aba aberta e fechada
 
@@ -879,22 +886,23 @@ Sem `spawn` no `mod.ini`, o mod é desativado no carregamento com `permission 's
 
 ### 9.1 Exemplos de `docs/mods-examples/`
 
-Os nove exemplos mostram a API completa, incluindo funções da fase 2b. Eles **não rodam por inteiro hoje**:
+Os nove exemplos mostram a API completa, incluindo funções da fase 2b. Eles **não rodam por inteiro hoje**, mas os
+`mod.ini` deles (com `[setting.*]`) já são lidos. Falta, em cada um:
 
 | Exemplo | Permissões | Estado hoje |
 | --- | --- | --- |
-| [`auto-tab-title`](mods-examples/auto-tab-title/) | nenhuma | `phase 2b`: tem `[setting.*]` (não instala) e usa `tab.set_title`, `pane.process_name` |
-| [`clock`](mods-examples/clock/) | nenhuma | `phase 2b`: tem `[setting.*]` e usa `ui.status.segment`, `time.format`, `timer.every` |
-| [`command-duration`](mods-examples/command-duration/) | nenhuma | `phase 2b`: tem `[setting.*]` e usa `ui.tab.decorate` |
-| [`copy-last-output`](mods-examples/copy-last-output/) | `clipboard` | `phase 2b`: instala, mas usa `ui.palette.add` e `pane.last_output`, que não existem |
-| [`git-branch`](mods-examples/git-branch/) | `fs_read` | `phase 2b`: tem `[setting.*]` e usa `fs.find_up` e `ui.status.segment` |
-| [`kitchen-sink`](mods-examples/kitchen-sink/) | `clipboard` | `phase 2b`: tem `[setting.*]` e quase toda a API |
-| [`quick-snippets`](mods-examples/quick-snippets/) | `spawn` | `phase 2b`: tem `[setting.*]` e usa `ui.overlay.open` e `keys.bind` |
-| [`theme-by-time`](mods-examples/theme-by-time/) | nenhuma | `phase 2b`: tem `[setting.*]` e usa `theme.set` e `time.now` |
-| [`url-highlight`](mods-examples/url-highlight/) | nenhuma | `phase 2b`: instala, mas usa `regex.compile` e `ui.highlight.add` |
+| [`auto-tab-title`](mods-examples/auto-tab-title/) | nenhuma | `phase 2b`: falta `pane.process_name` e `timer.after` |
+| [`clock`](mods-examples/clock/) | nenhuma | `phase 2b`: falta `timer.every` e `ui.status.segment` |
+| [`command-duration`](mods-examples/command-duration/) | nenhuma | `phase 2b`: falta `ui.tab.decorate`, `ui.tab.clear` e `notify` com opções |
+| [`copy-last-output`](mods-examples/copy-last-output/) | `clipboard` | `phase 2b`: falta `ui.palette.add` e `notify` com opções |
+| [`git-branch`](mods-examples/git-branch/) | `fs_read` | `phase 2b`: falta `fs.*` e `ui.status.*` |
+| [`kitchen-sink`](mods-examples/kitchen-sink/) | `clipboard` | `phase 2b`: falta `config.get`, `keys.bind`, `theme.*` e `ui.*` |
+| [`quick-snippets`](mods-examples/quick-snippets/) | `spawn` | `phase 2b`: falta `keys.bind` e `ui.*` |
+| [`theme-by-time`](mods-examples/theme-by-time/) | nenhuma | `phase 2b`: falta `theme.set` e `timer.every` |
+| [`url-highlight`](mods-examples/url-highlight/) | nenhuma | `phase 2b`: falta `regex.compile`, `ui.highlight.add` e `ui.palette.add` |
 
-O que o exemplo usa está marcado no topo do `init.luau` com `Needs phase 2`. A intenção é que, quando as funções e as
-seções de `mod.ini` chegarem, o exemplo rode sem edição, e a nota saia junto.
+O que o exemplo usa está marcado no topo do `init.luau` com `Needs phase 2`. A intenção é que, quando as funções que faltam
+chegarem, o exemplo rode sem edição, e a nota saia junto.
 
 ---
 
@@ -905,9 +913,10 @@ seções de `mod.ini` chegarem, o exemplo rode sem edição, e a nota saia junto
 | Etapa | Entrega | Estado |
 | --- | --- | --- |
 | Fase 1 | motor Luau, host, API de núcleo (`rusty.on`, `log`, `store`, `action`, `notify`, `pane.send_text`), testes | `works today` |
-| Fase 2a | **ligação na janela**: `[mods] enabled`, despacho de eventos, execução dos pedidos, recarga a quente, aviso na barra de tarefas | `arriving in the next integration` |
-| Fase 2b | barra de status, popups (overlays), paleta de comandos, menus de contexto, destaques, timers opt-in, `rusty.pane.text`, API de abas e painéis, seção **Mods** no `rusty-config`, temas e teclas de mod | `phase 2b` |
-| Depois | `rusty mod check` (validar sem abrir o terminal), `rusty mod run` (rodar com eventos gravados), `rusty.api.has` | `phase 2b` |
+| Fase 2a | **ligação na janela**: `[mods] enabled`, despacho de eventos, execução dos pedidos, recarga a quente, aviso na barra de tarefas | `works today` |
+| Fase 2b, primeira parte | configurações (`[setting.*]`, `rusty.settings`), `rusty.time`, `rusty.os`, `rusty.env`, `rusty.path`, `rusty.str`, API de abas e painéis, texto do painel, área de transferência, `rusty.open_url`, `rusty.search.open`, `rusty.api.has` | `works today` |
+| Fase 2b, o resto | barra de status, popups (overlays), paleta de comandos, menus de contexto, destaques, timers opt-in, `rusty.fs`, `rusty.spawn`, `rusty.regex`, `rusty.config.get`, `notify` com opções, evento `output_line`, `rusty.pane.process_name`, `rusty.search.close`, seção **Mods** no `rusty-config`, temas e teclas de mod | `phase 2b` |
+| Depois | `rusty mod check` (validar sem abrir o terminal), `rusty mod run` (rodar com eventos gravados) | `phase 2b` |
 
 ### 10.2 Como pedir uma função
 

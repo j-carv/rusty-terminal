@@ -10,18 +10,26 @@
 //!
 //! Rules that come from the engine's header: a host function must not call back into its own
 //! VM, so `rusty.off` only queues a handle release and [`Host`] performs it after the call.
+//!
+//! What only the window knows or can do (tabs, panes, their text, the clipboard) is asked for
+//! while the call runs, through the function the window passes with each `rm_call` ([`Exe`],
+//! [`ask`]). The window answers at once and never calls back into this DLL meanwhile.
 
 use super::luau::{self as ffi, Engine, Failure, HostFn, Vm};
-use crate::core::mods::actions::{Action, Permissions, Refusal};
+use crate::core::mods::actions::{Action, Permission, Permissions, Refusal};
+use crate::core::mods::color::ModColor;
+use crate::core::mods::env::{self, Clock};
 use crate::core::mods::events::{Event, EventKind, PaneId, Subscriptions, Verdict};
 use crate::core::mods::limits::{
     ErrorWindow, RateLimit, ACTION_QUEUE_MAX, CODE_MAX, HANDLERS_MAX, LOG_PER_SECOND,
     NOTIFY_PER_SECOND,
 };
 use crate::core::mods::manifest::{self, Manifest};
+use crate::core::mods::settings::Setting;
+use crate::core::mods::status;
 use crate::core::mods::store::{Store, StoreError, Value as StoredValue};
 use crate::core::mods::value::{self, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -42,6 +50,42 @@ const STORE_KEYS: u32 = 9;
 const ACTION: u32 = 10;
 const NOTIFY: u32 = 11;
 const SEND_TEXT: u32 = 12;
+const TIME_NOW: u32 = 13;
+const TIME_FORMAT: u32 = 14;
+const OS_NAME: u32 = 15;
+const OS_HOME: u32 = 16;
+const ENV: u32 = 17;
+const PATH_JOIN: u32 = 18;
+const PATH_BASENAME: u32 = 19;
+const PATH_DIRNAME: u32 = 20;
+const STR_WIDTH: u32 = 21;
+const STR_TRUNCATE: u32 = 22;
+const SETTINGS_GET: u32 = 23;
+const API_HAS: u32 = 24;
+const TIMER_AFTER: u32 = 25;
+const TIMER_EVERY: u32 = 26;
+const TIMER_CANCEL: u32 = 27;
+const KEYS_BIND: u32 = 28;
+const KEYS_UNBIND: u32 = 29;
+const PALETTE_ADD: u32 = 30;
+const PALETTE_REMOVE: u32 = 31;
+const STATUS_SEGMENT: u32 = 32;
+const STATUS_REMOVE: u32 = 33;
+const TAB_DECORATE: u32 = 34;
+const TAB_CLEAR: u32 = 35;
+
+/// The most timers, key bindings and palette entries one mod may hold.
+const TIMERS_MAX: usize = 64;
+const KEYS_MAX: usize = 32;
+const PALETTE_MAX: usize = 64;
+/// The shortest period of `rusty.timer.every` and the longest wait of either timer, in ms.
+const TIMER_EVERY_MIN: f64 = 250.0;
+const TIMER_MAX: f64 = 86_400_000.0;
+/// The most characters of a palette entry's title, and bytes of its id.
+const PALETTE_TITLE_MAX: usize = 80;
+const PALETTE_ID_MAX: usize = 64;
+/// The first id of [`WINDOW_API`]; entry `n` of it has id `WINDOW + n`.
+const WINDOW: u32 = 100;
 
 /// Ids the engine calls the host with (`RL_HOST_REQUIRE`, `RL_HOST_PRINT`, `RL_HOST_WARN`).
 const REQUIRE: u32 = 0xFFFF_FFF0;
@@ -49,7 +93,7 @@ const PRINT: u32 = 0xFFFF_FFF1;
 const WARN: u32 = 0xFFFF_FFF2;
 
 /// The API a mod sees, as dotted paths and their ids. Every path is a function.
-const API: [(&str, u32); 12] = [
+const API: [(&str, u32); 35] = [
     ("rusty.on", ON),
     ("rusty.off", OFF),
     ("rusty.log", LOG),
@@ -62,7 +106,81 @@ const API: [(&str, u32); 12] = [
     ("rusty.action", ACTION),
     ("rusty.notify", NOTIFY),
     ("rusty.pane.send_text", SEND_TEXT),
+    ("rusty.time.now", TIME_NOW),
+    ("rusty.time.format", TIME_FORMAT),
+    ("rusty.os.name", OS_NAME),
+    ("rusty.os.home", OS_HOME),
+    ("rusty.env", ENV),
+    ("rusty.path.join", PATH_JOIN),
+    ("rusty.path.basename", PATH_BASENAME),
+    ("rusty.path.dirname", PATH_DIRNAME),
+    ("rusty.str.width", STR_WIDTH),
+    ("rusty.str.truncate", STR_TRUNCATE),
+    ("rusty.settings.get", SETTINGS_GET),
+    ("rusty.api.has", API_HAS),
+    ("rusty.timer.after", TIMER_AFTER),
+    ("rusty.timer.every", TIMER_EVERY),
+    ("rusty.timer.cancel", TIMER_CANCEL),
+    ("rusty.keys.bind", KEYS_BIND),
+    ("rusty.keys.unbind", KEYS_UNBIND),
+    ("rusty.ui.palette.add", PALETTE_ADD),
+    ("rusty.ui.palette.remove", PALETTE_REMOVE),
+    ("rusty.ui.status.segment", STATUS_SEGMENT),
+    ("rusty.ui.status.remove", STATUS_REMOVE),
+    ("rusty.ui.tab.decorate", TAB_DECORATE),
+    ("rusty.ui.tab.clear", TAB_CLEAR),
 ];
+
+/// The functions the window answers (`platform/window/mods_api.rs`): the name after `rusty.`,
+/// which is also the name the window gets, and the permission the call needs. The arguments
+/// go as the mod gave them; the window checks them.
+const WINDOW_API: [(&str, Option<Permission>); 23] = [
+    ("tab.open", Some(Permission::Spawn)),
+    ("tab.close", None),
+    ("tab.focus", None),
+    ("tab.set_title", None),
+    ("tab.list", None),
+    ("tab.focused", None),
+    ("pane.split", Some(Permission::Spawn)),
+    ("pane.close", None),
+    ("pane.focus", None),
+    ("pane.focused", None),
+    ("pane.list", None),
+    ("pane.info", None),
+    ("pane.text", Some(Permission::PaneText)),
+    ("pane.last_output", Some(Permission::PaneText)),
+    ("pane.selection", Some(Permission::PaneText)),
+    ("os.cwd", None),
+    ("clipboard.get", Some(Permission::Clipboard)),
+    ("clipboard.set", Some(Permission::Clipboard)),
+    ("open_url", None),
+    ("search.open", None),
+    ("fs.read", Some(Permission::FsRead)),
+    ("fs.kind", Some(Permission::FsRead)),
+    ("fs.find_up", Some(Permission::FsRead)),
+];
+
+/// Every function of the API, as `rusty.` paths (the tests and `rusty.api.has` read it).
+pub fn api_paths() -> Vec<String> {
+    let own = API.iter().map(|(path, _)| (*path).to_string());
+    let window = WINDOW_API.iter().map(|(name, _)| format!("rusty.{name}"));
+    own.chain(window).collect()
+}
+
+/// The window's function for the call in progress: `call(user, input, len, &out, &out_len)`
+/// returns 0 with an encoded value in `out`, or 1 with a message. `input` is an encoded list
+/// `[mod, function, arguments]`. `out` stays valid until the next call of it.
+pub type ExeFn =
+    unsafe extern "C" fn(*mut c_void, *const u8, usize, *mut *const u8, *mut usize) -> i32;
+
+#[derive(Clone, Copy)]
+pub struct Exe {
+    pub call: ExeFn,
+    pub user: *mut c_void,
+}
+
+/// Where the function of the call in progress is kept; empty between calls.
+pub type ExeLink = Rc<Cell<Option<Exe>>>;
 
 const MB: usize = 1024 * 1024;
 const ENGINE_FILE: &str = "rusty-luau.dll";
@@ -127,6 +245,9 @@ pub struct Host {
     /// Requests of mods that were stopped before the window collected them. They were checked
     /// when they were made, so they still go out.
     orphaned: Vec<Request>,
+    exe: ExeLink,
+    /// `[mods.<name>]` of the config: `(mod, key, text)`.
+    settings: Vec<(String, String, String)>,
 }
 
 /// One enabled mod. The slot stays in the list after it is disabled, so the status shows why.
@@ -173,6 +294,36 @@ struct Ctx {
     log_limit: RateLimit,
     /// The last reply, which the engine reads after the host function returns.
     reply: Vec<u8>,
+    exe: ExeLink,
+    /// The settings the mod declared, each with its current value.
+    settings: Vec<(Setting, Value)>,
+    /// The functions the mod gave to a timer, a key or a palette entry.
+    callbacks: Vec<Callback>,
+    next_callback: u32,
+}
+
+/// A function of the mod that runs when its timer is due, its key is pressed or its palette
+/// entry is picked.
+struct Callback {
+    id: u32,
+    handle: u32,
+    what: What,
+}
+
+enum What {
+    /// Due at `due` (ms on the mod's clock); `every` is the period of a repeating one;
+    /// `background` keeps it running while the window is not in front.
+    Timer {
+        due: u64,
+        every: Option<u64>,
+        background: bool,
+    },
+    /// A key binding, by the chord as the mod wrote it.
+    Key(String),
+    /// A palette entry, by its id.
+    Palette(String),
+    /// The click on a status bar segment, by its id.
+    Status(String),
 }
 
 /// One `rusty.on` subscription.
@@ -210,7 +361,62 @@ impl Host {
             subs: Subscriptions::default(),
             notices: Vec::new(),
             orphaned: Vec::new(),
+            exe: Rc::new(Cell::new(None)),
+            settings: Vec::new(),
         }
+    }
+
+    /// Where `exports` puts the window's function for the duration of a call.
+    pub fn exe(&self) -> &ExeLink {
+        &self.exe
+    }
+
+    /// The values of `[mods.<name>]`, as `(mod, key, text)`. They apply to the mods started
+    /// from now on and, at once, to the settings of the ones that run.
+    pub fn set_settings(&mut self, settings: Vec<(String, String, String)>) {
+        self.settings = settings;
+        for index in 0..self.mods.len() {
+            let Some(runtime) = &self.mods[index].runtime else {
+                continue;
+            };
+            let declared: Vec<Setting> = runtime
+                .ctx
+                .borrow()
+                .settings
+                .iter()
+                .map(|(setting, _)| setting.clone())
+                .collect();
+            let values = self.resolve(index, declared);
+            if let Some(runtime) = &self.mods[index].runtime {
+                runtime.ctx.borrow_mut().settings = values;
+            }
+        }
+    }
+
+    /// The value of each declared setting of mod `index`; what does not fit is reported.
+    fn resolve(&mut self, index: usize, declared: Vec<Setting>) -> Vec<(Setting, Value)> {
+        let name = self.mods[index].name.clone();
+        let given: Vec<(String, String)> = self
+            .settings
+            .iter()
+            .filter(|(m, _, _)| *m == name)
+            .map(|(_, key, text)| (key.clone(), text.clone()))
+            .collect();
+        for (key, _) in &given {
+            if !declared.iter().any(|s| s.key == *key) {
+                self.notice(index, format!("[mods.{name}] has no setting `{key}`"));
+            }
+        }
+        let mut out = Vec::new();
+        for setting in declared {
+            let raw = given.iter().find(|(k, _)| *k == setting.key);
+            let (value, problem) = setting.read(raw.map(|(_, text)| text.as_str()));
+            if let Some(problem) = problem {
+                self.notice(index, problem);
+            }
+            out.push((setting, value));
+        }
+        out
     }
 
     /// Enables the mods `names`, in this order (which is the order events reach them). A mod that
@@ -356,6 +562,7 @@ impl Host {
         if let Some(warning) = warning {
             self.notice(index, warning);
         }
+        let settings = self.resolve(index, manifest.settings.clone());
         let ctx = Rc::new(RefCell::new(Ctx {
             name: name.clone(),
             version: manifest.version.clone(),
@@ -373,6 +580,10 @@ impl Host {
             notify_limit: RateLimit::per_second(NOTIFY_PER_SECOND),
             log_limit: RateLimit::per_second(LOG_PER_SECOND),
             reply: Vec::new(),
+            exe: Rc::clone(&self.exe),
+            settings,
+            callbacks: Vec::new(),
+            next_callback: 0,
         }));
         let user = Rc::as_ptr(&ctx).cast_mut().cast::<c_void>();
         let memory = manifest.memory_mb as usize * MB;
@@ -382,6 +593,10 @@ impl Host {
             .map_err(|f| describe(&f))?;
         for (path, id) in API {
             vm.register(path, id).map_err(|f| describe(&f))?;
+        }
+        for (n, (name, _)) in WINDOW_API.iter().enumerate() {
+            vm.register(&format!("rusty.{name}"), WINDOW + n as u32)
+                .map_err(|f| describe(&f))?;
         }
         vm.seal().map_err(|f| describe(&f))?;
         vm.run(&manifest.main, &source, manifest.time_ms)
@@ -626,6 +841,128 @@ impl Host {
         self.mods[index].state = State::Disabled("closed".into());
     }
 
+    /// Runs callback `id` of mod `who` (a key binding or a palette entry). False when the mod
+    /// does not run or has no such callback.
+    pub fn invoke_callback(&mut self, who: &str, id: u32) -> bool {
+        let Some(index) = self.mods.iter().position(|m| m.name == who) else {
+            return false;
+        };
+        if !self.is_active(index) {
+            return false;
+        }
+        let handle = self.mods[index].runtime.as_ref().and_then(|runtime| {
+            let ctx = runtime.ctx.borrow();
+            let found = ctx.callbacks.iter().find(|c| c.id == id);
+            found
+                .filter(|c| !matches!(c.what, What::Timer { .. }))
+                .map(|c| c.handle)
+        });
+        let Some(handle) = handle else {
+            return false;
+        };
+        self.invoke(index, handle, &no_args());
+        true
+    }
+
+    /// How long until the next timer is due, in ms: of all the timers, and of those that run
+    /// in the background. `None` when there is none.
+    pub fn timers(&self) -> (Option<u64>, Option<u64>) {
+        let (mut all, mut background) = (None::<u64>, None::<u64>);
+        let earlier =
+            |slot: &mut Option<u64>, wait: u64| *slot = Some(slot.map_or(wait, |w| w.min(wait)));
+        for index in 0..self.mods.len() {
+            let Some(runtime) = self.mods[index]
+                .runtime
+                .as_ref()
+                .filter(|_| self.is_active(index))
+            else {
+                continue;
+            };
+            let ctx = runtime.ctx.borrow();
+            let now = ctx.now();
+            for callback in &ctx.callbacks {
+                if let What::Timer {
+                    due,
+                    background: bg,
+                    ..
+                } = callback.what
+                {
+                    let wait = due.saturating_sub(now);
+                    earlier(&mut all, wait);
+                    if bg {
+                        earlier(&mut background, wait);
+                    }
+                }
+            }
+        }
+        (all, background)
+    }
+
+    /// Runs the timers that are due. With the window not in front (`focused` false) only the
+    /// background ones run; the others wait and run once when it is back.
+    pub fn tick(&mut self, focused: bool) {
+        for index in 0..self.mods.len() {
+            for (id, handle) in self.due_timers(index, focused) {
+                if !self.is_active(index) {
+                    break;
+                }
+                if self.timer_fired(index, id) {
+                    self.invoke(index, handle, &no_args());
+                }
+            }
+        }
+    }
+
+    /// The (id, handle) of the timers of mod `index` that are due now.
+    fn due_timers(&self, index: usize, focused: bool) -> Vec<(u32, u32)> {
+        let Some(runtime) = self.mods[index]
+            .runtime
+            .as_ref()
+            .filter(|_| self.is_active(index))
+        else {
+            return Vec::new();
+        };
+        let ctx = runtime.ctx.borrow();
+        let now = ctx.now();
+        let due = |c: &&Callback| match c.what {
+            What::Timer {
+                due, background, ..
+            } => due <= now && (focused || background),
+            _ => false,
+        };
+        ctx.callbacks
+            .iter()
+            .filter(due)
+            .map(|c| (c.id, c.handle))
+            .collect()
+    }
+
+    /// Timer `id` of mod `index` is about to run: a repeating one gets its next time (from now:
+    /// a timer that waited does not catch up), a single one is forgotten. False when an earlier
+    /// timer of this round cancelled it.
+    fn timer_fired(&mut self, index: usize, id: u32) -> bool {
+        let Some(runtime) = self.mods[index].runtime.as_ref() else {
+            return false;
+        };
+        let mut ctx = runtime.ctx.borrow_mut();
+        let now = ctx.now();
+        let Some(at) = ctx.callbacks.iter().position(|c| c.id == id) else {
+            return false;
+        };
+        match &mut ctx.callbacks[at].what {
+            What::Timer {
+                due,
+                every: Some(period),
+                ..
+            } => *due = now + *period,
+            _ => {
+                let gone = ctx.callbacks.remove(at);
+                release_unused(&mut ctx, gone.handle);
+            }
+        }
+        true
+    }
+
     /// Host function dispatch: runs the call, and turns the answer into the encoded reply.
     fn serve(ctx: &mut Ctx, id: u32, input: &[u8]) -> Result<Vec<u8>, String> {
         let args = value::decode_args(input).map_err(|problem| format!("bad call: {problem}"))?;
@@ -679,13 +1016,108 @@ impl Host {
             NOTIFY => notify(ctx, &args)?,
             SEND_TEXT => {
                 let text = text_arg(&args, 0, "rusty.pane.send_text")?;
-                let pane = pane_arg(&args, 1, "rusty.pane.send_text")?;
+                // Without a pane the text goes to the focused one (pane 0 for the window).
+                let pane = match args.get(1) {
+                    None | Some(Value::Nil) => 0,
+                    Some(_) => pane_arg(&args, 1, "rusty.pane.send_text")?,
+                };
                 let action = Action::SendText {
                     pane,
                     text: text.into(),
                 };
                 Value::Bool(request(ctx, action)?)
             }
+            TIME_NOW => now_clock().to_value(unix_now()),
+            TIME_FORMAT => {
+                let fmt = text_arg(&args, 0, "rusty.time.format")?;
+                let clock = match args.get(1) {
+                    None | Some(Value::Nil) => now_clock(),
+                    Some(table) => Clock::from_value(table)?,
+                };
+                Value::Str(clock.format(fmt)?)
+            }
+            OS_NAME => Value::Str("windows".into()),
+            OS_HOME => env_text("USERPROFILE").map_or(Value::Nil, Value::Str),
+            ENV => {
+                let name = text_arg(&args, 0, "rusty.env")?;
+                let hidden =
+                    env::secret_name(name) || name.is_empty() || name.contains(['=', '\0']);
+                match hidden {
+                    true => Value::Nil,
+                    false => env_text(name).map_or(Value::Nil, Value::Str),
+                }
+            }
+            PATH_JOIN => {
+                let mut parts = Vec::new();
+                for at in 0..args.len() {
+                    parts.push(text_arg(&args, at, "rusty.path.join")?);
+                }
+                Value::Str(env::path_join(&parts))
+            }
+            PATH_BASENAME => {
+                Value::Str(env::path_basename(text_arg(&args, 0, "rusty.path.basename")?).into())
+            }
+            PATH_DIRNAME => {
+                Value::Str(env::path_dirname(text_arg(&args, 0, "rusty.path.dirname")?).into())
+            }
+            STR_WIDTH => Value::Number(env::width(text_arg(&args, 0, "rusty.str.width")?) as f64),
+            STR_TRUNCATE => {
+                let text = text_arg(&args, 0, "rusty.str.truncate")?;
+                let cells = match args.get(1) {
+                    Some(Value::Number(n)) if *n >= 0.0 && *n <= 100_000.0 => *n as usize,
+                    _ => {
+                        return Err(
+                            "bad argument #2 to 'rusty.str.truncate' (cells expected)".into()
+                        )
+                    }
+                };
+                let ellipsis = match args.get(2) {
+                    None | Some(Value::Nil) => "…",
+                    Some(_) => text_arg(&args, 2, "rusty.str.truncate")?,
+                };
+                Value::Str(env::truncate(text, cells, ellipsis))
+            }
+            SETTINGS_GET => {
+                let key = text_arg(&args, 0, "rusty.settings.get")?;
+                let found = ctx.settings.iter().find(|(setting, _)| setting.key == key);
+                match found {
+                    Some((_, value)) => value.clone(),
+                    None => return Err(format!("no setting `{key}` in mod.ini")),
+                }
+            }
+            API_HAS => {
+                let name = text_arg(&args, 0, "rusty.api.has")?;
+                let path = format!("rusty.{name}");
+                Value::Bool(
+                    api_paths()
+                        .iter()
+                        .any(|known| *known == path || known == name),
+                )
+            }
+            id if id >= WINDOW && ((id - WINDOW) as usize) < WINDOW_API.len() => {
+                let (name, permission) = WINDOW_API[(id - WINDOW) as usize];
+                if let Some(permission) = permission.filter(|p| !ctx.permissions.has(*p)) {
+                    return Err(Refusal::Denied(permission).to_string());
+                }
+                if name == "open_url" {
+                    let url = text_arg(&args, 0, "rusty.open_url")?;
+                    Action::OpenUrl(url.into())
+                        .check(ctx.permissions)
+                        .map_err(|refusal| refusal.to_string())?;
+                }
+                ask(ctx, name, args)?
+            }
+            TIMER_AFTER => timer(ctx, &args, false)?,
+            TIMER_EVERY => timer(ctx, &args, true)?,
+            TIMER_CANCEL => timer_cancel(ctx, &args)?,
+            KEYS_BIND => keys_bind(ctx, &args)?,
+            KEYS_UNBIND => keys_unbind(ctx, &args)?,
+            PALETTE_ADD => palette_add(ctx, &args)?,
+            PALETTE_REMOVE => palette_remove(ctx, &args)?,
+            STATUS_SEGMENT => status_segment(ctx, &args)?,
+            STATUS_REMOVE => status_remove(ctx, &args)?,
+            TAB_DECORATE => tab_decorate(ctx, &args)?,
+            TAB_CLEAR => tab_clear(ctx, &args)?,
             REQUIRE => require(ctx, &args)?,
             PRINT => {
                 ctx.log("info", &joined(&args));
@@ -743,6 +1175,71 @@ unsafe extern "C" fn trampoline(
     status
 }
 
+/// Asks the window to answer `rusty.<name>(args)` for this mod, now.
+fn ask(ctx: &Ctx, name: &str, args: Vec<Value>) -> Result<Value, String> {
+    let Some(exe) = ctx.exe.get() else {
+        return Err(format!("rusty.{name}: there is no window to ask"));
+    };
+    let call = Value::List(vec![
+        Value::Str(ctx.name.clone()),
+        Value::Str(name.to_string()),
+        Value::List(args),
+    ]);
+    let input = value::encode(&call).map_err(|problem| problem.to_string())?;
+    let mut out: *const u8 = std::ptr::null();
+    let mut out_len: usize = 0;
+    // SAFETY: `exe` is the function and the pointer the window passed with the `rm_call` that
+    // is running (`exports` clears the link when that call returns); `input` is valid for its
+    // length during the call and `out`/`out_len` are valid for writes.
+    let status = unsafe {
+        (exe.call)(
+            exe.user,
+            input.as_ptr(),
+            input.len(),
+            &mut out,
+            &mut out_len,
+        )
+    };
+    let bytes: &[u8] = if out.is_null() || out_len == 0 {
+        &[]
+    } else {
+        // SAFETY: the window set `out` to `out_len` readable bytes, valid until its next call.
+        unsafe { std::slice::from_raw_parts(out, out_len) }
+    };
+    if status != 0 {
+        return Err(format!("rusty.{name}: {}", String::from_utf8_lossy(bytes)));
+    }
+    if bytes.is_empty() {
+        return Ok(Value::Nil);
+    }
+    value::decode(bytes).map_err(|problem| problem.to_string())
+}
+
+/// The local date and time.
+fn now_clock() -> Clock {
+    let [year, month, day, hour, min, sec] = crate::sys::diag::local_time().map(u32::from);
+    Clock {
+        year,
+        month,
+        day,
+        hour,
+        min,
+        sec,
+        wday: env::weekday(year, month, day),
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// An environment variable of this process, when it is set and is text.
+fn env_text(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
 fn on(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
     let event = text_arg(args, 0, "rusty.on")?;
     let Some(Value::Function(handle)) = args.get(1) else {
@@ -777,15 +1274,289 @@ fn off(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
         return Ok(Value::Bool(false));
     };
     let removed = ctx.handlers.remove(at);
-    // The same function may still be subscribed to another event: then the handle stays.
-    if !ctx
-        .handlers
+    release_unused(ctx, removed.handle);
+    Ok(Value::Bool(true))
+}
+
+/// Lets go of `handle` once the call returns, unless the same function is still subscribed to
+/// an event or held by a timer, a key or a palette entry.
+fn release_unused(ctx: &mut Ctx, handle: u32) {
+    let subscribed = ctx.handlers.iter().any(|h| h.handle == handle);
+    let held = ctx.callbacks.iter().any(|c| c.handle == handle);
+    if !subscribed && !held {
+        ctx.released.push(handle);
+    }
+}
+
+/// The encoded empty argument list, for a callback that takes nothing.
+fn no_args() -> Vec<u8> {
+    value::encode_args(&[]).unwrap_or_default()
+}
+
+fn function_arg(args: &[Value], at: usize, func: &str) -> Result<u32, String> {
+    match args.get(at) {
+        Some(Value::Function(handle)) => Ok(*handle),
+        _ => Err(format!(
+            "bad argument #{} to '{func}' (function expected)",
+            at + 1
+        )),
+    }
+}
+
+/// Field `key` of table `table` (`None` when the table is nil, empty or lacks it).
+fn field<'a>(table: Option<&'a Value>, key: &str) -> Option<&'a Value> {
+    match table {
+        Some(Value::Map(pairs)) => pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+        _ => None,
+    }
+}
+
+/// Keeps `handle` as a new callback and returns its id.
+fn add_callback(ctx: &mut Ctx, handle: u32, what: What) -> u32 {
+    ctx.next_callback += 1;
+    let id = ctx.next_callback;
+    ctx.callbacks.push(Callback { id, handle, what });
+    id
+}
+
+/// Forgets the callbacks `gone` picks, letting go of their functions.
+fn drop_callbacks(ctx: &mut Ctx, gone: impl Fn(&Callback) -> bool) -> bool {
+    let mut handles = Vec::new();
+    ctx.callbacks.retain(|callback| {
+        let keep = !gone(callback);
+        if !keep {
+            handles.push(callback.handle);
+        }
+        keep
+    });
+    for handle in &handles {
+        release_unused(ctx, *handle);
+    }
+    !handles.is_empty()
+}
+
+/// `rusty.timer.after(ms, fn, opts?)` and `rusty.timer.every(ms, fn, opts?)`: the timer's id.
+fn timer(ctx: &mut Ctx, args: &[Value], every: bool) -> Result<Value, String> {
+    let func = if every {
+        "rusty.timer.every"
+    } else {
+        "rusty.timer.after"
+    };
+    let least = if every { TIMER_EVERY_MIN } else { 0.0 };
+    let ms = match args.first() {
+        Some(Value::Number(n)) if *n >= least && *n <= TIMER_MAX => *n as u64,
+        _ => {
+            return Err(format!(
+                "bad argument #1 to '{func}' (milliseconds from {least} to {TIMER_MAX} expected)"
+            ))
+        }
+    };
+    let handle = function_arg(args, 1, func)?;
+    let background = matches!(field(args.get(2), "background"), Some(Value::Bool(true)));
+    let timers = ctx
+        .callbacks
         .iter()
-        .any(|handler| handler.handle == removed.handle)
-    {
-        ctx.released.push(removed.handle);
+        .filter(|c| matches!(c.what, What::Timer { .. }));
+    if timers.count() >= TIMERS_MAX {
+        return Err(format!("too many timers (at most {TIMERS_MAX})"));
+    }
+    let what = What::Timer {
+        due: ctx.now() + ms,
+        every: every.then_some(ms),
+        background,
+    };
+    Ok(Value::Number(f64::from(add_callback(ctx, handle, what))))
+}
+
+/// `rusty.timer.cancel(id)`: false when there is no such timer (any more).
+fn timer_cancel(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let Some(Value::Number(id)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.timer.cancel' (timer number expected)".into());
+    };
+    let gone = |c: &Callback| matches!(c.what, What::Timer { .. }) && f64::from(c.id) == *id;
+    Ok(Value::Bool(drop_callbacks(ctx, gone)))
+}
+
+/// `rusty.keys.bind(chord, fn)`: the window checks the chord and refuses one that `[keys]` or
+/// another mod has.
+fn keys_bind(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let chord = text_arg(args, 0, "rusty.keys.bind")?.to_string();
+    let handle = function_arg(args, 1, "rusty.keys.bind")?;
+    let keys = ctx
+        .callbacks
+        .iter()
+        .filter(|c| matches!(c.what, What::Key(_)));
+    if keys.count() >= KEYS_MAX {
+        return Err(format!("too many key bindings (at most {KEYS_MAX})"));
+    }
+    let id = ctx.next_callback + 1;
+    let asked = vec![Value::Str(chord.clone()), Value::Number(f64::from(id))];
+    // The window answers with the id this mod had on the same key, when it had one.
+    if let Value::Number(old) = ask(ctx, "keys.bind", asked)? {
+        drop_callbacks(ctx, |c| f64::from(c.id) == old);
+    }
+    add_callback(ctx, handle, What::Key(chord));
+    Ok(Value::Bool(true))
+}
+
+/// `rusty.keys.unbind(chord)`: false when this mod has no binding on that key.
+fn keys_unbind(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let chord = text_arg(args, 0, "rusty.keys.unbind")?.to_string();
+    match ask(ctx, "keys.unbind", vec![Value::Str(chord)])? {
+        Value::Number(id) => Ok(Value::Bool(drop_callbacks(ctx, |c| f64::from(c.id) == id))),
+        _ => Ok(Value::Bool(false)),
+    }
+}
+
+/// `rusty.ui.palette.add({ id, title, keywords?, run })`: an entry of the command palette.
+fn palette_add(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #1 to 'rusty.ui.palette.add' ({what})");
+    let opts = args.first();
+    let (Some(Value::Str(entry)), Some(Value::Str(title))) =
+        (field(opts, "id"), field(opts, "title"))
+    else {
+        return Err(bad("a table with `id`, `title` and `run` expected"));
+    };
+    let Some(Value::Function(handle)) = field(opts, "run") else {
+        return Err(bad("`run` must be a function"));
+    };
+    if entry.is_empty() || entry.len() > PALETTE_ID_MAX {
+        return Err(bad("`id` must have 1 to 64 bytes"));
+    }
+    if title.trim().is_empty() || title.chars().count() > PALETTE_TITLE_MAX {
+        return Err(bad("`title` must have 1 to 80 characters"));
+    }
+    let same = |c: &Callback| matches!(&c.what, What::Palette(id) if id == entry);
+    let entries = ctx
+        .callbacks
+        .iter()
+        .filter(|c| matches!(c.what, What::Palette(_)));
+    if !ctx.callbacks.iter().any(same) && entries.count() >= PALETTE_MAX {
+        return Err(format!("too many palette entries (at most {PALETTE_MAX})"));
+    }
+    let id = ctx.next_callback + 1;
+    let asked = vec![
+        Value::Str(entry.clone()),
+        Value::Str(title.clone()),
+        Value::Number(f64::from(id)),
+    ];
+    ask(ctx, "palette.add", asked)?;
+    drop_callbacks(ctx, same);
+    add_callback(ctx, *handle, What::Palette(entry.clone()));
+    Ok(Value::Bool(true))
+}
+
+/// `rusty.ui.palette.remove(id)`: false when this mod has no such entry.
+fn palette_remove(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let entry = text_arg(args, 0, "rusty.ui.palette.remove")?.to_string();
+    let same = |c: &Callback| matches!(&c.what, What::Palette(id) if *id == entry);
+    if !ctx.callbacks.iter().any(same) {
+        return Ok(Value::Bool(false));
+    }
+    ask(ctx, "palette.remove", vec![Value::Str(entry.clone())])?;
+    Ok(Value::Bool(drop_callbacks(ctx, same)))
+}
+
+/// `rusty.ui.status.segment({ id, text, color?, align?, tooltip?, on_click? })`: adds (or
+/// replaces) a segment of the status bar.
+fn status_segment(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #1 to 'rusty.ui.status.segment' ({what})");
+    let opts = args.first();
+    let (Some(Value::Str(segment)), Some(Value::Str(text))) =
+        (field(opts, "id"), field(opts, "text"))
+    else {
+        return Err(bad("a table with `id` and `text` expected"));
+    };
+    if segment.is_empty() || segment.len() > status::ID_MAX {
+        return Err(bad("`id` must have 1 to 64 bytes"));
+    }
+    if env::width(text) > status::TEXT_CELLS_MAX || text.contains(['\n', '\r']) {
+        return Err(bad("`text` must be one line of at most 64 cells"));
+    }
+    let color = match field(opts, "color") {
+        None | Some(Value::Nil) => Value::Nil,
+        Some(Value::Str(name)) if ModColor::parse(name).is_some() => Value::Str(name.clone()),
+        _ => return Err(bad("`color` must be a theme name or #rrggbb")),
+    };
+    let right = match field(opts, "align") {
+        None | Some(Value::Nil) => false,
+        Some(Value::Str(side)) if side == "left" || side == "right" => side == "right",
+        _ => return Err(bad("`align` must be \"left\" or \"right\"")),
+    };
+    match field(opts, "tooltip") {
+        None | Some(Value::Nil) => {}
+        Some(Value::Str(tip)) if tip.chars().count() <= status::TOOLTIP_MAX => {}
+        _ => return Err(bad("`tooltip` must be a string of at most 200 characters")),
+    }
+    let click = match field(opts, "on_click") {
+        None | Some(Value::Nil) => None,
+        Some(Value::Function(handle)) => Some(*handle),
+        _ => return Err(bad("`on_click` must be a function")),
+    };
+    let same = |c: &Callback| matches!(&c.what, What::Status(id) if id == segment);
+    let next = ctx.next_callback + 1;
+    let asked = vec![
+        Value::Str(segment.clone()),
+        Value::Str(text.clone()),
+        color,
+        Value::Bool(right),
+        click.map_or(Value::Nil, |_| Value::Number(f64::from(next))),
+    ];
+    ask(ctx, "status.segment", asked)?;
+    drop_callbacks(ctx, same);
+    if let Some(handle) = click {
+        add_callback(ctx, handle, What::Status(segment.clone()));
     }
     Ok(Value::Bool(true))
+}
+
+/// `rusty.ui.tab.decorate(tab, { color?, icon?, badge? })`: false when the tab does not exist.
+fn tab_decorate(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let bad = |what: &str| format!("bad argument #2 to 'rusty.ui.tab.decorate' ({what})");
+    let Some(Value::Number(tab)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.ui.tab.decorate' (tab number expected)".into());
+    };
+    let opts = args.get(1);
+    let color = match field(opts, "color") {
+        None | Some(Value::Nil) => Value::Nil,
+        Some(Value::Str(name)) if ModColor::parse(name).is_some() => Value::Str(name.clone()),
+        _ => return Err(bad("`color` must be a theme name or #rrggbb")),
+    };
+    let short = |key: &str, max: usize| match field(opts, key) {
+        None | Some(Value::Nil) => Ok(Value::Nil),
+        Some(Value::Str(text)) if env::width(text) <= max && !text.contains(['\n', '\r']) => {
+            Ok(Value::Str(text.clone()))
+        }
+        _ => Err(bad(&format!(
+            "`{key}` must be one line of at most {max} cells"
+        ))),
+    };
+    let icon = short("icon", status::ICON_CELLS_MAX)?;
+    let badge = short("badge", status::BADGE_CELLS_MAX)?;
+    ask(
+        ctx,
+        "tab.decorate",
+        vec![Value::Number(*tab), color, icon, badge],
+    )
+}
+
+/// `rusty.ui.tab.clear(tab)`: takes this mod's decoration off the tab.
+fn tab_clear(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let Some(Value::Number(tab)) = args.first() else {
+        return Err("bad argument #1 to 'rusty.ui.tab.clear' (tab number expected)".into());
+    };
+    ask(ctx, "tab.clear", vec![Value::Number(*tab)])
+}
+
+/// `rusty.ui.status.remove(id)`: false when this mod has no such segment.
+fn status_remove(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {
+    let segment = text_arg(args, 0, "rusty.ui.status.remove")?.to_string();
+    let found = ask(ctx, "status.remove", vec![Value::Str(segment.clone())])?;
+    drop_callbacks(
+        ctx,
+        |c| matches!(&c.what, What::Status(id) if *id == segment),
+    );
+    Ok(found)
 }
 
 fn store_set(ctx: &mut Ctx, args: &[Value]) -> Result<Value, String> {

@@ -33,8 +33,10 @@ use std::ptr::{null, null_mut};
 
 mod menu;
 mod search;
+mod status;
 mod suggest;
 pub use search::SearchView;
+pub use status::StatusText;
 
 /// Families tried for the strip text (the first one installed wins).
 const TEXT_FAMILIES: [&str; 4] = [
@@ -718,7 +720,22 @@ impl Renderer {
             (false, None) => (left, room),
         };
         let measure = self.text_measurer();
-        let shown = ellipsize(view.title, width, &measure);
+        let decor = self.tab_decor.get(t.index).cloned().flatten();
+        let (icon_text, badge) = match &decor {
+            Some(d) => (d.icon.as_str(), d.badge.as_str()),
+            None => ("", ""),
+        };
+        let badge_w = if badge.is_empty() {
+            0
+        } else {
+            measure(badge) + gap
+        };
+        let title = if icon_text.is_empty() {
+            view.title.to_string()
+        } else {
+            format!("{icon_text} {}", view.title)
+        };
+        let shown = ellipsize(&title, (width - badge_w).max(0), &measure);
         let ink = if view.active || hovered {
             p.foreground
         } else {
@@ -728,6 +745,28 @@ impl Renderer {
         let font = self.ui.text;
         let color = self.dim(ink, under, v);
         self.draw_text(font, (x, y), &shown, color);
+        let tint = decor.as_ref().and_then(|d| d.color);
+        if badge_w > 0 {
+            let at = x + measure(&shown) + gap;
+            let ink = self.mod_color(tint);
+            self.draw_text(font, (at, y), badge, ink);
+        }
+        if tint.is_some() {
+            // A band along the bottom edge, inside the rounded corners.
+            let band = scale(2, self.dpi);
+            let inset = self.metrics.tab_radius as i32;
+            let r = t.rect;
+            let ink = self.mod_color(tint);
+            self.fill_px(
+                (
+                    r.x as i32 + inset,
+                    (r.y + r.h) as i32 - band,
+                    (r.w as i32 - 2 * inset).max(0),
+                    band,
+                ),
+                ink,
+            );
+        }
         if let Some(close) = t.close.filter(|_| view.active || hovered) {
             self.paint_tab_close(close, v, (t.index, under));
         }

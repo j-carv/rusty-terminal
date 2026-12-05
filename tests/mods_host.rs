@@ -7,6 +7,7 @@
 use rterm::core::config::{KeyChord, KeyName};
 use rterm::core::mods::actions::Action;
 use rterm::core::mods::events::{Event, KeyPress, OutputLine, Verdict};
+use rterm::core::mods::value::Value;
 use rterm::platform::mods::host::{Host, Options};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -511,4 +512,388 @@ fn a_request_made_before_a_mod_is_stopped_still_goes_out() {
         [Action::RunAction("toggle_zoom_pane".into())]
     );
     assert!(actions(&mut host).is_empty());
+}
+
+// ----- phase 2b: settings, the pure functions and the window's answers -----
+
+const SETTINGS: &str = "
+[setting.greeting]
+label = Greeting
+description = What the mod says.
+type = text
+default = hello
+
+[setting.limit]
+label = Limit
+description = How many times.
+type = int
+default = 5
+min = 1
+max = 10
+";
+
+#[test]
+fn a_setting_has_its_default_until_the_config_gives_a_value() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("settings");
+    let init = "rusty.on('tab_opened', function()
+  rusty.log(rusty.settings.get('greeting') .. ' ' .. tostring(rusty.settings.get('limit')))
+end)\n";
+    folder.write("conf", SETTINGS, init);
+    let mut host = folder.host();
+    host.enable(&["conf"]);
+    host.dispatch(&tab(1));
+    assert!(
+        folder.log_text().contains("hello 5"),
+        "{}",
+        folder.log_text()
+    );
+
+    let given = |key: &str, text: &str| ("conf".to_string(), key.to_string(), text.to_string());
+    host.set_settings(&[given("greeting", "oi"), given("limit", "99")]);
+    host.dispatch(&tab(2));
+    // 99 is over the maximum: the default stays and the user is told.
+    assert!(folder.log_text().contains("oi 5"), "{}", folder.log_text());
+    let notices = host.take_notices();
+    assert!(
+        notices.iter().any(|n| n.message.contains("limit")),
+        "{notices:?}"
+    );
+}
+
+#[test]
+fn a_setting_that_was_not_declared_is_an_error_for_the_mod() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("settings-unknown");
+    let init = "local ok, why = pcall(rusty.settings.get, 'nope')
+rusty.log('asked: ' .. tostring(ok) .. ' ' .. tostring(why))\n";
+    folder.write("conf", SETTINGS, init);
+    let mut host = folder.host();
+    host.enable(&["conf"]);
+    assert!(
+        folder.log_text().contains("asked: false"),
+        "{}",
+        folder.log_text()
+    );
+}
+
+#[test]
+fn the_functions_that_need_nothing_from_the_window_answer_by_themselves() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("pure");
+    let init = "local t = rusty.time.now()
+rusty.log('year ' .. tostring(t.year >= 2024))
+rusty.log('fmt ' .. rusty.time.format('%Y-%m-%d', { year = 2026, month = 3, day = 9, hour = 0, min = 0, sec = 0 }))
+rusty.log('os ' .. rusty.os.name())
+rusty.log('join ' .. rusty.path.join('C:\\\\a', 'b.txt'))
+rusty.log('base ' .. rusty.path.basename('C:\\\\a\\\\b.txt'))
+rusty.log('dir ' .. rusty.path.dirname('C:\\\\a\\\\b.txt'))
+rusty.log('width ' .. tostring(rusty.str.width('ab')))
+rusty.log('cut ' .. rusty.str.truncate('abcdef', 4))
+rusty.log('secret ' .. tostring(rusty.env('MY_API_TOKEN')))
+rusty.log('has ' .. tostring(rusty.api.has('rusty.tab.open')) .. ' ' .. tostring(rusty.api.has('rusty.nope')))\n";
+    folder.write("pure", "", init);
+    let mut host = folder.host();
+    host.enable(&["pure"]);
+    let log = folder.log_text();
+    for line in [
+        "year true",
+        "fmt 2026-03-09",
+        "os windows",
+        "join C:\\a\\b.txt",
+        "base b.txt",
+        "dir C:\\a",
+        "width 2",
+        "secret nil",
+        "has true false",
+    ] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    assert!(log.contains("cut abc"), "{log}");
+    assert!(host.statuses()[0].active, "{:?}", host.statuses());
+}
+
+#[test]
+fn what_only_the_window_knows_is_asked_while_the_mod_runs() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("ask");
+    let init = "rusty.on('tab_opened', function(tab)
+  local id = rusty.tab.open({ profile = 'dev' })
+  rusty.log('opened ' .. tostring(id))
+  rusty.log('focused ' .. tostring(rusty.pane.focused()))
+  local ok, why = pcall(rusty.tab.close, 7)
+  rusty.log('close ' .. tostring(ok) .. ' ' .. tostring(why))
+end)\n";
+    folder.write("asker", "permissions = spawn\n", init);
+    let mut host = folder.host();
+    host.enable(&["asker"]);
+    let mut asked = Vec::new();
+    let mut ask = |who: &str, name: &str, args: &[Value]| {
+        asked.push(format!("{who} {name} {args:?}"));
+        match name {
+            "tab.open" => Ok(Value::Number(42.0)),
+            "pane.focused" => Ok(Value::Number(3.0)),
+            _ => Err("no such tab".to_string()),
+        }
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let log = folder.log_text();
+    assert!(log.contains("opened 42"), "{log}");
+    assert!(log.contains("focused 3"), "{log}");
+    assert!(log.contains("close false"), "{log}");
+    assert!(log.contains("no such tab"), "{log}");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(asked[0].starts_with("asker tab.open"), "{asked:?}");
+    assert!(asked[0].contains("dev"), "{asked:?}");
+}
+
+#[test]
+fn a_window_function_needs_its_permission_and_a_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("ask-denied");
+    let init = "local ok, why = pcall(rusty.tab.open)
+rusty.log('open ' .. tostring(ok) .. ' ' .. tostring(why))
+local ok2, why2 = pcall(rusty.tab.list)
+rusty.log('list ' .. tostring(ok2) .. ' ' .. tostring(why2))\n";
+    folder.write("plain", "", init);
+    let mut host = folder.host();
+    host.enable(&["plain"]);
+    let log = folder.log_text();
+    assert!(log.contains("open false"), "{log}");
+    assert!(log.contains("spawn"), "{log}");
+    assert!(log.contains("list false"), "{log}");
+    assert!(log.contains("no window"), "{log}");
+    assert!(host.statuses()[0].active, "{:?}", host.statuses());
+}
+
+// ----- phase 2b: timers, bound keys and palette entries -----
+
+/// An answer for the questions these tests do not care about.
+fn agree(_who: &str, _name: &str, _args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Bool(true))
+}
+
+#[test]
+fn timers_run_when_due_and_only_the_background_ones_without_focus() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("timers");
+    let init = "rusty.timer.after(0, function() rusty.log('front ran') end)
+rusty.timer.after(0, function() rusty.log('back ran') end, { background = true })
+local id = rusty.timer.every(250, function() rusty.log('every ran') end)
+rusty.log('cancel ' .. tostring(rusty.timer.cancel(id)) .. ' ' .. tostring(rusty.timer.cancel(id)))
+rusty.log('short ' .. tostring(pcall(rusty.timer.every, 100, function() end)))\n";
+    folder.write("clock", "", init);
+    let mut host = folder.host();
+    host.enable(&["clock"]);
+    assert_eq!(host.timers(), (Some(0), Some(0)));
+    // Not in front: only the background timer runs, the other one waits.
+    host.tick_with(false, &mut agree);
+    let log = folder.log_text();
+    assert!(
+        log.contains("back ran") && !log.contains("front ran"),
+        "{log}"
+    );
+    assert_eq!(host.timers(), (Some(0), None));
+    host.tick_with(true, &mut agree);
+    let log = folder.log_text();
+    assert!(log.contains("front ran"), "{log}");
+    assert!(log.contains("cancel true false"), "{log}");
+    assert!(log.contains("short false"), "{log}");
+    assert!(!log.contains("every ran"), "{log}");
+    assert_eq!(host.timers(), (None, None));
+}
+
+#[test]
+fn a_repeating_timer_gets_its_next_time_after_it_runs() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("timer-every");
+    folder.write(
+        "beat",
+        "",
+        "rusty.timer.every(250, function() rusty.log('beat') end)\n",
+    );
+    let mut host = folder.host();
+    host.enable(&["beat"]);
+    std::thread::sleep(Duration::from_millis(300));
+    host.tick_with(true, &mut agree);
+    host.tick_with(true, &mut agree);
+    assert_eq!(folder.log_text().matches("[info] beat").count(), 1);
+    let (next, background) = host.timers();
+    assert!(next.is_some_and(|ms| ms > 100 && ms <= 250), "{next:?}");
+    assert_eq!(background, None);
+}
+
+#[test]
+fn a_bound_key_and_a_palette_entry_run_their_functions_when_the_window_says_so() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("callbacks");
+    let init = "rusty.on('tab_opened', function()
+  rusty.keys.bind('ctrl+alt+g', function() rusty.log('key ran') end)
+  rusty.ui.palette.add({ id = 'hi', title = 'Say hi', run = function() rusty.log('entry ran') end })
+  local ok, why = pcall(rusty.keys.bind, 'ctrl+c', function() end)
+  rusty.log('refused ' .. tostring(ok) .. ' ' .. tostring(why))
+  rusty.log('no title ' .. tostring(pcall(rusty.ui.palette.add, { id = 'x', run = function() end })))
+end)\n";
+    folder.write("binder", "", init);
+    let mut host = folder.host();
+    host.enable(&["binder"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        match args.first() {
+            Some(Value::Str(chord)) if chord == "ctrl+c" => Err("bound in [keys]".to_string()),
+            _ => Ok(Value::Bool(true)),
+        }
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let callback = |name: &str| {
+        let (_, args) = asked.iter().find(|(n, _)| n == name).expect(name);
+        match args.last() {
+            Some(Value::Number(id)) => *id as u32,
+            other => panic!("{name}: {other:?}"),
+        }
+    };
+    let (key, entry) = (callback("keys.bind"), callback("palette.add"));
+    assert!(host.invoke_with("binder", key, &mut agree));
+    assert!(host.invoke_with("binder", entry, &mut agree));
+    assert!(!host.invoke_with("binder", 999, &mut agree));
+    assert!(!host.invoke_with("nobody", key, &mut agree));
+    let log = folder.log_text();
+    for line in ["key ran", "entry ran", "refused false", "no title false"] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    assert!(log.contains("bound in [keys]"), "{log}");
+}
+
+#[test]
+fn status_segments_are_checked_and_asked_of_the_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("status");
+    let init = "rusty.on('tab_opened', function()
+  rusty.ui.status.segment({ id = 'a', text = 'hello', color = 'accent', align = 'right', tooltip = 'tip', on_click = function() rusty.log('clicked') end })
+  rusty.ui.status.segment({ id = 'b', text = 'plain' })
+  rusty.log('color ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'x', color = 'pink' })))
+  rusty.log('align ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'x', align = 'middle' })))
+  rusty.log('wide ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = string.rep('x', 65) })))
+  rusty.log('lines ' .. tostring(pcall(rusty.ui.status.segment, { id = 'c', text = 'a\\nb' })))
+  rusty.log('noid ' .. tostring(pcall(rusty.ui.status.segment, { text = 'x' })))
+  rusty.log('removed ' .. tostring(rusty.ui.status.remove('a')))
+end)\n";
+    folder.write("bar", "", init);
+    let mut host = folder.host();
+    host.enable(&["bar"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let segments: Vec<_> = asked
+        .iter()
+        .filter(|(n, _)| n == "status.segment")
+        .collect();
+    assert_eq!(segments.len(), 2, "{asked:?}");
+    let first = &segments[0].1;
+    assert_eq!(first[0], Value::Str("a".into()));
+    assert_eq!(first[2], Value::Str("accent".into()));
+    assert_eq!(first[3], Value::Bool(true));
+    assert!(matches!(first[4], Value::Number(_)), "{first:?}");
+    assert_eq!(segments[1].1[4], Value::Nil);
+    let log = folder.log_text();
+    for line in [
+        "color false",
+        "align false",
+        "wide false",
+        "lines false",
+        "noid false",
+        "removed true",
+    ] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+    // The segment that was removed no longer has a click function.
+    let Value::Number(id) = first[4] else {
+        unreachable!()
+    };
+    assert!(!host.invoke_with("bar", id as u32, &mut agree));
+}
+
+#[test]
+fn tab_decorations_are_checked_and_asked_of_the_window() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("decor");
+    let init = "rusty.on('tab_opened', function()
+  rusty.ui.tab.decorate(7, { color = '#ff8800', icon = '!', badge = '12' })
+  rusty.log('color ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { color = 'pink' })))
+  rusty.log('icon ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { icon = 'abc' })))
+  rusty.log('badge ' .. tostring(pcall(rusty.ui.tab.decorate, 7, { badge = '12345' })))
+  rusty.log('tab ' .. tostring(pcall(rusty.ui.tab.decorate, 'x', {})))
+  rusty.ui.tab.clear(7)
+end)\n";
+    folder.write("decor", "", init);
+    let mut host = folder.host();
+    host.enable(&["decor"]);
+    let mut asked: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut ask = |_who: &str, name: &str, args: &[Value]| {
+        asked.push((name.to_string(), args.to_vec()));
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    let names: Vec<&str> = asked.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["tab.decorate", "tab.clear"], "{asked:?}");
+    assert_eq!(
+        asked[0].1,
+        [
+            Value::Number(7.0),
+            Value::Str("#ff8800".into()),
+            Value::Str("!".into()),
+            Value::Str("12".into())
+        ]
+    );
+    let log = folder.log_text();
+    for line in ["color false", "icon false", "badge false", "tab false"] {
+        assert!(log.contains(line), "missing `{line}` in:\n{log}");
+    }
+}
+
+#[test]
+fn reading_files_needs_the_fs_read_permission() {
+    if !engine_built() {
+        return;
+    }
+    let folder = Folder::new("nofs");
+    let init = "rusty.on('tab_opened', function()
+  rusty.log('read ' .. tostring(pcall(rusty.fs.read, 'C:\\\\x.txt')))
+end)\n";
+    folder.write("nofs", "", init);
+    let mut host = folder.host();
+    host.enable(&["nofs"]);
+    let mut asked: Vec<String> = Vec::new();
+    let mut ask = |_who: &str, name: &str, _args: &[Value]| {
+        asked.push(name.to_string());
+        Ok(Value::Bool(true))
+    };
+    host.dispatch_with(&tab(1), &mut ask);
+    assert!(asked.is_empty(), "the window was asked: {asked:?}");
+    let log = folder.log_text();
+    assert!(log.contains("read false"), "{log}");
 }

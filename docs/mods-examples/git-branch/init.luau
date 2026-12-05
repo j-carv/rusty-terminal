@@ -1,5 +1,3 @@
--- Needs phase 2: rusty.fs.find_up, rusty.fs.kind, rusty.fs.read, rusty.pane.info, rusty.path.join, rusty.settings.get, rusty.ui.status.remove, rusty.ui.status.segment are not registered yet (docs/MODS.md, 9.0). The file compiles;
--- calls to them fail when they run.
 -- Git branch segment for the focused pane.
 -- Reads .git/HEAD inside the project folders (fs_read). Nothing is written.
 
@@ -12,8 +10,9 @@ local function branch_label(cwd: string): string?
         -- linked worktrees and submodules keep their HEAD outside the project folder
         return "worktree"
     end
-    local head = rusty.fs.read(rusty.path.join(git, "HEAD"))
-    if head == nil then
+    -- A failed read is a Lua error (docs/MODS.md, 9.0): pcall keeps the mod running.
+    local ok, head = pcall(rusty.fs.read, rusty.path.join(git, "HEAD"))
+    if not ok then
         return nil
     end
     local branch = string.match(head, "^ref: refs/heads/(.-)%s*$")

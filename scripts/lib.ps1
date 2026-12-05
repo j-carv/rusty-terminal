@@ -25,6 +25,24 @@ function Get-RamLimitFields([string]$Root, [string]$Milestone) {
     return @()
 }
 
+# Build de release (cargo build --release mais os argumentos dados): com --target nos argumentos, a
+# biblioteca padrao e recompilada junto (-Zbuild-std, componente rust-src do rust-toolchain.toml) sem
+# o recurso "backtrace", que o Rusty nao usa e que pesa ~140 KB em cada binario. RUSTC_BOOTSTRAP=1
+# libera a opcao -Z no toolchain estavel fixado e vale so para este comando. Sem --target (alvo do
+# host) o build e o comum: o -Zbuild-std exige o alvo explicito. Equivalente de cargo_release (lib.sh).
+function Invoke-CargoRelease {
+    $rest = @($args)
+    $std = @()
+    if ($rest -contains '--target') {
+        $std = @('-Zbuild-std=std,panic_abort', '-Zbuild-std-features=panic-unwind')
+        $env:RUSTC_BOOTSTRAP = '1'
+    }
+    cargo build --release @std @rest
+    $code = $LASTEXITCODE
+    if ($env:RUSTC_BOOTSTRAP) { Remove-Item Env:\RUSTC_BOOTSTRAP }
+    $global:LASTEXITCODE = $code
+}
+
 # Pasta de saida do cargo: target\release (alvo padrao do host) ou target\<alvo>\release quando
 # RTERM_TARGET esta definido (ex.: x86_64-pc-windows-gnu).
 function Get-ReleaseDir([string]$Root) {

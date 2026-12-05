@@ -14,6 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$PSScriptRoot\lib.ps1"
 
 $win = 'x86_64-pc-windows-gnu'
 $name = "rusty-$Version-windows-x64"
@@ -24,7 +25,7 @@ $Msi = (Resolve-Path -LiteralPath $Msi).ProviderPath
 
 $env:RUSTY_SETUP_MSI = $Msi
 $env:RUSTY_SETUP_VERSION = $Version
-cargo build --release -p rusty-setup --target $win
+Invoke-CargoRelease -p rusty-setup --target $win
 $code = $LASTEXITCODE
 Remove-Item Env:\RUSTY_SETUP_MSI
 Remove-Item Env:\RUSTY_SETUP_VERSION

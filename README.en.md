@@ -193,7 +193,7 @@ machine. The targets are those in [PLAN.md](PLAN.md).
 | Core throughput (no window) | — | 100 MB in ~0.42 s; ASCII ~252 MB/s | native Linux, M11A | core measurement |
 | 30 s flood (release) | — | ~84 MiB/s; ping p95 4.2 ms; private memory stable | Wine, `scripts/stress.sh` | stress test |
 | Idle CPU, unfocused | ~0% | no `WM_TIMER`; 60 ms of CPU over 10 s, including startup | Wine | within |
-| `rterm.exe` (release) | < 1 MB | 847,360 bytes | latest measurement in PROGRESS.md | within (hard limit 1,048,576) |
+| `rterm.exe` (release) | < 1 MB | 858,624 bytes | cross release build, 2026-12-04 (std rebuilt without backtrace) | within (hard limit 1,048,576) |
 | `rusty-prompt print` | — | ~2.7 ms (normal repo); ~12 ms (30k files) | Linux | see [docs/PROMPT.md](docs/PROMPT.md) |
 
 Tests: about 1,270 `#[test]` attributes in the workspace (static count), 153 golden cases and 42 stress
@@ -277,6 +277,10 @@ Requirements: Windows 10 1809 or later (or Windows 11) and a stable Rust toolcha
 cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -AddToPath
 ```
+
+The published packages are ~17% smaller than this plain build: the release scripts rebuild the standard
+library without its backtrace code (`cargo_release` in `scripts/lib.sh`, `Invoke-CargoRelease` in
+`scripts\lib.ps1`; see [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md), "Passe de tamanho E").
 
 The installer is per-user: it does not ask for administrator rights, does not use COM, and everything goes
 into `%LOCALAPPDATA%` and `HKCU`. It creates the Start Menu shortcut and the "Open in Rusty" entry in

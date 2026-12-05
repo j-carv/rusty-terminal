@@ -14,11 +14,37 @@ cada entrada fica na seção do release que a publica.
   com a quebra no fim é colada sem a quebra: ela espera o seu `Enter` em vez de rodar sozinha. Texto com caracteres
   de controle pergunta sempre. Programas que pedem "bracketed paste" (editores, shells que distinguem o que foi
   colado) recebem o texto como antes. Desliga em Configurações → Clipboard → "Safe paste" (`[clipboard] safe_paste`).
+- **Mods: abas, painéis, texto e configurações.** Um mod em Luau agora abre, fecha, foca e renomeia abas
+  (`rusty.tab.*`), divide, fecha e foca painéis (`rusty.pane.*`), lê a tela, a última saída e a seleção de um painel
+  (com a permissão `pane_text`), usa a área de transferência (permissão `clipboard`), abre a busca e, a partir de uma
+  tecla, abre um link. A resposta vem na hora: `rusty.tab.open()` devolve o número da aba nova. Também chegaram
+  `rusty.time.*`, `rusty.os.*`, `rusty.env`, `rusty.path.*`, `rusty.str.*` e `rusty.api.has`.
+- **Mods: timers, teclas e paleta.** `rusty.timer.after` e `rusty.timer.every` rodam uma função depois de um tempo
+  ou a cada intervalo (param com a janela sem foco, a menos que o mod peça `background`); `rusty.keys.bind` liga uma
+  tecla a uma função do mod, sem nunca tomar uma tecla do seu `[keys]`; `rusty.ui.palette.add` põe um item do mod
+  na paleta de comandos (`Ctrl+Shift+P`). Sem mod com timer, nenhum timer existe.
+- **Mods: barra de status.** `rusty.ui.status.segment` e `rusty.ui.status.remove` põem texto colorido numa faixa
+  fina sob os painéis, à esquerda ou à direita, com um clique opcional que roda uma função do mod. A faixa só existe
+  enquanto algum mod tem segmento; sem mods, a janela não muda.
+- **Mods: decoração de abas.** `rusty.ui.tab.decorate` põe uma faixa colorida, um ícone curto e um emblema curto
+  numa aba (por exemplo, o número de erros); `rusty.ui.tab.clear` tira. As marcas somem com a aba.
+- **Mods: aviso na tela.** `rusty.notify` agora mostra um toast de uma linha no canto do painel por alguns segundos,
+  além de piscar a barra de tarefas com a janela em segundo plano.
+- **Mods: leitura de arquivos.** Com a permissão `fs_read`, `rusty.fs.read`, `rusty.fs.kind` e `rusty.fs.find_up`
+  leem arquivos da pasta do mod e da pasta de projeto de cada painel aberto (a pasta do painel e as de cima até a que
+  tem `.git`); fora de um projeto, só os arquivos direto na pasta do painel, sem subpastas. Nada fora disso. Só leitura. O exemplo `git-branch` (branch do git na barra de status) passa a
+  funcionar.
+- **Mods com configurações.** O `mod.ini` declara as opções do mod em seções `[setting.<chave>]` (tipo, padrão,
+  faixa) e o mod lê com `rusty.settings.get`. O valor é escrito em `[mods.<nome>]` no `rusty.conf` e chega ao mod
+  quando o arquivo é salvo, sem reiniciar.
 - **Licença MIT** (`LICENSE`). O `.zip` e o instalador passam a levar o arquivo, junto com as licenças do Luau e do
   Lua (`docs\LICENSE-luau.txt`, `docs\LICENSE-lua.txt`), que acompanham o `rusty-luau.dll`.
 
 ### Alterado
 
+- **Tudo ficou menor.** Os binários de release são compilados com a biblioteca padrão do Rust recompilada sem o código
+  de backtrace, que o Rusty não usa (ele tem o próprio registro de falhas). `rterm.exe`: 1 035 776 → 858 624 bytes
+  (−17%); `rusty-utils.exe`, `rusty_ui.dll` e `rusty_mods.dll` encolheram de 150 a 210 KB cada. Nenhuma função saiu.
 - **O modo Quake voltou a ter esse nome nas Configurações:** o atalho é "Quake: show or hide" (era "Show or hide from
   anywhere") e as opções da janela são "Quake height", "Quake width" e "Quake screen" (eram "Drop-down ..."). As
   chaves do arquivo não mudam.

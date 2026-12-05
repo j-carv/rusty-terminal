@@ -2,9 +2,10 @@
 //!
 //! The syntax is the config file's: `#` or `;` starts a comment line, `key = value` assigns, and
 //! a value is either a `"quoted"` string (escapes `\" \\ \n \t \r`) or a bare word that runs to a
-//! `#` or `;`, so `permissions = clipboard, spawn` works without quotes. A manifest has no
-//! sections. Unknown keys, repeated keys and bad values are errors, each reported with its line,
-//! so a typo shows up at install time instead of being ignored.
+//! `#` or `;`, so `permissions = clipboard, spawn` works without quotes. The only sections are
+//! `[setting.<key>]`, one per setting the mod declares (`super::settings`). Unknown keys,
+//! repeated keys and bad values are errors, each reported with its line, so a typo shows up at
+//! install time instead of being ignored.
 //!
 //! | key | value | default |
 //! | --- | --- | --- |
@@ -19,6 +20,7 @@
 //! | `time_ms` | 1 to 200: the time budget of one callback | 20 |
 
 use super::actions::{Permission, Permissions};
+use super::settings::{self, Setting, SETTINGS_MAX};
 use std::fmt;
 
 /// The only API version this build provides.
@@ -39,7 +41,7 @@ const DESCRIPTION_MAX: usize = 200;
 const MAIN_MAX: usize = 128;
 
 /// A parsed, validated manifest.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     pub name: String,
     pub version: String,
@@ -51,6 +53,8 @@ pub struct Manifest {
     pub permissions: Permissions,
     pub memory_mb: u32,
     pub time_ms: u32,
+    /// The settings declared in `[setting.<key>]` sections, in file order.
+    pub settings: Vec<Setting>,
 }
 
 /// A problem in `mod.ini`. `line` is 1-based; 0 means the file as a whole, as for a missing key.
@@ -125,11 +129,18 @@ struct Entry {
     value: String,
 }
 
+/// The lines of one section: line number, name and value.
+type Lines = Vec<(usize, String, String)>;
+
 #[derive(Default)]
 struct Checker {
     /// Assignments in file order.
     entries: Vec<Entry>,
     errors: Vec<ManifestError>,
+    /// The `[setting.<key>]` sections: the key and its `(line, name, value)` assignments.
+    sections: Vec<(String, Lines)>,
+    /// Lines go to the last section (`false` before the first one and inside a bad one).
+    in_section: Option<bool>,
 }
 
 impl Checker {
@@ -139,13 +150,58 @@ impl Checker {
             return;
         }
         if text.starts_with('[') {
-            self.error(number, "sections are not allowed in mod.ini".into());
+            self.in_section = Some(self.section(number, text));
             return;
         }
-        match assignment(text) {
-            Ok((name, value)) => self.assign(number, name, value),
-            Err(message) => self.error(number, message),
+        match (assignment(text), self.in_section) {
+            (Ok((name, value)), None) => self.assign(number, name, value),
+            (Ok((name, value)), Some(true)) => {
+                if let Some((_, entries)) = self.sections.last_mut() {
+                    entries.push((number, name.to_string(), value));
+                }
+            }
+            // The section itself was already reported.
+            (Ok(_), Some(false)) => {}
+            (Err(message), _) => self.error(number, message),
         }
+    }
+
+    /// Opens the section on line `number`. False when it is not a setting that can be read.
+    fn section(&mut self, number: usize, text: &str) -> bool {
+        let key = text
+            .strip_prefix("[setting.")
+            .and_then(|rest| rest.strip_suffix(']'));
+        let problem = match key {
+            None => "the only sections of mod.ini are [setting.<key>]".to_string(),
+            Some(key) if !settings::valid_key(key) => format!("`{key}` is not a setting key"),
+            Some(key) if self.sections.iter().any(|(k, _)| k == key) => {
+                format!("duplicate setting `{key}`")
+            }
+            Some(_) if self.sections.len() >= SETTINGS_MAX => {
+                format!("more than {SETTINGS_MAX} settings")
+            }
+            Some(key) => {
+                self.sections.push((key.to_string(), Vec::new()));
+                return true;
+            }
+        };
+        self.error(number, problem);
+        false
+    }
+
+    fn settings(&mut self) -> Vec<Setting> {
+        let mut out = Vec::new();
+        for (key, entries) in std::mem::take(&mut self.sections) {
+            match settings::build(&key, &entries) {
+                Ok(setting) => out.push(setting),
+                Err(problems) => {
+                    for (line, message) in problems {
+                        self.error(line, message);
+                    }
+                }
+            }
+        }
+        out
     }
 
     fn assign(&mut self, line: usize, name: &str, value: String) {
@@ -193,6 +249,7 @@ impl Checker {
         let permissions = self.permissions();
         let memory_mb = self.number(Key::MemoryMb, 1, MAX_MEMORY_MB);
         let time_ms = self.number(Key::TimeMs, 1, MAX_TIME_MS);
+        let settings = self.settings();
         Manifest {
             name: name.unwrap_or_default(),
             version: version.unwrap_or_default(),
@@ -203,6 +260,7 @@ impl Checker {
             permissions,
             memory_mb: memory_mb.unwrap_or(DEFAULT_MEMORY_MB),
             time_ms: time_ms.unwrap_or(DEFAULT_TIME_MS),
+            settings,
         }
     }
 
@@ -336,11 +394,26 @@ fn value(s: &str) -> Result<String, String> {
         }
         return Ok(text);
     }
-    let word = s.split(['#', ';']).next().unwrap_or("").trim_end();
+    let word = s[..comment_start(s)].trim_end();
     if word.is_empty() {
         return Err("missing value".into());
     }
     Ok(word.to_string())
+}
+
+/// Where the comment of bare value `s` starts: at a `#` or `;` that begins it or follows a
+/// blank. A `#` followed by a hex digit at the very start is a colour (`#e8743b`), not a comment.
+fn comment_start(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let colour = bytes.first() == Some(&b'#') && bytes.get(1).is_some_and(u8::is_ascii_hexdigit);
+    let mut after_blank = !colour;
+    for (at, &b) in bytes.iter().enumerate() {
+        if after_blank && (b == b'#' || b == b';') {
+            return at;
+        }
+        after_blank = b == b' ' || b == b'\t';
+    }
+    s.len()
 }
 
 /// Reads a quoted string whose opening quote is already consumed. Returns the text and what
@@ -558,8 +631,50 @@ time_ms = 200
     }
 
     #[test]
-    fn sections_are_an_error() {
-        fails_on_line_5("[limits]\n", "sections are not allowed");
+    fn a_bare_value_may_be_a_colour_and_a_comment_needs_a_blank_before_it() {
+        assert_eq!(value("#e8743b").as_deref(), Ok("#e8743b"));
+        assert_eq!(value("#e8743b # the accent").as_deref(), Ok("#e8743b"));
+        assert_eq!(value("plain ; note").as_deref(), Ok("plain"));
+        assert_eq!(value("a#b;c").as_deref(), Ok("a#b;c"));
+        assert!(value("# only a comment").is_err());
+        assert!(value("; only a comment").is_err());
+    }
+
+    #[test]
+    fn sections_other_than_settings_are_an_error() {
+        fails_on_line_5(
+            "[limits]\n",
+            "the only sections of mod.ini are [setting.<key>]",
+        );
+        fails_on_line_5("[setting.Bad-Key]\n", "is not a setting key");
+        // The keys of a refused section are not read as keys of the manifest.
+        let errors = errors_of(&with("[limits]\nname = x\n"));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn settings_are_read_from_their_sections() {
+        let text = with(
+            "[setting.format]\ntype = choice\ndefault = 24h\noptions = 24h, 12h\n\
+             label = Time format\ndescription = 24-hour or 12-hour clock.\n\n\
+             [setting.show_seconds]\ntype = bool\ndefault = false\nlabel = Seconds\n\
+             description = Shows the seconds.\n",
+        );
+        let manifest = parse(&text).unwrap();
+        let keys: Vec<&str> = manifest.settings.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["format", "show_seconds"]);
+        assert_eq!(manifest.settings[0].label, "Time format");
+        // A problem inside a section is reported on its own line.
+        fails_at(
+            &with("[setting.n]\ntype = int\ndefault = x\nlabel = N\ndescription = D\n"),
+            7,
+            "whole number",
+        );
+        fails_at(
+            &with("[setting.a]\ntype = bool\ndefault = true\nlabel = A\ndescription = D\n[setting.a]\n"),
+            10,
+            "duplicate setting `a`",
+        );
     }
 
     #[test]

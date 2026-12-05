@@ -27,6 +27,7 @@ use crate::core::chrome::{scroll_to_reveal, Hit, StripLayout, TabView};
 use crate::core::config::{Colors, Config};
 use crate::core::input;
 use crate::core::mods::events::{Event, PaneRef};
+use crate::core::mods::status::TabDecor;
 use crate::core::selection::Selection;
 use crate::platform::pty::{self, SpawnSpec};
 use crate::platform::render::CursorView;
@@ -76,6 +77,11 @@ pub(super) struct TabInfo {
     /// The colours the tab wears while it is in front (its profile's `theme`); `None` is the
     /// window's.
     pub colors: Option<Colors>,
+    /// A title a mod fixed (`rusty.tab.set_title`): shown instead of the program's until it
+    /// is cleared.
+    pub pinned: Option<String>,
+    /// What the mods put on the tab, by mod; the last one set is the one shown.
+    pub decor: Vec<(String, TabDecor)>,
 }
 
 impl TabInfo {
@@ -88,6 +94,8 @@ impl TabInfo {
             icon,
             launch,
             colors: None,
+            pinned: None,
+            decor: Vec::new(),
         }
     }
 }
@@ -256,6 +264,9 @@ impl State {
         let Some(tab) = self.tabs.tabs().get(index) else {
             return String::new();
         };
+        if let Some(pinned) = self.info.get(&tab.id()).and_then(|i| i.pinned.clone()) {
+            return pinned;
+        }
         let grid = if Some(index) == self.tabs.active_index() {
             Some(&self.session.term.grid)
         } else {
@@ -284,6 +295,16 @@ impl State {
                     activity: info.is_some_and(|t| t.activity),
                     bell: info.is_some_and(|t| t.bell),
                 }
+            })
+            .collect()
+    }
+
+    /// Per tab, what a mod put on it (the last one set).
+    pub(super) fn tab_decorations(&self) -> Vec<Option<TabDecor>> {
+        (0..self.tabs.len())
+            .map(|i| {
+                let info = self.key_at(i).and_then(|key| self.info.get(&key));
+                info.and_then(|t| t.decor.last()).map(|(_, d)| d.clone())
             })
             .collect()
     }

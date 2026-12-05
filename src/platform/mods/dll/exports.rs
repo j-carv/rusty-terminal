@@ -5,7 +5,9 @@
 //! * `rm_abi_version()` gives the version of this ABI; rterm refuses another one.
 //! * `rm_open(input, len)` returns a session, or null for bad input. `input` is an encoded list:
 //!   `[mods_dir, data_dir | nil, log_path | nil, engine_path | nil]`.
-//! * `rm_call(session, op, input, len, &out, &out_len)` returns 0 or 1. `out` is valid until the
+//! * `rm_call(session, op, input, len, &out, &out_len, exe, user)` returns 0 or 1. `exe` (or
+//!   null) is the caller's function for what only the window can answer while the call runs
+//!   (`host::ExeFn`); `user` is passed back to it. `out` is valid until the
 //!   next call on the same session, so the caller copies it first. Each operation is documented
 //!   with its input and reply below. Every reply starts with the mask of event kinds some mod
 //!   listens to (bit `kind as u8`), so the caller can skip events nobody wants.
@@ -14,14 +16,15 @@
 //! A panic in this DLL aborts the whole terminal (`panic = "abort"`, as in every crate here). So
 //! every path below validates its input and answers with an error code instead of unwrapping.
 
-use super::host::{Host, Notice, Options, Request};
+use super::host::{Exe, ExeFn, Host, Notice, Options, Request};
 use crate::core::mods::actions::Action;
 use crate::core::mods::events::{EventKind, Verdict};
 use crate::core::mods::value::{self, Value};
+use std::ffi::c_void;
 use std::path::PathBuf;
 
 /// The ABI version: rterm and this DLL must agree (`platform::mods::loader::ABI_VERSION`).
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// `OP_ENABLE`: input is a list of mod names; reply is `[mask, engine_loaded]`.
 pub const OP_ENABLE: u32 = 1;
@@ -36,6 +39,17 @@ pub const OP_FLUSH: u32 = 4;
 /// `OP_STATE`: no input; reply is `[mask, engine_loaded, statuses]`, a status being
 /// `[name, version, active, reason | nil]`.
 pub const OP_STATE: u32 = 5;
+/// `OP_SETTINGS`: input is a list of `[mod, key, text]`, the `[mods.<name>]` values of the
+/// config; reply is `[mask]`. Sent before `OP_ENABLE` and again when the config changes.
+pub const OP_SETTINGS: u32 = 6;
+/// `OP_INVOKE`: input is `[mod, id]`, a callback the mod gave to a key or a palette entry;
+/// reply is `[mask, ran]`.
+pub const OP_INVOKE: u32 = 7;
+/// `OP_TIMERS`: no input; reply is `[mask, wait | nil, background wait | nil]`, the ms until
+/// the next timer of all and of those that run with the window not in front.
+pub const OP_TIMERS: u32 = 8;
+/// `OP_TICK`: input is `[focused]`; runs the timers that are due. Reply is `[mask]`.
+pub const OP_TICK: u32 = 9;
 
 /// One open host and the reply of its last call.
 pub struct Session {
@@ -70,7 +84,8 @@ pub unsafe extern "C" fn rm_open(input: *const u8, len: usize) -> *mut Session {
 ///
 /// # Safety
 /// `session` must come from [`rm_open`] and not be closed. `input` is as for `rm_open`. `out` and
-/// `out_len` must be valid for writes.
+/// `out_len` must be valid for writes. `exe`, when given, must be callable with `user` until this
+/// call returns, and must not call into this session.
 #[no_mangle]
 pub unsafe extern "C" fn rm_call(
     session: *mut Session,
@@ -79,6 +94,8 @@ pub unsafe extern "C" fn rm_call(
     len: usize,
     out: *mut *const u8,
     out_len: *mut usize,
+    exe: Option<ExeFn>,
+    user: *mut c_void,
 ) -> i32 {
     if session.is_null() || out.is_null() || out_len.is_null() {
         return 1;
@@ -87,7 +104,11 @@ pub unsafe extern "C" fn rm_call(
     let session = unsafe { &mut *session };
     // SAFETY: the caller's guarantee for `bytes`.
     let input = unsafe { bytes(input, len) };
-    let Some(reply) = session.serve(op, input) else {
+    // The caller's function is good for this call only.
+    session.host.exe().set(exe.map(|call| Exe { call, user }));
+    let reply = session.serve(op, input);
+    session.host.exe().set(None);
+    let Some(reply) = reply else {
         return 1;
     };
     session.reply = reply;
@@ -155,6 +176,29 @@ impl Session {
                 self.host.flush();
                 Vec::new()
             }
+            OP_SETTINGS => {
+                self.host.set_settings(settings_from(input)?);
+                Vec::new()
+            }
+            OP_INVOKE => {
+                let Ok(Value::List(fields)) = value::decode(input) else {
+                    return None;
+                };
+                let [Value::Str(who), Value::Number(id)] = fields.as_slice() else {
+                    return None;
+                };
+                vec![Value::Bool(self.host.invoke_callback(who, *id as u32))]
+            }
+            OP_TIMERS => {
+                let (all, background) = self.host.timers();
+                let wait = |w: Option<u64>| w.map_or(Value::Nil, |ms| Value::Number(ms as f64));
+                vec![wait(all), wait(background)]
+            }
+            OP_TICK => {
+                let focused = matches!(value::decode(input), Ok(Value::List(f)) if f.first() == Some(&Value::Bool(true)));
+                self.host.tick(focused);
+                Vec::new()
+            }
             OP_STATE => {
                 let statuses = self
                     .host
@@ -213,6 +257,24 @@ fn options_from(input: &[u8]) -> Option<Options> {
         log_path: path(2),
         engine_path: path(3),
     })
+}
+
+fn settings_from(input: &[u8]) -> Option<Vec<(String, String, String)>> {
+    let Ok(Value::List(items)) = value::decode(input) else {
+        return None;
+    };
+    items
+        .into_iter()
+        .map(|item| match item {
+            Value::List(fields) => match fields.as_slice() {
+                [Value::Str(name), Value::Str(key), Value::Str(text)] => {
+                    Some((name.clone(), key.clone(), text.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 fn names_from(input: &[u8]) -> Option<Vec<String>> {

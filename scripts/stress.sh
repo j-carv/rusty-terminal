@@ -74,7 +74,7 @@ release() {
   # Os testes de inundacao contra o executavel de release (precisa de `cargo build --release`).
   local exe="$ROOT/target/$WIN/release/rterm.exe"
   if [ ! -f "$exe" ]; then
-    cargo build --release --target "$WIN"
+    cargo_release --target "$WIN"
   fi
   export RTERM_STRESS_FULL=1
   export RTERM_STRESS_EXE="$exe"

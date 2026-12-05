@@ -576,6 +576,10 @@ pub struct Config {
     pub mods: Mods,
     /// `[profile.<name>]` sections, in file order.
     pub profiles: Vec<Profile>,
+    /// `[mods.<name>]` sections: the values given to the settings a mod declares, as
+    /// `(mod, key, text)`. The mod's `mod.ini` says what each text has to be, so nothing is
+    /// checked here.
+    pub mod_settings: Vec<(String, String, String)>,
 }
 
 /// The `[keys]` table: chord to action, kept sorted by chord. A sorted `Vec` rather than a
@@ -713,6 +717,7 @@ impl Default for Config {
             },
             mods: Mods::default(),
             profiles: Vec::new(),
+            mod_settings: Vec::new(),
         }
     }
 }
@@ -816,6 +821,8 @@ enum Section {
     ShellIntegration,
     Graphics,
     Mods,
+    /// `[mods.<name>]`.
+    ModSettings(String),
     /// `[themes.<name>]`.
     Theme(String),
     /// `[profile.<name>]`.
@@ -980,6 +987,12 @@ impl Parser {
             }
             Section::Graphics => graphics_key(&mut self.cfg.graphics, key, v),
             Section::Mods => mods_key(&mut self.cfg.mods, key, v),
+            Section::ModSettings(name) => {
+                let settings = &mut self.cfg.mod_settings;
+                settings.retain(|(m, k, _)| !(m == name && k == key));
+                settings.push((name.clone(), key.to_string(), plain_text(v)));
+                Ok(())
+            }
             Section::Mouse => mouse_key(&mut self.cfg.mouse, key, v),
             Section::Clipboard => clipboard_key(&mut self.cfg.clipboard, key, v),
             Section::Keys => binding(&mut self.cfg.keys, key, v),
@@ -1100,6 +1113,7 @@ fn label(section: &Section) -> String {
         Section::ShellIntegration => "[shell_integration]".into(),
         Section::Graphics => "[graphics]".into(),
         Section::Mods => "[mods]".into(),
+        Section::ModSettings(name) => format!("[mods.{name}]"),
         Section::Theme(name) => format!("[themes.{name}]"),
         Section::Profile(name) => format!("[profile.{name}]"),
         Section::Unknown => "an unknown section".into(),
@@ -1121,6 +1135,10 @@ fn section_named(name: &str) -> Option<Section> {
         "graphics" => Section::Graphics,
         "mods" => Section::Mods,
         _ => {
+            if let Some(name) = name.strip_prefix("mods.") {
+                let valid = mod_names(name).is_ok_and(|names| names.len() == 1);
+                return valid.then(|| Section::ModSettings(name.trim().to_string()));
+            }
             if let Some(profile) = name.strip_prefix("profile.") {
                 let profile = profile.trim();
                 let valid = !profile.is_empty() && !profile.chars().any(char::is_control);
@@ -1547,6 +1565,16 @@ fn graphics_key(g: &mut Graphics, key: &str, v: &Value) -> Result<(), Problem> {
     Ok(())
 }
 
+/// A value as the text a mod's setting reads (`core::mods::settings`).
+fn plain_text(v: &Value) -> String {
+    match v {
+        Value::Text(text) | Value::Word(text) | Value::Float(_, text) => text.clone(),
+        Value::Int(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Color(c) => format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b),
+    }
+}
+
 /// `[mods]` keys: `enabled`, a list of folder names separated by commas.
 fn mods_key(m: &mut Mods, key: &str, v: &Value) -> Result<(), Problem> {
     match key {
@@ -1633,7 +1661,7 @@ fn palette_index(key: &str) -> Option<usize> {
 }
 
 /// Parses `ctrl+shift+t` and similar. Case-insensitive, modifiers in any order.
-fn parse_chord(text: &str) -> Result<KeyChord, String> {
+pub fn parse_chord(text: &str) -> Result<KeyChord, String> {
     let lower = text.to_ascii_lowercase();
     let parts: Vec<&str> = lower.split('+').map(str::trim).collect();
     let Some((key_part, modifiers)) = parts.split_last() else {
@@ -2098,6 +2126,25 @@ title = "PS 7"
         let too_long = "x".repeat(49);
         let error = first_error(&format!("[mods]\nenabled = \"{too_long}\"\n"));
         assert!(error.message.contains("not a mod name"), "{error:?}");
+    }
+
+    #[test]
+    fn a_mods_own_section_keeps_its_values_as_text() {
+        let cfg = ok(
+            "[mods.clock]\nformat = \"12h\"\nshow_seconds = false\nlevel = 3\n\
+             ratio = 0.5\naccent = #E8743B\nlevel = 4\n[mods.git-branch]\nposition = left\n",
+        );
+        let of = |m: &str, k: &str| {
+            let found = cfg.mod_settings.iter().find(|(a, b, _)| a == m && b == k);
+            found.map(|(_, _, text)| text.as_str())
+        };
+        assert_eq!(of("clock", "format"), Some("12h"));
+        assert_eq!(of("clock", "show_seconds"), Some("false"));
+        assert_eq!(of("clock", "level"), Some("4"), "the last one wins");
+        assert_eq!(of("clock", "ratio"), Some("0.5"));
+        assert_eq!(of("clock", "accent"), Some("#e8743b"));
+        assert_eq!(of("git-branch", "position"), Some("left"));
+        assert_eq!(cfg.mod_settings.len(), 6);
     }
 
     #[test]

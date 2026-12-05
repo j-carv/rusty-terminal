@@ -12,13 +12,13 @@
 
 > [!IMPORTANT]
 > **Status of this version.** The engine (Luau 0.745 in `rusty-luau.dll`), the mod host and the API on this page are
-> already in the code and are tested under Wine. They are **not** yet wired into the window: `[mods] enabled` in
-> `rusty.conf`, sending events and running what mods ask for arrive in the **next integration**. Where a step depends
-> on that, the page says "arriving in the next integration". The **Status** columns say what is already true.
+> already in the code and are tested under Wine. They are wired into the window: `[mods] enabled` in `rusty.conf`,
+> sending events, running what mods ask for and hot reload all work. The interface side (status bar, popups, palette)
+> and some functions are still missing, marked `phase 2b`. The **Status** columns say what is already true.
 
 | Status | Meaning |
 | --- | --- |
-| `works today` | It is in this version's host and covered by tests. Its effect in the window may still be in the next integration (see the notes column). |
+| `works today` | It is in this version's host, wired into the window and covered by tests. |
 | `phase 2b` | Planned. Not in the code yet. |
 
 > [!NOTE]
@@ -55,7 +55,7 @@ log, store data, ask for a built-in action, show a notification, type text into 
 - **Use the network.** There are no sockets, HTTP or DNS. A mod cannot send anything out.
 - **Use the dangerous Lua libraries**: `io`, `os`, `debug`, `package`, `load`, `loadstring`, `dofile`, `loadfile`.
   They do not exist or are empty (see section [6.4](#64-sandbox-whats-missing-and-what-require-does)).
-- **Read or write files** outside the mod's folder. Reading project files (`fs_read`) arrives in phase 2b.
+- **Read or write files** outside the mod's folder. Reading project files (`fs_read`) does not exist yet (phase 2b).
 - **Touch the bytes a program sends or receives** in a pane, or intercept the ConPTY.
 - **Draw pixels**, create native windows or hide parts of Rusty's interface.
 - **Run without being asked.** There are no timers unless the mod creates one (`rusty.timer.*`, phase 2b). Even then,
@@ -72,10 +72,6 @@ log, store data, ask for a built-in action, show a notification, type text into 
 
 This mod writes a line to the log when you open a tab, counts tabs (the count survives a restart) and shows a
 notification every ten tabs. The code is ready in [`docs/mods-template/hello/`](mods-template/hello/). Copy its two files and follow the steps.
-
-> [!IMPORTANT]
-> **Steps 3 and 4 depend on the next integration.** Today `rusty.conf` accepts `[mods]`, but only warns
-> (`unknown section [mods]`) and loads nothing. Steps 1 and 2 already apply to the host.
 
 ### Step 1. Create the mod folder
 
@@ -126,9 +122,6 @@ enabled = hello
 
 Several mods: `enabled = hello, clock, quick-snippets`. The order of the list is the order in which mods receive events.
 
-> [!NOTE]
-> **Arriving in the next integration.** This step has no effect in this branch yet (see the warning above).
-
 ### Step 4. See the result
 
 Open a new tab. Open Rusty's log:
@@ -149,8 +142,8 @@ Open nine more tabs: on the tenth, Rusty shows "hello: 10 tabs opened so far". T
 `%LOCALAPPDATA%\Rusty\mod-data\hello\store.txt`, so a restart picks up where it left off.
 
 > [!NOTE]
-> **Arriving in the next integration.** In the window, the notification is a taskbar alert (Rusty has no notification
-> popup), and the count across restarts becomes visible in the window. The log line always appears.
+> In the window, the notification is a taskbar alert (Rusty has no notification popup) and a line on stderr. The log
+> line always appears.
 
 ### Step 5. Edit and see the reload
 
@@ -159,8 +152,8 @@ log line uses the new text. The rule a reload follows (decision D8 in the [techn
 syntax error **keeps the previous version running** and shows the message.
 
 > [!NOTE]
-> **Arriving in the next integration.** Hot reload depends on the window wiring, which watches the mod's folder. It
-> does not exist in the window today. Changes in subfolders (such as `lib\`) do not trigger a reload: save `init.luau`.
+> Hot reload works in the window, which watches the mod's folder. Changes in subfolders (such as `lib\`) do not
+> trigger a reload: save `init.luau`.
 
 ### Step 6. Test without a window
 
@@ -207,19 +200,36 @@ time_ms = 20
 
 | Permission | Unlocks today | Unlocks in phase 2b | Notes |
 | --- | --- | --- | --- |
-| `clipboard` | the `copy`, `copy_last_output` and `paste` actions (`rusty.action`) | `rusty.clipboard.get` and `set` | reading and writing will be separate permissions in the future. |
-| `fs_read` | nothing yet | `rusty.fs.*`, `rusty.path.*` (limited reads) and `rusty.open_url` for `file:` links | without `fs_read`, the function fails when called. |
-| `spawn` | `rusty.pane.send_text`; the `new_tab*` and `split_*` actions | `rusty.spawn` | typing into a shell runs commands. It is treated as "execute". |
-| `pane_text` | nothing yet | the `output_line` event; `rusty.pane.text`, `last_output`, `selection` | the mod starts reading what appears in panes. |
+| `clipboard` | the `copy`, `copy_last_output` and `paste` actions (`rusty.action`); `rusty.clipboard.get` and `set` | nothing yet | one permission covers both reading and writing. |
+| `fs_read` | nothing yet | `rusty.fs.*` and `rusty.open_url` for `file:` links | without `fs_read`, the function fails when called. |
+| `spawn` | `rusty.pane.send_text`, `rusty.tab.open`, `rusty.pane.split`; the `new_tab*` and `split_*` actions | `rusty.spawn` | typing into a shell runs commands. It is treated as "execute". |
+| `pane_text` | `rusty.pane.text`, `last_output`, `selection` | the `output_line` event | the mod starts reading what appears in panes. |
 
 A missing permission is a **runtime error** that names it, for example `permission 'spawn' was not granted`. The check
 runs on every call, so a mod does not gain a permission just because it was written with one in mind.
 
 ### Mod settings (`[setting.<key>]`)
 
-Sections such as `[setting.format]` will appear in `rusty-config`, under the **Mods** category. **They do not exist
-today**: a `mod.ini` with sections is refused. This page has no example that uses sections, so copying an example
-does not break.
+Each `[setting.<key>]` section declares one setting of the mod. It works today: the host reads the sections, and the
+mod reads the value with `rusty.settings.get(key)`. The Mods screen in `rusty-config` is still phase 2b; for now the
+user changes the value in `[mods.<name>]` in `rusty.conf`.
+
+```ini
+[setting.format]
+type = choice
+default = 24h
+options = 24h, 12h
+label = Time format
+description = 24-hour or 12-hour clock.
+```
+
+- Types: `bool`, `int`, `float`, `text`, `color` and `choice`. Each section needs `label`, `description`, `type` and
+  `default`. `int` and `float` accept `min` and `max`; `text` accepts `max_length`; `choice` requires `options`, and
+  the `default` must be in the list.
+- Values come from `[mods.<name>]` in `rusty.conf`. A value that is out of range or of the wrong type falls back to
+  the `default`, and the user is told. An undeclared key in `rusty.settings.get` is a Lua error.
+- In `mod.ini`, an unquoted value can be a colour (`default = #e8743b`). A trailing comment needs a space before the
+  `#` or the `;`.
 
 ### `mod.ini` errors: what you see
 
@@ -301,16 +311,16 @@ main = init.luau
 api = 2
 ```
 
-**Sections do not exist yet** (see above):
+**A section that is not `[setting.<key>]`:**
 
 ```ini
-# expect-error: sections are not allowed in mod.ini
+# expect-error: the only sections of mod.ini are [setting.<key>]
 name = hello
 version = 1.0.0
 main = init.luau
 api = 1
 
-[setting.format]
+[format]
 type = choice
 ```
 
@@ -354,32 +364,28 @@ The fields are the ones the host sends **in this version**. The notes say what c
 
 | Event | When it fires | Fields in `ev` | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `startup` | after loading, and after each reload | none | `works today` | in the window: next integration |
+| `startup` | after loading, and after each reload | none | `works today` | |
 | `shutdown` | when the mod unloads or Rusty closes | none | `works today` | no guarantee it finishes |
 | `tab_opened` | a tab is created | `tab: number` | `works today` | `profile`, `cwd`: phase 2b |
-| `tab_closed` | a tab is closed | `tab: number` | `works today` | in the window: next integration |
+| `tab_closed` | a tab is closed | `tab: number` | `works today` | |
 | `tab_focused` | the active tab changes | `tab: number` | `works today` | `previous`: phase 2b |
 | `pane_opened` | a pane is created (tab or split) | `pane: number`, `tab: number` | `works today` | `cwd`: phase 2b |
-| `pane_closed` | a pane is closed | `pane: number`, `tab: number` | `works today` | in the window: next integration |
-| `pane_focused` | the focused pane changes | `pane: number`, `tab: number` | `works today` | in the window: next integration |
+| `pane_closed` | a pane is closed | `pane: number`, `tab: number` | `works today` | |
+| `pane_focused` | the focused pane changes | `pane: number`, `tab: number` | `works today` | |
 | `resize` | the pane's size in cells changes | `pane: number`, `cols: number`, `rows: number` | `works today` | `tab`: phase 2b |
-| `title_changed` | the pane's title changes (OSC 0 or 2) | `pane: number`, `title: string` | `works today` | in the window: next integration |
-| `bell` | the program emits BEL | `pane: number` | `works today` | in the window: next integration |
-| `cwd_changed` | the shell reports the directory (OSC 7 or 9;9) | `pane: number`, `cwd: string` | `works today` | in the window: next integration |
-| `command_started` | the command started (OSC 133;C) | `pane: number` | `works today` | in the window: next integration |
+| `title_changed` | the pane's title changes (OSC 0 or 2) | `pane: number`, `title: string` | `works today` | |
+| `bell` | the program emits BEL | `pane: number` | `works today` | |
+| `cwd_changed` | the shell reports the directory (OSC 7 or 9;9) | `pane: number`, `cwd: string` | `works today` | |
+| `command_started` | the command started (OSC 133;C) | `pane: number` | `works today` | |
 | `command_finished` | the command finished (OSC 133;D) | `pane: number`, `duration_ms: number`, `exit_code: number` (absent if the shell did not report it) | `works today` | `tab`: phase 2b |
 | `key` | a key was pressed, before shortcuts | `pane: number`, `key: string`, `ctrl`, `alt`, `shift: boolean` | `works today` | `repeat`, `text`: phase 2b; `consume` swallows the key |
 | `selection_changed` | the selection starts or ends | `pane: number`, `active: boolean` | `works today` | `chars`: phase 2b |
 | `config_reloaded` | `rusty.conf` was reloaded | none | `works today` | `changed`: phase 2b |
-| `output_line` | a new output line from a pane | `pane`, `text` | `phase 2b` | needs `pane_text`; not delivered even in phase 2a |
+| `output_line` | a new output line from a pane | `pane`, `text` | `phase 2b` | needs `pane_text`; not delivered yet |
 
 > [!NOTE]
 > **Key names** in `key` are the names used in `[keys]` of `rusty.conf`: `a`, `1`, `f12`, `up`, `enter`, `escape`,
 > `pageup`, `plus`... Only presses exist: there is no key-release event.
-
-> [!NOTE]
-> **Arriving in the next integration.** The window does not deliver these events to mods yet. The host already
-> receives and handles them, with the tests in `tests/mods_host.rs` and the ones in this guide.
 
 ### 4.4 When a mod leaves
 
@@ -402,6 +408,11 @@ Everything here is **the API this host registers**, plus what is planned. The na
 > Only the rows marked `works today` exist today. The others are listed so you know what is coming, and calling them
 > fails. A mod written for `api = 1` keeps working when they arrive.
 >
+> Each call returns **one** value. Where the specification says `nil, "reason"` (`tab.open`, `pane.split`,
+> `open_url`), the failure is a Lua error with the reason in the message: use `pcall` to handle it. The tab and pane
+> functions act immediately and return their result (for example, the new tab's number). The events they cause
+> (`tab_opened`, `pane_focused`...) are delivered after the current handler returns.
+>
 > `rusty.status.set` appears in appendix C of the specification, as an example of the engine's internal ABI. It is not an API function.
 
 ### 5.1 Core
@@ -417,7 +428,7 @@ Everything here is **the API this host registers**, plus what is planned. The na
 | `rusty.mod.info()` | table with `name`, `version`, `dir` and `api` | `works today` | |
 | `rusty.mod.name`, `rusty.mod.version`, `rusty.mod.dir`, `rusty.mod.api` | direct fields, no parentheses | `phase 2b` | today use `rusty.mod.info()` |
 | `rusty.version` | the Rusty version, as text | `phase 2b` | |
-| `rusty.api.has(feature)` | tells whether a feature exists in this version | `phase 2b` | |
+| `rusty.api.has(path)` | tells whether a feature exists in this version, such as `rusty.api.has("rusty.tab.open")` | `works today` | returns a boolean |
 
 ### 5.2 Store (mod data)
 
@@ -436,36 +447,37 @@ in the window, at the end of each round of events.
 | Function | What it does | Status | Notes |
 | --- | --- | --- | --- |
 | `rusty.action(name)` | asks for a built-in action (listed in [appendix A of the spec](MODS.md#apêndice-a-ações-nativas-para-rustyactionname)) | `works today` | the host checks the permission and queues it. An unknown name is not an error here; the window refuses it. `new_tab*` and `split_*` need `spawn`; `copy*` and `paste` need `clipboard`. |
-| `rusty.notify(text)` | notification "name: text"; at most one per second | `works today` | up to 512 bytes in total. Empty text is not refused (it shows only the name). In the window: a taskbar alert and a log line (next integration). |
-| `rusty.pane.send_text(text, pane)` | types `text` into the pane | `works today` | needs `spawn`. The pane number is **required** in this version. Up to 64 KB. Use `"\r"` for Enter. |
-| `rusty.pane.split(direction, opts?)` | splits the pane | `phase 2b` | |
-| `rusty.pane.close(pane?)`, `rusty.pane.focus(pane)`, `rusty.pane.focused()` | close, focus and report a pane | `phase 2b` | |
-| `rusty.pane.list(tab?)`, `rusty.pane.info(pane?)` | list of panes and data about one pane | `phase 2b` | |
+| `rusty.notify(text)` | notification "name: text"; at most one per second | `works today` | up to 512 bytes in total. Empty text is not refused (it shows only the name). In the window: a taskbar alert and a log line. `notify` with options is still `phase 2b`. |
+| `rusty.pane.send_text(text, pane?)` | types `text` into the pane | `works today` | needs `spawn`. Without `pane`, the focused pane. Up to 64 KB. Use `"\r"` for Enter. |
+| `rusty.pane.split(direction, opts?)` | splits the pane (`"vertical"` or `"horizontal"`; `pane`, `profile`, `cwd`) | `works today` | needs `spawn`. Returns the new pane's number. No room, or a start failure: Lua error. |
+| `rusty.pane.close(pane?)`, `rusty.pane.focus(pane)`, `rusty.pane.focused()` | close, focus and report a pane | `works today` | `false` when the pane does not exist. Focusing brings its tab to the front. |
+| `rusty.pane.list(tab?)`, `rusty.pane.info(pane?)` | list of panes (without `tab`, the active tab) and data about one pane | `works today` | `info` returns `id`, `tab`, `cwd`, `title`, `cols`, `rows`, `visible`, or nil |
 | `rusty.pane.process_name(pane?)` | name of the program in front of the shell | `phase 2b` | |
-| `rusty.pane.text(pane?, opts?)`, `rusty.pane.last_output(pane?)`, `rusty.pane.selection(pane?)` | read a pane's text | `phase 2b` | needs `pane_text` |
+| `rusty.pane.text(pane?, opts?)`, `rusty.pane.last_output(pane?)`, `rusty.pane.selection(pane?)` | read a pane's text | `works today` | needs `pane_text`. `text`: the screen plus `lines` lines of history (up to 5000). `last_output`: up to 1 MB (the end). |
 
 ### 5.4 Tabs
 
 | Function | What it does | Status | Notes |
 | --- | --- | --- | --- |
-| `rusty.tab.open(opts?)` | opens a tab, with optional `profile`, `cwd` and `title` | `phase 2b` | |
-| `rusty.tab.close(tab)`, `rusty.tab.focus(tab)` | close and focus a tab | `phase 2b` | |
-| `rusty.tab.set_title(tab, title?)` | pins the title (`nil` gives it back to the program) | `phase 2b` | |
-| `rusty.tab.list()`, `rusty.tab.focused()` | list of tabs and the active tab | `phase 2b` | |
+| `rusty.tab.open(opts?)` | opens a tab, with optional `profile`, `cwd` and `title` | `works today` | needs `spawn`. Returns the tab number. Unknown profile or a start failure: Lua error. |
+| `rusty.tab.close(tab)`, `rusty.tab.focus(tab)` | close and focus a tab | `works today` | `false` when the tab does not exist. Closing the last tab closes the window. |
+| `rusty.tab.set_title(tab, title?)` | pins the title (`nil` gives it back to the program) | `works today` | up to 256 characters |
+| `rusty.tab.list()`, `rusty.tab.focused()` | list of tabs and the active tab | `works today` | each item has `id`, `title`, `cwd`, `pane`, `focused` |
 
 ### 5.5 Environment, processes, files and clipboard
 
 | Function | What it does | Status | Notes |
 | --- | --- | --- | --- |
-| `rusty.time.now()`, `rusty.time.format(fmt, t?)` | local time and `strftime`-style formatting | `phase 2b` | |
-| `rusty.os.name`, `rusty.os.home()`, `rusty.os.cwd()` | system, home folder and the focused pane's directory | `phase 2b` | |
-| `rusty.env(name)` | an environment variable of Rusty | `phase 2b` | names with `TOKEN`, `SECRET`, `PASSWORD`, `KEY` etc. return `nil` |
+| `rusty.time.now()`, `rusty.time.format(fmt, t?)` | local time and `strftime`-style formatting | `works today` | `now` returns `year`, `month`, `day`, `hour`, `min`, `sec`, `wday` (1 = Sunday), `yday`, `unix`. `format`: up to 256 bytes. |
+| `rusty.os.name()`, `rusty.os.home()`, `rusty.os.cwd()` | system, home folder and the focused pane's directory | `works today` | `os.name` is a **function** and returns `"windows"`. `os.cwd()` can be nil. |
+| `rusty.env(name)` | an environment variable of Rusty | `works today` | names with `TOKEN`, `SECRET`, `PASSWORD`, `KEY` etc. return `nil` |
 | `rusty.spawn(program, args, opts)` | runs a program, without a shell, and calls `on_done` | `phase 2b` | needs `spawn`; runs code with your privileges |
 | `rusty.fs.read(path)`, `rusty.fs.kind(path)`, `rusty.fs.find_up(name, from?)` | read a file, tell file from folder, search upwards | `phase 2b` | needs `fs_read`; only inside the mod folder and the panes' projects |
-| `rusty.path.join(...)`, `rusty.path.basename(path)`, `rusty.path.dirname(path)` | paths with `\` | `phase 2b` | |
-| `rusty.clipboard.get()`, `rusty.clipboard.set(text)` | the clipboard | `phase 2b` | need `clipboard` |
-| `rusty.open_url(url)` | opens `http`, `https`, `file` or `mailto` | `phase 2b` | only from a user gesture |
-| `rusty.search.open(query?)`, `rusty.search.close()` | open and close the pane's search | `phase 2b` | |
+| `rusty.path.join(...)`, `rusty.path.basename(path)`, `rusty.path.dirname(path)` | paths with `\` | `works today` | text only; they do not touch the disk |
+| `rusty.clipboard.get()`, `rusty.clipboard.set(text)` | the clipboard | `works today` | need `clipboard`. `set` takes up to 1 MB; more is an error. |
+| `rusty.open_url(url)` | opens `http`, `https`, `file` or `mailto` | `works today` | only inside a `key` event handler (a user gesture); elsewhere it is a Lua error |
+| `rusty.search.open(query?)` | opens the focused pane's search | `works today` | |
+| `rusty.search.close()` | closes the pane's search | `phase 2b` | |
 
 ### 5.6 Interface
 
@@ -486,7 +498,7 @@ in the window, at the end of each round of events.
 | Function | What it does | Status | Notes |
 | --- | --- | --- | --- |
 | `rusty.config.get(key)` | reads a `rusty.conf` key (except `[keys]` and profiles) | `phase 2b` | a missing key is an error; read-only |
-| `rusty.settings.get(key)` | reads one of the mod's own settings | `phase 2b` | depends on `[setting.*]` |
+| `rusty.settings.get(key)` | reads one of the mod's own settings | `works today` | the value from `[mods.<name>]` in `rusty.conf`, or the `default` from `mod.ini`; an undeclared key is an error |
 | `rusty.theme.register(name, colors)`, `rusty.theme.set(name)`, `rusty.theme.current()` | register and switch themes | `phase 2b` | exactly 16 ANSI colours |
 | `rusty.keys.bind(chord, fn)`, `rusty.keys.unbind(chord)` | a mod's shortcut | `phase 2b` | refused if the user's `[keys]` already uses the shortcut |
 
@@ -496,7 +508,7 @@ in the window, at the end of each round of events.
 | --- | --- | --- | --- |
 | `rusty.timer.every(ms, fn, opts?)`, `rusty.timer.after(ms, fn, opts?)`, `Timer:cancel()` | opt-in timers | `phase 2b` | they pause while the window is unfocused; `every` has a 250 ms minimum |
 | `rusty.regex.compile(pattern, opts?)` | regular expressions with no backtracking | `phase 2b` | syntax in appendix B of the spec |
-| `rusty.str.width(text)`, `rusty.str.truncate(text, cells, ellipsis?)` | width in cells and truncation | `phase 2b` | wide characters count as 2 |
+| `rusty.str.width(text)`, `rusty.str.truncate(text, cells, ellipsis?)` | width in cells and truncation | `works today` | wide characters count as 2 |
 
 ---
 
@@ -573,7 +585,7 @@ disabling the mod (see [section 7](#7-permissions-limits-and-safety)).
 > may disappear in a future version. Use `string` and `table`, which are part of Luau.
 
 **String patterns** are Lua patterns, not regular expressions. For regular expressions, the API will have
-`rusty.regex` in phase 2b:
+`rusty.regex` (phase 2b, does not exist yet):
 
 ```lua
 local line = "  ready: 3 tabs  "
@@ -669,7 +681,7 @@ Rusty).
 
 - **`spawn`**: typing into a shell runs commands. `rusty.pane.send_text` with `spawn` is as dangerous as a shortcut
   that runs a program. Read `init.luau` before installing.
-- **`pane_text`** (phase 2b): the mod starts reading everything that appears in panes, including passwords shown on
+- **`pane_text`**: the mod starts reading everything that appears in panes, including passwords shown on
   screen.
 - **`clipboard`**: copies and pastes. A mod can read what you copied, passwords included.
 
@@ -699,7 +711,7 @@ hello [host] disabled: too many errors, the last: [string "init.luau"]:4: attemp
 in [section 4.3](#43-events-and-fields).
 
 > [!NOTE]
-> **Arriving in the next integration.** In the window, the actions a mod asks for (and the refused ones) appear on
+> In the window, the actions a mod asks for (and the refused ones) appear on
 > stderr, with the prefix `rterm: mods:`, and `RTERM_MODS_LOG=1` shows each request. The release build uses the GUI
 > subsystem, so stderr does not appear in a console; redirect it (`rterm.exe 2> output.txt`) or use `mods.log`.
 
@@ -709,7 +721,7 @@ in [section 4.3](#43-events-and-fields).
    - Is the folder named exactly like the `name` in `mod.ini`? (`mod.ini says ... but the folder is ...`)
    - Is the file called `mod.ini` and not `mod.ini.txt`? (In Explorer, turn on "File name extensions".)
    - Does `main` point to a file that exists?
-   - Is the mod in `[mods] enabled`? (from the next integration on)
+   - Is the mod in `[mods] enabled`?
 2. **You see `disabled: mod.ini ...`.** Go to the line indicated and read the message (see [section 3](#modini-errors-what-you-see)).
 3. **You see `syntax error: init.luau:N`.** Open the file at line N. The most common errors: `=` where `==` belongs,
    a missing `end`, a forgotten `then`, unbalanced quotes.
@@ -734,10 +746,6 @@ in [section 4.3](#43-events-and-fields).
 ## 9. Recipes and examples
 
 Each recipe below uses only what is `works today`. The expected result of each one is what this version's host writes.
-
-> [!IMPORTANT]
-> The recipes only use what is `works today`. The part that shows an effect in the window (a notification, typed text)
-> arrives with the next integration; the effect on the host is already verified.
 
 ### Recipe 1. Log every tab opened and closed
 
@@ -878,22 +886,23 @@ Without `spawn` in `mod.ini`, the mod is disabled at load with `permission 'spaw
 
 ### 9.1 The examples in `docs/mods-examples/`
 
-The nine examples show the full API, including phase 2b functions. They **do not run in full today**:
+The nine examples show the full API, including phase 2b functions. They **do not run in full today**, but their
+`mod.ini` files (with `[setting.*]`) are already read. What each one still lacks:
 
 | Example | Permissions | State today |
 | --- | --- | --- |
-| [`auto-tab-title`](mods-examples/auto-tab-title/) | none | `phase 2b`: has `[setting.*]` (does not install) and uses `tab.set_title` and `pane.process_name` |
-| [`clock`](mods-examples/clock/) | none | `phase 2b`: has `[setting.*]` and uses `ui.status.segment`, `time.format` and `timer.every` |
-| [`command-duration`](mods-examples/command-duration/) | none | `phase 2b`: has `[setting.*]` and uses `ui.tab.decorate` |
-| [`copy-last-output`](mods-examples/copy-last-output/) | `clipboard` | `phase 2b`: installs, but uses `ui.palette.add` and `pane.last_output`, which do not exist |
-| [`git-branch`](mods-examples/git-branch/) | `fs_read` | `phase 2b`: has `[setting.*]` and uses `fs.find_up` and `ui.status.segment` |
-| [`kitchen-sink`](mods-examples/kitchen-sink/) | `clipboard` | `phase 2b`: has `[setting.*]` and nearly the whole API |
-| [`quick-snippets`](mods-examples/quick-snippets/) | `spawn` | `phase 2b`: has `[setting.*]` and uses `ui.overlay.open` and `keys.bind` |
-| [`theme-by-time`](mods-examples/theme-by-time/) | none | `phase 2b`: has `[setting.*]` and uses `theme.set` and `time.now` |
-| [`url-highlight`](mods-examples/url-highlight/) | none | `phase 2b`: installs, but uses `regex.compile` and `ui.highlight.add` |
+| [`auto-tab-title`](mods-examples/auto-tab-title/) | none | `phase 2b`: lacks `pane.process_name` and `timer.after` |
+| [`clock`](mods-examples/clock/) | none | `phase 2b`: lacks `timer.every` and `ui.status.segment` |
+| [`command-duration`](mods-examples/command-duration/) | none | `phase 2b`: lacks `ui.tab.decorate`, `ui.tab.clear` and `notify` with options |
+| [`copy-last-output`](mods-examples/copy-last-output/) | `clipboard` | `phase 2b`: lacks `ui.palette.add` and `notify` with options |
+| [`git-branch`](mods-examples/git-branch/) | `fs_read` | `phase 2b`: lacks `fs.*` and `ui.status.*` |
+| [`kitchen-sink`](mods-examples/kitchen-sink/) | `clipboard` | `phase 2b`: lacks `config.get`, `keys.bind`, `theme.*` and `ui.*` |
+| [`quick-snippets`](mods-examples/quick-snippets/) | `spawn` | `phase 2b`: lacks `keys.bind` and `ui.*` |
+| [`theme-by-time`](mods-examples/theme-by-time/) | none | `phase 2b`: lacks `theme.set` and `timer.every` |
+| [`url-highlight`](mods-examples/url-highlight/) | none | `phase 2b`: lacks `regex.compile`, `ui.highlight.add` and `ui.palette.add` |
 
 What each example uses is marked at the top of its `init.luau` with `Needs phase 2`. The intent is that, once the
-functions and the `mod.ini` sections arrive, the example runs without editing, and the note goes away with it.
+missing functions arrive, the example runs without editing, and the note goes away with it.
 
 ---
 
@@ -904,9 +913,10 @@ functions and the `mod.ini` sections arrive, the example runs without editing, a
 | Stage | Delivery | State |
 | --- | --- | --- |
 | Phase 1 | Luau engine, host, core API (`rusty.on`, `log`, `store`, `action`, `notify`, `pane.send_text`), tests | `works today` |
-| Phase 2a | **window wiring**: `[mods] enabled`, event dispatch, running the requests, hot reload, taskbar alert | `arriving in the next integration` |
-| Phase 2b | status bar, overlays (popups), command palette, context menus, highlights, opt-in timers, `rusty.pane.text`, tab and pane API, a **Mods** section in `rusty-config`, mod themes and keys | `phase 2b` |
-| Later | `rusty mod check` (validate without opening the terminal), `rusty mod run` (run with recorded events), `rusty.api.has` | `phase 2b` |
+| Phase 2a | **window wiring**: `[mods] enabled`, event dispatch, running the requests, hot reload, taskbar alert | `works today` |
+| Phase 2b, first part | settings (`[setting.*]`, `rusty.settings`), `rusty.time`, `rusty.os`, `rusty.env`, `rusty.path`, `rusty.str`, tab and pane API, pane text, clipboard, `rusty.open_url`, `rusty.search.open`, `rusty.api.has` | `works today` |
+| Phase 2b, the rest | status bar, overlays (popups), command palette, context menus, highlights, opt-in timers, `rusty.fs`, `rusty.spawn`, `rusty.regex`, `rusty.config.get`, `notify` with options, the `output_line` event, `rusty.pane.process_name`, `rusty.search.close`, a **Mods** section in `rusty-config`, mod themes and keys | `phase 2b` |
+| Later | `rusty mod check` (validate without opening the terminal), `rusty mod run` (run with recorded events) | `phase 2b` |
 
 ### 10.2 How to request a function
 

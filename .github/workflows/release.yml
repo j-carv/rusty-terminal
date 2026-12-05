@@ -118,7 +118,8 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
 
       - name: Alvo x86_64-pc-windows-gnu
-        run: rustup target add x86_64-pc-windows-gnu
+        # rust-src: os builds de release recompilam a biblioteca padrao (scripts/lib.sh, cargo_release).
+        run: rustup target add x86_64-pc-windows-gnu && rustup component add rust-src
 
       - name: 'Pacote (scripts\package-release.ps1: zip, rterm.exe e SHA256SUMS; sem o MSI)'
         # O MSI sai no passo seguinte, que pode falhar sem derrubar o release.

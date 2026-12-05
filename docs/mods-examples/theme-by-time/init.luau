@@ -1,4 +1,4 @@
--- Needs phase 2: rusty.settings.get, rusty.theme.set, rusty.time.now, rusty.timer.every are not registered yet (docs/MODS.md, 9.0). The file compiles;
+-- Needs phase 2: rusty.theme.set is not registered yet (docs/MODS.md, 9.0). The file compiles;
 -- calls to them fail when they run.
 -- Switches the colour theme by the local hour.
 -- rusty.theme.set is a session override: rusty.conf keeps its own [colors] theme, and a

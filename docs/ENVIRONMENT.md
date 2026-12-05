@@ -248,6 +248,29 @@ são do mesmo código fonte, então não divergem num build só. (4) Não testad
 `tests/mods_examples.rs` (exemplos compilam pela DLL) e `tests/mods_window.rs` (a janela real carrega a DLL só com mod habilitado;
 "with_no_mod_enabled_the_engine_is_never_loaded"). Todos rodam sob Wine no gate.
 
+**Passe de tamanho E (std recompilada sem backtrace, 2026-12-04).** O `rterm.exe` foi de 1 035 776 para **858 624** bytes
+(−177 152, −17,1%) sem tirar código do Rusty. Os outros binários também: `rusty-utils.exe` 986 112 → 775 680, `rusty_ui.dll`
+580 096 → 419 840, `rusty_mods.dll` 342 528 → 194 560.
+
+- **O que é.** O backtrace da std (gimli, addr2line, rustc_demangle, ~139 KB de `.text` no `rterm.exe`) só é alcançado pelo
+  gancho de panic padrão, que o Rusty troca pelo seu (`platform/crash.rs`); num binário com `strip` ele nem teria símbolos
+  para mostrar. A std pré-compilada o traz sempre (ver "Passe de tamanho C"). Os builds de release agora recompilam a std:
+  `-Zbuild-std=std,panic_abort -Zbuild-std-features=panic-unwind` (a lista de recursos sem `backtrace`).
+- **Como.** Um ponto só: `cargo_release` (`scripts/lib.sh`) e `Invoke-CargoRelease` (`scripts\lib.ps1`), usados por `verify`,
+  `package-release`, `build-setup`, `stress` e pelo CI. O `-Z` é liberado no toolchain estável fixado com `RUSTC_BOOTSTRAP=1`
+  **só nesse comando**; testes, clippy e builds de debug seguem no estável puro (nenhum `#![feature]` passa despercebido).
+  O `rust-toolchain.toml` pede o componente `rust-src`. No PowerShell, sem `--target` (alvo do host) o build é o comum: o
+  `-Zbuild-std` exige o alvo explícito.
+- **Risco aceito pelo usuário.** `RUSTC_BOOTSTRAP` não é suportado oficialmente; funciona no 1.97.0 fixado e pode pedir
+  ajuste ao trocar a versão do toolchain (rodar o gate inteiro, como o arquivo já manda). Um `cargo build --release` comum
+  continua funcionando e gera o binário maior (1 035 776, ainda dentro do limite).
+- **Vazão** (programa com o corpo de `tests/throughput.rs`, nativo Linux, 3 rodadas alternadas, antes → depois): a 234–236 →
+  222–227 MB/s (−4 a −5%), b 117–119 → 116–118 (igual), c 150 → 144 (−4%), d 215–218 → 224–225 (+3%), e 234 → 223 (−5%).
+  A std recompilada usa o `opt-level = "s"` do perfil; a pré-compilada é `3`. `cargo test` com `-Zbuild-std` não compila a
+  lib (E0034, dois `core`), por isso a medida foi com um `examples/` temporário.
+- **Registro de falhas.** `RTERM_TEST_PANIC=1` no `.exe` novo: "panic: ...", "at: src/platform/crash.rs:61" e os argumentos,
+  como antes.
+
 ### Gate
 `scripts/verify.sh` exporta `RUSTFLAGS="-D warnings"` em todos os passos (reaproveita o cache do
 `target/`) e roda também `cargo fmt --check`. Logs por passo em `target/verify-logs/`.

@@ -1,5 +1,3 @@
--- Needs phase 2: rusty.settings.get, rusty.time.format, rusty.timer.every, rusty.ui.status.segment are not registered yet (docs/MODS.md, 9.0). The file compiles;
--- calls to them fail when they run.
 -- Clock segment on the right of the status bar.
 -- The timer is the only timer of this mod. It exists only while the mod is enabled,
 -- and the API pauses it while the window is unfocused or minimized.
@@ -21,7 +19,7 @@ end
 
 local function start()
     if timer then
-        timer:cancel()
+        rusty.timer.cancel(timer)
     end
     tick()
     local interval = if rusty.settings.get("show_seconds") then 1000 else 5000
@@ -30,18 +28,13 @@ end
 
 rusty.on("startup", start)
 
-rusty.on("config_reloaded", function(ev)
-    for _, key in ev.changed do
-        if string.find(key, "mods.clock.", 1, true) == 1 then
-            start()
-            return
-        end
-    end
-end)
+-- The event does not say what changed yet (docs/MODS.md, 9.0), so the clock starts again on
+-- every reload; that only re-reads its two settings.
+rusty.on("config_reloaded", start)
 
 rusty.on("shutdown", function()
     if timer then
-        timer:cancel()
+        rusty.timer.cancel(timer)
         timer = nil
     end
 end)

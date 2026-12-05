@@ -4,4 +4,5 @@
 # rode o gate inteiro e registre no PROGRESS.md.
 [toolchain]
 channel = "1.97.0"
-components = ["rustfmt", "clippy"]
+# rust-src: os builds de release recompilam a biblioteca padrao (cargo_release em scripts/lib.sh).
+components = ["rustfmt", "clippy", "rust-src"]

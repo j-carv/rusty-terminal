@@ -12,6 +12,7 @@
 //!   debug builds log what happens (`rterm: flash ...`, `rterm: tab alert: ...`).
 
 use super::{Outcome, State};
+use crate::core::grid::Grid;
 use crate::core::search::Pos;
 use crate::core::selection::{LineEnding, Selection, SelectionMode};
 use crate::core::shellui::alert_for;
@@ -55,30 +56,36 @@ impl State {
 
     /// The last command's output as a selection, if the shell marked one.
     fn last_output_selection(&self) -> Option<Selection> {
-        let grid = &self.session.term.grid;
-        if grid.is_alt_screen() {
-            return None;
-        }
-        let (first, last) = grid.last_command_output()?;
-        let mut sel = Selection::new();
-        sel.start(
-            grid,
-            Pos {
-                line: first,
-                col: 0,
-            },
-            SelectionMode::Line,
-        );
-        sel.update(
-            grid,
-            Pos {
-                line: last,
-                col: grid.cols() - 1,
-            },
-        );
-        Some(sel)
+        output_selection(&self.session.term.grid)
     }
+}
 
+/// The output of the last command of `grid` as a selection, if the shell marked one.
+pub(super) fn output_selection(grid: &Grid) -> Option<Selection> {
+    if grid.is_alt_screen() {
+        return None;
+    }
+    let (first, last) = grid.last_command_output()?;
+    Some(lines_selection(grid, first, last))
+}
+
+/// The absolute lines `first..=last` of `grid`, whole, as a selection.
+pub(super) fn lines_selection(grid: &Grid, first: u64, last: u64) -> Selection {
+    let mut sel = Selection::new();
+    let start = Pos {
+        line: first,
+        col: 0,
+    };
+    sel.start(grid, start, SelectionMode::Line);
+    let end = Pos {
+        line: last,
+        col: grid.cols() - 1,
+    };
+    sel.update(grid, end);
+    sel
+}
+
+impl State {
     /// `select_last_output`: highlights it, scrolling so that its first line shows.
     pub(super) fn select_last_output(&mut self) -> Outcome {
         if let Some(sel) = self.last_output_selection() {

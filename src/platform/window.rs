@@ -59,10 +59,12 @@
 
 mod clip;
 mod frame;
+mod fs_api;
 mod idmap;
 mod links;
 mod modal;
 mod mods;
+mod mods_api;
 mod panes;
 mod pointer;
 mod popup;
@@ -71,8 +73,10 @@ mod reload;
 mod scrollbar;
 mod search;
 mod shellint;
+mod status;
 mod suggest;
 mod tabs;
+mod toast;
 
 use crate::core::config::{Action, Config, RightClick};
 use crate::core::grid::Grid;
@@ -139,6 +143,12 @@ const TIMER_MODAL: usize = 8;
 const TIMER_MODAL_APPLY: usize = 9;
 /// One-shot: the settings modal writes the config file once its changes pause (`modal.rs`).
 const TIMER_MODAL_SAVE: usize = 10;
+/// One-shot: the next timer a mod asked for is due (`mods.rs`). It exists only while a mod has
+/// a timer, and with the window not in front only for timers the mod marked `background`.
+const TIMER_MODS: usize = 11;
+/// One-shot: the toast of `rusty.notify` goes (`toast.rs`). It exists only while the toast is
+/// on screen, for 3 to 8 seconds.
+const TIMER_TOAST: usize = 12;
 const REFLOW_MS: u32 = 16;
 /// Scrollback rows rewrapped per `TIMER_REFLOW` tick.
 const REFLOW_ROWS: usize = 4096;
@@ -314,6 +324,8 @@ struct State {
     search: search::SearchState,
     /// The command suggestions of the pane in the fields (see `suggest.rs`).
     suggest: suggest::Suggest,
+    /// The line of the toast on screen (see `toast.rs`).
+    toast: Option<String>,
     /// The commands the suggestions come from, for every pane.
     known: suggest::Known,
     /// Per viewport row, the highlighted columns as last drawn into the back buffer.
@@ -763,6 +775,8 @@ impl State {
             TIMER_MODAL_APPLY => self.on_modal_apply_timer(),
             TIMER_MODAL_SAVE => self.on_modal_save_timer(),
             TIMER_SCROLLBAR => self.on_scrollbar_timer(),
+            TIMER_MODS => self.on_mods_timer(),
+            TIMER_TOAST => self.on_toast_timer(),
             TIMER_SYNC => {
                 kill_timer(self.hwnd, TIMER_SYNC);
                 self.sync_timer = false;
@@ -788,6 +802,7 @@ impl State {
             self.links_leave();
             self.mods_flush();
         }
+        self.mods_arm_timer();
         self.blink_on = true;
         self.mark_cursor_rows();
         self.update_blink_timer();
@@ -932,8 +947,12 @@ impl State {
     /// Redraws what changed into the back buffer: the strip, the dividers and the dirty rows of
     /// every visible pane.
     fn render_dirty(&mut self) {
+        let status = self.chrome.status_dirty || self.chrome.strip_dirty;
         if self.chrome.strip_dirty {
             self.paint_strip();
+        }
+        if status {
+            self.status_paint();
         }
         // While the settings modal is open the body is not repainted (its backdrop is kept).
         if self.modal_open() {
@@ -972,6 +991,7 @@ impl State {
         self.link_paint();
         self.suggest_paint();
         self.search_paint();
+        self.toast_paint();
     }
 
     // ----- geometry -----
@@ -1762,6 +1782,7 @@ pub fn run(config: &Config, options: &Options) -> io::Result<()> {
         selection,
         search,
         suggest,
+        toast: None,
         known: suggest::Known::default(),
         drawn_sel,
         chrome: frame::ChromeState::new(),

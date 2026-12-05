@@ -202,6 +202,10 @@ impl State {
                 updated
             }
             Command::EditProfiles => self.open_profile_settings(),
+            Command::Mod(index) => {
+                self.mods_palette_run(index);
+                updated
+            }
             Command::SelectTab(index) => {
                 self.switch_to(index);
                 updated
